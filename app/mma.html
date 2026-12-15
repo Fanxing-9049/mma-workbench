@@ -538,6 +538,10 @@
     .content{padding-top:calc(12px + env(safe-area-inset-top))}
     .kkb-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   }
+
+  /* 导航只保留首页；其余页面仍可用 URL 直达：#/settings #/data #/logs #/emby */
+  .side .sitem:not([data-page="overview"]){display:none!important}
+  .side{justify-content:flex-start}
 </style>
 </head>
 <body>
