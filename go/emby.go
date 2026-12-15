@@ -486,7 +486,7 @@ func embyDetail(iid string) map[string]any {
 		"runtime": str(nfo["runtime"]), "num": firstNonEmpty(str(nfo["num"]), numOf(str(row["Name"]))),
 		"tags": nfoArr(nfo, "tags"), "genres": nfoArr(nfo, "genres"), "actors": nfoArr(nfo, "actors"),
 		"path": hp, "folder": folder,
-		"poster": fmt.Sprintf("/api/emby/poster?id=%s", iid), "backdrop": backdrop,
+		"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", iid), "backdrop": backdrop,
 		"has_nfo": len(nfo) > 0, "width": intval(row["Width"]), "height": intval(row["Height"]),
 		"original": str(nfo["original"]), "series": str(nfo["series"]), "label": str(nfo["label"]), "publisher": str(nfo["publisher"]),
 		"size": intval(row["Size"]), "versions": itemVersions(iid, row),
@@ -954,7 +954,7 @@ func homeLibLatest(libname string, limit int) map[string]any {
 		items = append(items, map[string]any{
 			"id": str(r["Id"]), "name": nm, "lib": libname, "date": date,
 			"num": numOf(nm),
-			"poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["Id"])),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["Id"])),
 		})
 		if len(items) >= 24 {
 			break
@@ -1055,7 +1055,7 @@ func homeLatest(limit int) map[string]any {
 		}
 		items = append(items, map[string]any{
 			"id": str(r["Id"]), "name": nm, "lib": libOfPath(str(r["Path"]), elibs), "date": date,
-			"num": numOf(nm), "poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["Id"])),
+			"num": numOf(nm), "poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["Id"])),
 		})
 		if len(items) >= 40 {
 			break
@@ -1235,7 +1235,7 @@ func handleEmbyItems(w http.ResponseWriter, r *http.Request) {
 			"has_overview": strings.TrimSpace(str(r["Overview"])) != "",
 			"has_nfo": hasNfo, "has_poster_file": hasPosterFile,
 			"mdc_id": mdcID, "mdc_number": mdcNum,
-			"poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["Id"])),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["Id"])),
 		})
 	}
 	if page == 1 && len(locAll) > 0 {
@@ -1346,7 +1346,7 @@ func serveFile(w http.ResponseWriter, r *http.Request, hp string) {
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
-	w.Header().Set("Cache-Control", "max-age=3600")
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, filepath.Base(hp), st.ModTime(), mustOpen(hp))
 }
 

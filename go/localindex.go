@@ -673,7 +673,7 @@ func localHomeItems(libname string, limit int) []map[string]any {
 		out = append(out, map[string]any{
 			"id": str(r["id"]), "name": str(r["name"]), "lib": libname, "date": date,
 			"num": firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
-			"poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["id"])),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["id"])),
 		})
 	}
 	return out
@@ -697,7 +697,7 @@ func localAllItems(limit int) []map[string]any {
 		out = append(out, map[string]any{
 			"id": str(r["id"]), "name": str(r["name"]), "lib": str(r["lib"]), "date": date,
 			"num": firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
-			"poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["id"])),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["id"])),
 			"path": str(r["path"]),
 		})
 	}
@@ -779,7 +779,7 @@ func localListItems(lib, filter, term string) []map[string]any {
 			"has_poster": hasPoster, "has_overview": hasOv,
 			"has_nfo": hasOv, "has_poster_file": hasPoster,
 			"mdc_id": nil, "mdc_number": "",
-			"poster": fmt.Sprintf("/api/emby/poster?id=%s", str(r["id"])),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["id"])),
 			"local":  true,
 		})
 	}
