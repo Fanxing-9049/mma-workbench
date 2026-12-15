@@ -1,6 +1,6 @@
 services:
   mma:
-    image: whp9049/mma-workbench:1.0.5
+    image: whp9049/mma-workbench:1.0.6
     container_name: mma
     restart: unless-stopped
     ports:

@@ -454,6 +454,27 @@
     .rpost{width:220px}
   }
 
+
+  /* ---------- 前端隐藏后端顶栏（面包屑/主题/存储空间） ---------- */
+  .topbar{display:none!important}
+
+  /* ---------- 详情页通栏背景（KKB 影片页：背景顶到头，海报叠在渐隐上） ---------- */
+  @media(min-width:761px){
+    body.pg-movie .side{position:fixed;top:0;left:0;right:0;padding:0 52px;background:linear-gradient(180deg,rgba(10,9,8,.88) 0%,rgba(10,9,8,.35) 55%,rgba(10,9,8,0) 100%);backdrop-filter:none;border-bottom:0}
+    body.pg-movie .content{padding-top:0}
+    body.pg-movie .mv-hero{display:block;border-radius:0;overflow:visible;min-height:0;margin:0 -52px 26px;padding-top:150px}
+    body.pg-movie .mv-bg{position:absolute;top:0;left:0;right:0;bottom:auto;height:430px;background-position:center 24%}
+    body.pg-movie .mv-shade{position:absolute;top:0;left:0;right:0;bottom:auto;height:430px;background:linear-gradient(180deg,rgba(11,10,8,.22) 0%,rgba(11,10,8,.08) 30%,rgba(15,14,12,.78) 74%,#0f0e0c 100%),linear-gradient(90deg,rgba(11,10,8,.96) 0%,rgba(11,10,8,.86) 36%,rgba(11,10,8,.5) 62%,rgba(11,10,8,.04) 90%)}
+    body.pg-movie .mv-inner{padding:0 52px;gap:40px}
+    body.pg-movie .mv-poster{width:240px;border-radius:6px}
+    body.pg-movie .mv-title{font-size:34px;line-height:1.32;max-width:900px}
+  }
+  @media(max-width:760px){
+    body.pg-movie .content{padding-top:0}
+    body.pg-movie .mv-hero{border-radius:0;margin:0 -10px 16px}
+    body.pg-movie .mv-inner{padding-top:calc(120px + env(safe-area-inset-top))}
+  }
+
   /* ---------- 影片详情页（KKB 风格） ---------- */
   .mv-hero{position:relative;border-radius:10px;overflow:hidden;margin-bottom:22px;min-height:380px;display:flex;align-items:flex-end}
   .mv-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(.9)}
@@ -783,6 +804,7 @@ function applyCapabilities(){
 function route(){
   const pg = currentPage();
   document.body.classList.toggle("pg-overview", pg === "overview");
+  document.body.classList.toggle("pg-movie", pg === "movie");
   if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)){ location.hash = "#/overview"; return; }
   document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   const meta = PAGES[pg];
