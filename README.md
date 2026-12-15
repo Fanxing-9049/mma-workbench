@@ -1,9 +1,9 @@
-# MMA 媒体库工作台 v1.0.0
+# MMA 媒体库工作台 v1.0.1
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.0.0`
+- 版本：`1.0.1`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或任意 Python 3.9+ 环境
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -44,7 +44,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.0.0
+  whp9049/mma-workbench:1.0.1
 ```
 
 启动后：
@@ -84,6 +84,7 @@ python3 mma_server.py
 - **脱 Emby**：Emby 服务端离线时自动直读 `.strm` URL 或本地文件（`/api/local/stream` 支持 Range 拖进度），元数据/海报读本地 `nfo/poster`。
 - **文件夹库**：完全不需要 Emby，扫目录里含视频的文件夹，读 `.nfo` 标题/简介/演员/标签与 `poster/fanart` 图，可直接播放与看详情。
 - **空状态**：无数据库/无媒体库时服务照常启动，首页给出 3 步引导，设置页展示运行信息。
+- **移动端 + PWA**：手机浏览器自适应（底部导航、2 列卡片、全屏详情/播放）；支持 manifest + Service Worker，HTTPS 下可「添加到主屏幕」独立运行。
 
 ## 四、PC 客户端
 

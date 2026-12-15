@@ -247,3 +247,14 @@ location / {
 | Emby 库看不到 | `MMA_EMBY_DB` 路径是否存在；配置里的 `path` 是否 `/Media/115/...` 且与库对应 |
 | Emby 服务端关了 | 正常，自动离线直读；状态在「设置 → 运行信息」查看 |
 | MDC 菜单不见了 | 自动探测未通过：检查 `MMA_MDC_DB` 和 `MMA_MDC_API`，或在设置页手动开启 |
+
+
+---
+
+## 9. 手机浏览器与 PWA
+
+- 手机直接访问 `http://服务器IP:9212` 即可使用：窄屏下侧栏变为底部 5 项导航，库页 2 列卡片，详情/播放器全屏，表格可横向滑动。
+- 已内置 PWA：`/manifest.webmanifest`、`/sw.js`、`/icon-192.png`、`/icon-512.png`、`/apple-touch-icon.png`。
+  - **HTTPS（或 localhost）**：Android Chrome 菜单「安装应用/添加到主屏幕」，iOS Safari 分享→「添加到主屏幕」，以独立窗口运行，壳资源离线可开。
+  - **局域网纯 HTTP**：页面与播放正常，浏览器不会注册 Service Worker，也不会出现安装提示；需要 PWA 时在前面套一层 HTTPS 反向代理（Caddy/Nginx + 证书）。
+- Service Worker 只缓存壳（HTML/JS/图标/manifest），`/api/*`、图片、视频流一律不缓存，不会影响进度和播放。

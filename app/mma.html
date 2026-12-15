@@ -2,7 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131416">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MMA">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <title>MMA · 媒体库工作台</title>
 <script>try{var _t=localStorage.getItem("mma_theme")||"system";if(_t==="dark"||(_t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <style>
@@ -312,6 +320,85 @@
   .dpath{font-size:11.5px;color:var(--dim2);word-break:break-all;margin-top:10px}
   @media(max-width:760px){ .dbody{flex-direction:column} .dposterWrap{width:120px} .dmeta{grid-template-columns:1fr} }
   @media(max-width:860px){ .side{width:64px;padding:12px 6px} .brand>div:last-child,.sgroup,.sitem span{display:none} .sitem{justify-content:center} }
+
+  /* ---------- 移动端适配（手机浏览器） ---------- */
+  @media(max-width:760px){
+    body{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
+    .app{flex-direction:column;min-height:100dvh}
+    .side{position:fixed;left:0;right:0;bottom:0;top:auto;width:100%;height:auto;min-height:54px;display:flex;flex-direction:row;align-items:stretch;padding:4px 4px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);z-index:70;overflow:visible;background:var(--side);box-shadow:0 -2px 12px rgba(0,0,0,.08)}
+    .brand,.sgroup{display:none!important}
+    .sitem{flex:1;min-width:0;flex-direction:column;gap:2px;padding:5px 2px;margin:0;border-left:0;border-radius:8px;font-size:10px;justify-content:center;line-height:1.2;text-align:center}
+    .sitem span{display:block;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+    .sitem svg{width:20px;height:20px}
+    .main{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+    .topbar{height:46px;padding:0 12px;gap:8px}
+    .crumb{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .topdisk{display:none}
+    .content{padding:12px 10px 28px}
+    .pagehead{margin-bottom:10px}
+    .h1{font-size:21px}
+    .panel{padding:10px;border-radius:10px}
+    .filterbar{gap:8px}
+    .fright{margin-left:0;width:100%}
+    input.search{width:100%;flex:1;min-width:0;padding:8px 12px;font-size:14px}
+    .btn{padding:7px 12px}
+    .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .lgrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+    .tile{padding:11px 12px}
+    .tile .tv{font-size:20px}
+    .agrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+    .kv{grid-template-columns:1fr}
+    .heroRail{border-radius:10px;padding:10px 0;-webkit-mask-image:none;mask-image:none}
+    .railhead{padding:0 10px 8px;font-size:13px}
+    .rnav{display:none}
+    .rpost{width:132px;margin-right:10px}
+    .rtrack.small .rpost{width:92px;margin-right:8px}
+    .rpost .rtitle{font-size:11.5px}
+    .pager{gap:6px;font-size:12px;flex-wrap:wrap}
+    .toast{left:10px;right:10px;bottom:calc(70px + env(safe-area-inset-bottom));max-width:none;text-align:center}
+    /* 弹层全屏 */
+    .pmodal{padding:0;align-items:stretch;justify-content:stretch}
+    .pbox,.pbox.pbox-al,.pbox.pbox-detail,.pbox.mdb{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;border:0}
+    .pbox.pbox-detail{overflow:auto}
+    .phead,.al-head{padding:8px 10px}
+    .pacts{gap:6px}
+    .pacts button{width:30px;height:30px}
+    .pacts a{font-size:12px}
+    .pvid #pvideo,.al-stage #pvideo{width:100%;height:auto;aspect-ratio:16/9;min-height:0}
+    .pvid video{max-height:none}
+    .al-bar{padding:8px 10px;gap:8px}
+    .al-file{max-width:100%;font-size:12px}
+    .al-meta{margin-left:0;width:100%}
+    .al-engines{padding:0 10px 8px}
+    .al-apps{gap:16px;padding:8px 10px 14px}
+    .al-app b{width:38px;height:38px}
+    .mdbd{padding:10px;max-height:calc(100dvh - 46px)}
+    .mdc-top{gap:10px;flex-wrap:nowrap}
+    .mdc-poster{width:104px}
+    .mdc-info{min-width:0}
+    .mdc-title{font-size:14.5px}
+    .mdc-grid{grid-template-columns:1fr 1fr;gap:6px 10px}
+    .mdc-plot{max-height:none}
+    .dhero{height:150px}
+    .dbody{padding:12px;gap:12px}
+    .dposterWrap{width:104px}
+    .dmeta{grid-template-columns:1fr}
+    .dtitle{font-size:16px}
+    .dplot{max-height:none;font-size:12.5px}
+    .dver{gap:6px;padding:7px 8px;flex-wrap:wrap}
+    .dvlab{min-width:0}
+    .dvfile{flex-basis:100%;order:3}
+    .tblwrap{-webkit-overflow-scrolling:touch;overflow-x:auto}
+    table.tbl{font-size:12px;min-width:560px}
+    table.tbl th,table.tbl td{padding:7px 8px;white-space:nowrap}
+    table.tbl td.cut{max-width:200px}
+    table.tbl td .tag{white-space:nowrap}
+    .kv .k{overflow-wrap:anywhere;word-break:break-word}
+    .panel h3{line-height:1.5}
+    .sitem span{text-overflow:ellipsis}
+    .empty{padding:30px 14px}
+  }
 </style>
 </head>
 <body>
@@ -1874,6 +1961,12 @@ async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} 
   renderTopDisk();
   route();
 })();
+/* PWA：注册 Service Worker（仅 https 或 localhost 生效，局域网 http 下浏览器会跳过，不影响使用） */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
 </script>
 </body>
 </html>

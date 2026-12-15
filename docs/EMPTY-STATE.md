@@ -18,7 +18,7 @@
 
 ```json
 {
-  "version": "1.0.0",
+  "version": "1.0.1",
   "mdc": false, "mdc_reason": "未找到 mdc_ng.db",
   "emby": false, "emby_db": false, "emby_up": false,
   "libraries": 0, "libraries_folder": 0, "libraries_emby": 0,

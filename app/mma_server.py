@@ -21,7 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 HTML = os.path.join(APP_DIR, "mma.html")
 PORT = int(os.environ.get("MMA_PORT", "9212"))
 HOST = os.environ.get("MMA_HOST", "0.0.0.0")
@@ -1727,6 +1727,15 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in ("/", "/index.html"):
                 with open(HTML, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if u.path == "/manifest.webmanifest":
+                with open(os.path.join(APP_DIR, "manifest.webmanifest"), "rb") as f:
+                    return self._send(200, f.read(), "application/manifest+json; charset=utf-8")
+            if u.path == "/sw.js":
+                with open(os.path.join(APP_DIR, "sw.js"), "rb") as f:
+                    return self._send(200, f.read(), "application/javascript; charset=utf-8")
+            if u.path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
+                with open(os.path.join(APP_DIR, u.path.lstrip("/")), "rb") as f:
+                    return self._send(200, f.read(), "image/png")
             if u.path == "/api/capabilities":
                 return self._send(200, json.dumps(features_info(), ensure_ascii=False))
             if u.path == "/api/libs":
