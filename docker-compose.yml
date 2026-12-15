@@ -1,0 +1,28 @@
+services:
+  mma:
+    image: mma-workbench:1.0.0
+    build: .
+    container_name: mma
+    restart: unless-stopped
+    ports:
+      - "9212:9212"
+    environment:
+      TZ: Asia/Shanghai
+      # ---- 可选：接入现有 Emby 数据库（只读）----
+      # MMA_EMBY_DB: /emby/library.db
+      # MMA_EMBY_AUTH_DB: /emby/authentication.db
+      # MMA_EMBY_URL: http://172.17.0.1:8096
+      # ---- 可选：MDCNG 刮削（没有就自动关闭，界面隐藏 MDC 菜单）----
+      # MMA_MDC_DB: /mdc/mdc_ng.db
+      # MMA_MDC_API: http://172.21.0.2:9207
+      # MMA_MDC_CONFIG: /mdc/config.json
+      # MMA_ACTOR_PHOTOS: /mdc/actor_photos
+    volumes:
+      # 配置 + 播放进度（必须，持久化）
+      - ./data:/data
+      # 视频目录（只读即可）。容器里显示为 /av1/...，在设置页选 /av1 下的目录即可
+      - /path/to/media:/media/115:ro
+      # ---- 可选：Emby 数据（只读），要用 Emby 库时挂 ----
+      # - /path/to/emby/config/data:/emby:ro
+      # ---- 可选：MDCNG 数据（只读）----
+      # - /path/to/mdc/data:/mdc:ro

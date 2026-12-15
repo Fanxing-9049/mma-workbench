@@ -1,0 +1,14 @@
+{
+  "libraries": [
+    {
+      "name": "我的电影",
+      "source": "folder",
+      "path": "/av1/电影",
+      "home_rail": true,
+      "emby_page": false
+    }
+  ],
+  "features": {
+    "mdc": null
+  }
+}
