@@ -407,9 +407,27 @@ func findPoster(dirpath string, files []string) string {
 			return filepath.Join(dirpath, f)
 		}
 	}
+	isImg := func(lf string) bool {
+		return strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png") || strings.HasSuffix(lf, ".webp")
+	}
+	// 1) 明确带 poster 的图片优先，避免把横版 fanart 当成竖版封面
 	for _, f := range files {
 		lf := strings.ToLower(f)
-		if (strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png")) && (strings.Contains(lf, "poster") || strings.Contains(lf, "fanart")) {
+		if isImg(lf) && strings.Contains(lf, "poster") {
+			return filepath.Join(dirpath, f)
+		}
+	}
+	// 2) cover/folder 类
+	for _, f := range files {
+		lf := strings.ToLower(f)
+		if isImg(lf) && (strings.Contains(lf, "cover") || strings.Contains(lf, "folder")) {
+			return filepath.Join(dirpath, f)
+		}
+	}
+	// 3) 兜底才用 fanart/backdrop/thumb
+	for _, f := range files {
+		lf := strings.ToLower(f)
+		if isImg(lf) && (strings.Contains(lf, "fanart") || strings.Contains(lf, "backdrop") || strings.Contains(lf, "thumb")) {
 			return filepath.Join(dirpath, f)
 		}
 	}
