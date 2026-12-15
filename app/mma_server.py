@@ -21,7 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.4"
+VERSION = "1.0.5"
 HTML = os.path.join(APP_DIR, "mma.html")
 PORT = int(os.environ.get("MMA_PORT", "9212"))
 HOST = os.environ.get("MMA_HOST", "0.0.0.0")

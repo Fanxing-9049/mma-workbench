@@ -432,6 +432,28 @@
   .sitem.active{background:none!important;border-left-color:transparent;border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
   .lcard .rlib{display:none}
 
+
+  /* ---------- 桌面网页适配（对齐 KKB 桌面版：通栏 Hero + 52px 左轴） ---------- */
+  @media(min-width:761px){
+    body.pg-overview .side{position:fixed;top:0;left:0;right:0;height:52px;padding:0 52px;background:linear-gradient(180deg,rgba(10,9,8,.92) 0%,rgba(10,9,8,.55) 55%,rgba(10,9,8,0) 100%);backdrop-filter:none;border-bottom:0}
+    body.pg-overview .content{padding-top:0}
+    .content{max-width:none;padding:20px 52px 60px}
+    body.pg-overview .content{padding-left:0;padding-right:0}
+    body.pg-overview .content > *:not(.kkb-hero):not(#homeRails){margin-left:52px;margin-right:52px}
+    body.pg-overview #homeRails{margin:0}
+    body.pg-overview #homeRails > .heroRail{margin-left:52px;margin-right:52px}
+    body.pg-overview .kkb-hero{height:min(520px,70vh);min-height:380px;border-radius:0;margin:0 0 26px;width:100%}
+    body.pg-overview .kkb-hero-body{left:52px;bottom:52px;max-width:600px}
+    body.pg-overview .kkb-title{font-size:clamp(28px,2.9vw,38px);line-height:1.26;margin-bottom:14px}
+    body.pg-overview .kkb-badge{font-size:13px;margin-bottom:16px}
+    body.pg-overview .kkb-meta{font-size:13px;margin-bottom:14px}
+    body.pg-overview .kkb-plot{font-size:13px;line-height:1.75;margin-bottom:22px}
+    body.pg-overview .kkb-btn{height:40px;padding:0 22px;font-size:14px;border-radius:8px}
+    body.pg-overview .kkb-dots{right:52px;bottom:22px}
+    body.pg-overview .railhead{font-size:18px;padding-bottom:12px}
+    .rpost{width:220px}
+  }
+
   /* ---------- 影片详情页（KKB 风格） ---------- */
   .mv-hero{position:relative;border-radius:10px;overflow:hidden;margin-bottom:22px;min-height:380px;display:flex;align-items:flex-end}
   .mv-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(.9)}
