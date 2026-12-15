@@ -20,6 +20,8 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY --chmod=755 app/ /app/
+# 闭源：只保留编译后的字节码，删除 .py 源码
+RUN python3 -m compileall -q -b /app/mma_server.py && rm -f /app/mma_server.py && chmod 755 /app/mma_server.pyc
 
 RUN mkdir -p /data /media
 
@@ -29,4 +31,4 @@ EXPOSE 9212
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
   CMD python3 -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:9212/api/capabilities', timeout=3).status==200 else 1)"
 
-CMD ["python3", "/app/mma_server.py"]
+CMD ["python3", "/app/mma_server.pyc"]
