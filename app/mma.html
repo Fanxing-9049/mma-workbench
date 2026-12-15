@@ -431,6 +431,49 @@
 
   .sitem.active{background:none!important;border-left-color:transparent;border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
   .lcard .rlib{display:none}
+
+  /* ---------- 影片详情页（KKB 风格） ---------- */
+  .mv-hero{position:relative;border-radius:10px;overflow:hidden;margin-bottom:22px;min-height:380px;display:flex;align-items:flex-end}
+  .mv-bg{position:absolute;inset:0;background-size:cover;background-position:center;filter:saturate(.9)}
+  .mv-shade{position:absolute;inset:0;background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.95) 34%,rgba(11,10,8,.72) 55%,rgba(11,10,8,.25) 82%,rgba(11,10,8,.08) 100%),linear-gradient(0deg,rgba(11,10,8,.9),transparent 55%)}
+  .mv-inner{position:relative;display:flex;gap:28px;padding:34px 36px;width:100%;align-items:flex-end}
+  .mv-poster{width:196px;aspect-ratio:2/3;object-fit:cover;border-radius:8px;box-shadow:0 14px 36px rgba(0,0,0,.6);flex:none;background:var(--thumbbg)}
+  .mv-info{flex:1;min-width:0;padding-bottom:4px}
+  .mv-info .kkb-badge{margin-bottom:12px}
+  .mv-title{font-family:var(--title);font-size:30px;line-height:1.3;color:#f4eee2;margin:0 0 10px;font-weight:600;letter-spacing:.01em}
+  .mv-meta{display:flex;flex-wrap:wrap;gap:6px 0;font-size:12.5px;color:#b3aa9b;margin-bottom:16px}
+  .mv-meta span:not(:last-child)::after{content:" · ";opacity:.55;margin:0 4px}
+  .mv-meta span{white-space:nowrap}
+  .mv-acts{display:flex;gap:10px;margin-bottom:16px}
+  .mv-plot{font-size:13px;line-height:1.75;color:#c9c0b0;max-width:760px;margin:0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .mv-sec{margin-bottom:22px}
+  .mv-sec h3{font-family:var(--title);font-size:16px;color:var(--text);margin:0 0 12px;font-weight:600;letter-spacing:.02em}
+  .mv-sec h3 small{font-family:var(--ui);font-weight:400;font-size:12px;color:var(--dim);margin-left:8px}
+  .mv-vers{display:flex;flex-direction:column;gap:8px;max-width:860px}
+  .mv-ver{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#191714;border:1px solid var(--line);border-radius:8px;padding:12px 16px;cursor:pointer;color:var(--text);font-family:var(--ui);transition:border-color .15s,background .15s}
+  .mv-ver:hover{border-color:#4a4337;background:#1e1b17}
+  .mv-ver.sel{border-color:var(--accent);background:rgba(232,169,58,.07)}
+  .mv-ver .vlabel{font-family:var(--tag);font-size:13px;letter-spacing:.06em;color:var(--accent);min-width:64px;font-weight:700}
+  .mv-ver .vmeta{font-size:12.5px;color:#c9c0b0;flex:none}
+  .mv-ver .vfile{font-size:11.5px;color:var(--dim2);margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:38%}
+  .mv-ver .vplay{flex:none;border:1px solid var(--line);border-radius:5px;padding:4px 12px;font-size:12px;color:var(--text);background:#24211d}
+  .mv-ver.sel .vplay{background:var(--accent);color:#2a1c05;border-color:var(--accent);font-weight:700}
+  .mv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 30px;max-width:900px}
+  .mv-grid .drow{display:flex;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04);font-size:13px}
+  .mv-grid .dk{color:var(--dim);min-width:56px;flex:none}
+  .mv-grid .dv{color:#e6dfd1;overflow-wrap:anywhere}
+  .mv-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+  @media(max-width:760px){
+    .mv-hero{min-height:0;border-radius:8px;margin-bottom:16px}
+    .mv-inner{flex-direction:column;align-items:flex-start;gap:14px;padding:18px 14px}
+    .mv-poster{width:110px}
+    .mv-title{font-size:19px}
+    .mv-plot{-webkit-line-clamp:4;font-size:12px}
+    .mv-ver{flex-wrap:wrap;gap:6px 10px;padding:10px 12px}
+    .mv-ver .vfile{display:none}
+    .mv-ver .vplay{margin-left:auto}
+    .mv-grid{grid-template-columns:1fr}
+  }
   /* ---------- 移动端适配（手机浏览器） ---------- */
   @media(max-width:760px){
     body{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
@@ -690,6 +733,7 @@ const PAGES = {
   settings: ["系统管理", "设置", renderSettings],
   logs:     ["系统管理", "日志", renderLogs],
   lib:      ["首页", "媒体库", renderLib],
+  movie:    ["", "详情", renderMovie],
 };
 
 /* ================= theme ================= */
@@ -705,7 +749,8 @@ if (_mq.addEventListener) _mq.addEventListener("change", () => { if (THM === "sy
 applyTheme();
 
 /* ================= router ================= */
-function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; return PAGES[h] ? h : "overview"; }
+function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; if (h.startsWith("movie/")) return "movie"; return PAGES[h] ? h : "overview"; }
+function currentMovieId(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("movie/")) return ""; try { return decodeURIComponent(h.slice(6)); } catch(e){ return ""; } }
 function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
 const MDC_PAGES = ["mdc", "tasks", "actresses", "logs"];
 function applyCapabilities(){
@@ -934,6 +979,83 @@ function libScroll(){
   if (el.scrollTop + window.innerHeight >= el.scrollHeight - 300) libLoadNext(false);
 }
 window.addEventListener("scroll", libScroll, { passive: true });
+
+/* ================= 影片详情页 ================= */
+let MV_STATE = null;
+async function renderMovie(){
+  const id = currentMovieId();
+  const c = $("content");
+  if (!id){ c.innerHTML = '<div class="empty">无效的影片 ID</div>'; return; }
+  c.innerHTML = '<div class="loading">加载中…</div>';
+  let d;
+  try { d = await api("/api/emby/detail?id=" + encodeURIComponent(id)); }
+  catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
+  if (currentMovieId() !== id) return;
+  MV_STATE = { d, sel: Math.max(0, (d.versions || []).findIndex(v => v.current)) };
+  const vs = d.versions || [];
+  const meta = [d.lib, d.year, d.premiere, d.runtime ? d.runtime + " 分钟" : "", d.studio, d.num, d.width ? d.width + "×" + d.height : ""].filter(Boolean);
+  const tags = [...(d.genres || []), ...(d.tags || [])].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 16);
+  const kv = [];
+  if (d.num) kv.push(["番号", d.num]);
+  if (d.studio) kv.push(["片商", d.studio]);
+  if (d.year) kv.push(["年份", d.year]);
+  if (d.premiere) kv.push(["发行", d.premiere]);
+  if (d.runtime) kv.push(["时长", d.runtime + " 分钟"]);
+  if (d.width) kv.push(["分辨率", d.width + "×" + d.height]);
+  if (d.size) kv.push(["大小", fmtBytes(d.size)]);
+  if (d.actors && d.actors.length) kv.push(["演员", d.actors.join(" / ")]);
+  const verHtml = vs.length ? vs.map((v, i) => `<button class="mv-ver ${i === MV_STATE.sel ? "sel" : ""}" data-i="${i}">
+      <span class="vlabel">${esc(v.label || "版本")}</span>
+      <span class="vmeta">${[v.width ? v.width + "×" + v.height : "", v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")].filter(Boolean).map(esc).join(" · ")}</span>
+      <span class="vfile" title="${esc(v.file || "")}">${esc(v.file || "")}</span>
+      <span class="vplay">播放</span></button>`).join("") : '<div class="empty">没有找到可播放的文件</div>';
+  c.innerHTML = `
+    <div class="mv">
+      <div class="mv-hero">
+        <div class="mv-bg" style="background-image:url('${esc(d.backdrop || d.poster || "")}')"></div>
+        <div class="mv-shade"></div>
+        <div class="mv-inner">
+          <img class="mv-poster" src="${esc(d.poster || "")}" alt="" onerror="this.style.visibility='hidden'">
+          <div class="mv-info">
+            <div class="kkb-badge"><b>${esc(d.lib || "影片")}</b><span>${esc(d.num || (d.year ? String(d.year) : "详情"))}</span></div>
+            <h1 class="mv-title">${esc(d.name || id)}</h1>
+            ${meta.length ? `<div class="mv-meta">${meta.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+            <div class="mv-acts">
+              <button class="kkb-btn primary" id="mvPlay">▶ 播放</button>
+              <a class="kkb-btn ghost" href="#/lib/${encodeURIComponent(d.lib || "")}">返回媒体库</a>
+            </div>
+            ${d.plot ? `<p class="mv-plot">${esc(d.plot)}</p>` : ""}
+          </div>
+        </div>
+      </div>
+      <div class="mv-sec">
+        <h3>版本 <small>${vs.length} 个 · 选中后点播放</small></h3>
+        <div class="mv-vers" id="mvVers">${verHtml}</div>
+      </div>
+      <div class="mv-sec">
+        <h3>信息</h3>
+        <div class="mv-grid">${kv.map(([k, v]) => `<div class="drow"><span class="dk">${esc(k)}</span><span class="dv">${esc(String(v))}</span></div>`).join("")}</div>
+        ${tags.length ? `<div class="mv-tags">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}
+      </div>
+    </div>`;
+  const playSel = () => {
+    if (!MV_STATE) return;
+    const v = (MV_STATE.d.versions || [])[MV_STATE.sel];
+    const dd = MV_STATE.d;
+    if (!v){ openPlayer(dd.id); return; }
+    if (String(v.id) !== String(dd.id)) openPlayer(v.id);
+    else if (!v.current) openPlayer(dd.id, "", v.file);
+    else openPlayer(dd.id);
+  };
+  $("mvPlay").onclick = playSel;
+  const vers = $("mvVers");
+  if (vers) vers.querySelectorAll(".mv-ver").forEach(b => b.onclick = e => {
+    MV_STATE.sel = +b.dataset.i;
+    vers.querySelectorAll(".mv-ver").forEach(x => x.classList.toggle("sel", x === b));
+    if (e.target.closest(".vplay")) playSel();
+  });
+}
+
 async function renderLib(){
   const lib = currentLib();
   const c = $("content");
@@ -953,7 +1075,7 @@ async function renderLib(){
     }
     if (!a.dataset.id) return;
     e.preventDefault();
-    openDetail(a.dataset.id);
+    location.hash = "#/movie/" + encodeURIComponent(a.dataset.id);
   });
   const hit = LIBCACHE.get(lib);
   if (hit && Date.now() - hit.t < 300000 && hit.items && hit.items.length){
@@ -1024,7 +1146,7 @@ async function renderKkbHero(rails){
     };
     el.querySelector('[data-act="detail"]').onclick = () => {
       if (s.isFolder) openFolderDetail(s.lib, s.rel);
-      else openDetail(s.id);
+      else location.hash = "#/movie/" + encodeURIComponent(s.id);
     };
     el.querySelectorAll(".kkb-dots i").forEach(dot => dot.onclick = () => { cur = +dot.dataset.i; render(); restart(); });
   };
@@ -1096,7 +1218,7 @@ async function renderOverview(){
             if (a.dataset.rel !== undefined){ e.preventDefault(); openFolderDetail(a.dataset.lib || lib, a.dataset.rel); return; }
             if (!a.dataset.play) return;
             e.preventDefault();
-            openPlayer(a.dataset.play, a.dataset.url);
+            location.hash = "#/movie/" + encodeURIComponent(a.dataset.play);
           });
           const pv = wrap.querySelector('[data-rnav="prev"]'), nx = wrap.querySelector('[data-rnav="next"]');
           if (pv) pv.onclick = () => rail.nudge(-1);

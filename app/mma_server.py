@@ -21,7 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 HTML = os.path.join(APP_DIR, "mma.html")
 PORT = int(os.environ.get("MMA_PORT", "9212"))
 HOST = os.environ.get("MMA_HOST", "0.0.0.0")
@@ -1345,6 +1345,63 @@ def _strm302_location(url, timeout=20):
         c.close()
 
 
+_PS_TOKEN = {"t": 0, "tok": ""}
+_CDN_URLS = {}
+
+
+def _ps_admin():
+    try:
+        txt = open("/vol1/1000/app/ps2115/config.yaml", encoding="utf-8").read()
+        mu = re.search(r"^\s*username:\s*(\S+)", txt, re.M)
+        mp = re.search(r"^\s*password:\s*(\S+)", txt, re.M)
+        return (mu.group(1).strip("\"'") if mu else "admin",
+                mp.group(1).strip("\"'") if mp else "")
+    except Exception:
+        return "admin", ""
+
+
+def _ps_token(force=False):
+    if not force and _PS_TOKEN["tok"] and time.time() - _PS_TOKEN["t"] < 6 * 3600:
+        return _PS_TOKEN["tok"]
+    u, p = _ps_admin()
+    req = urllib.request.Request("http://127.0.0.1:8080/api/login",
+                                 data=json.dumps({"username": u, "password": p}).encode("utf-8"),
+                                 method="POST", headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=6) as r:
+        d = json.loads(r.read().decode("utf-8"))
+    _PS_TOKEN["t"] = time.time()
+    _PS_TOKEN["tok"] = d.get("token") or ""
+    return _PS_TOKEN["tok"]
+
+
+def _ps_cdn_url(pickcode, ua):
+    key = (pickcode, ua or "")
+    hit = _CDN_URLS.get(key)
+    if hit and time.time() - hit[0] < 90:
+        return hit[1]
+    for attempt in (0, 1):
+        try:
+            tok = _ps_token(force=attempt == 1)
+            req = urllib.request.Request(
+                "http://127.0.0.1:8080/api/strm302/url?pickcode=" + urllib.parse.quote(pickcode),
+                headers={"Authorization": "Bearer " + tok, "User-Agent": ua or "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                d = json.loads(r.read().decode("utf-8"))
+            u = d.get("url") or ""
+            if u:
+                _CDN_URLS[key] = (time.time(), u)
+                if len(_CDN_URLS) > 400:
+                    for k in list(_CDN_URLS)[:100]:
+                        _CDN_URLS.pop(k, None)
+                return u
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                continue
+        except Exception:
+            pass
+    return ""
+
+
 _CDN_LOC = {}
 _CDN_LOCK = threading.Lock()
 
@@ -1435,7 +1492,10 @@ def emby_play(iid, ver=""):
     pos = prog_get(iid, ver) or emby_pos
     versions = item_versions(iid, row)
     return {"ok": True, "id": str(iid), "name": row["Name"] or "", "lib": emby_lib_name(row["Path"] or ""),
-            "src": src, "codec": codec, "acodec": acodec, "width": width, "height": height,
+            "src": ("/api/stream?id=%s%s" % (urllib.parse.quote(str(iid)),
+                                             ("&ver=" + urllib.parse.quote(ver)) if ver else ""))
+                   if isinstance(src, str) and src.startswith("/api/emby/media") else src,
+            "codec": codec, "acodec": acodec, "width": width, "height": height,
             "container": container, "session": session, "msid": msid,
             "duration_ticks": dur, "position_ticks": pos, "file": os.path.basename(host_file),
             "versions": versions, "offline": not up}
@@ -1793,6 +1853,39 @@ class Handler(BaseHTTPRequestHandler):
                 if not re.fullmatch(r"[0-9a-fA-F]{4,64}", iid):
                     return self._send(400, '{"error":"bad id"}')
                 return self._send(200, json.dumps(emby_playlist(iid), ensure_ascii=False))
+            if u.path == "/api/stream":
+                iid = (q.get("id") or [""])[0]
+                ver = (q.get("ver") or [""])[0]
+                if not re.fullmatch(r"[0-9a-fA-F]{4,64}", iid):
+                    return self._send(400, '{"error":"bad id"}')
+                row = item_row(iid)
+                if not row:
+                    return self._send(404, '{"error":"item not found"}')
+                base_host = _media_host_file(row["Path"] or "")
+                host_file = base_host
+                if ver:
+                    cand = os.path.join(os.path.dirname(base_host), os.path.basename(ver))
+                    if os.path.isfile(cand):
+                        host_file = cand
+                src = _src_for_hostfile(host_file) or ""
+                inner = ""
+                if src.startswith("/api/emby/media"):
+                    inner = (urllib.parse.parse_qs(urllib.parse.urlparse(src).query).get("u") or [""])[0]
+                elif src.startswith("http"):
+                    inner = src
+                pick = (urllib.parse.parse_qs(urllib.parse.urlparse(inner).query).get("pickcode") or [""])[0] if inner else ""
+                ua = self.headers.get("User-Agent") or ""
+                loc = _ps_cdn_url(pick, ua) if pick else ""
+                if not loc and inner and "/api/strm302/" in inner:
+                    loc = inner
+                if not loc:
+                    return self._send(404, '{"error":"no stream"}')
+                self.send_response(302)
+                self.send_header("Location", loc)
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             if u.path == "/api/emby/play":
                 iid = (q.get("id") or [""])[0]
                 ver = (q.get("ver") or [""])[0]
