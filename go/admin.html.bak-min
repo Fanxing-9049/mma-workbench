@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MMA 后台</title>
+<style>
+:root{--bg:#0f0e0c;--card:#1c1a17;--bd:#2a2622;--fg:#eee7da;--dim:#9a9182;--ac:#e8a93a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--bd);position:sticky;top:0;background:rgba(15,14,12,.94);backdrop-filter:blur(8px);z-index:5}
+header h1{font-size:16px;margin:0;font-weight:700}
+header .sp{flex:1}
+a.link{color:var(--ac);text-decoration:none}
+nav{display:flex;gap:6px;padding:12px 22px 0;flex-wrap:wrap}
+nav button{background:var(--card);color:var(--dim);border:1px solid var(--bd);border-radius:8px;padding:7px 14px;cursor:pointer;font-size:13px}
+nav button.on{color:#111;background:var(--ac);border-color:var(--ac);font-weight:700}
+main{padding:16px 22px 60px;max-width:1180px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:14px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--ac);letter-spacing:.5px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.kv{display:grid;grid-template-columns:160px 1fr;gap:4px 12px;font-size:13px}
+.kv div:nth-child(odd){color:var(--dim)}
+input,select,textarea{background:#12110f;color:var(--fg);border:1px solid var(--bd);border-radius:7px;padding:7px 10px;font:13px/1.5 inherit}
+textarea{width:100%;min-height:260px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+button.btn{background:var(--ac);color:#111;border:0;border-radius:7px;padding:8px 16px;font-weight:700;cursor:pointer}
+button.gh{background:#26231f;color:var(--fg)}
+button.dg{background:#7a2b2b;color:#fff}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--bd)}
+.ok{color:#7fd18b;border-color:#2f5a37}.bad{color:#e07b6a;border-color:#5c2f2a}
+pre{background:#12110f;border:1px solid var(--bd);border-radius:8px;padding:10px;overflow:auto;max-height:420px;font-size:12px}
+.msg{font-size:12px;color:var(--dim);margin-left:8px}
+.pane{display:none}.pane.on{display:block}
+</style>
+</head>
+<body>
+<header>
+  <h1>MMA 后台</h1>
+  <span class="tag" id="ver">-</span>
+  <span class="sp"></span>
+  <a class="link" href="/">← 返回前台</a>
+</header>
+<nav id="nav">
+  <button data-p="ov" class="on">概览</button>
+  <button data-p="libs">媒体库</button>
+  <button data-p="feat">功能</button>
+  <button data-p="data">数据</button>
+  <button data-p="logs">日志</button>
+  <button data-p="cfg">配置文件</button>
+</nav>
+<main>
+  <section class="pane on" id="p-ov">
+    <div class="card"><h2>运行状态</h2><div class="kv" id="ovKv"></div></div>
+    <div class="card"><h2>存储</h2><div id="disks"></div></div>
+  </section>
+
+  <section class="pane" id="p-libs">
+    <div class="card">
+      <h2>媒体库（JSON，保存后前台按此渲染）</h2>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn" onclick="saveLibs()">保存媒体库</button>
+        <button class="btn gh" onclick="loadLibs()">重新读取</button>
+        <button class="btn gh" onclick="browse()">浏览目录</button>
+        <span class="msg" id="libsMsg"></span>
+      </div>
+      <textarea id="libsTxt"></textarea>
+      <div id="fsBox" style="display:none;margin-top:10px">
+        <div class="row">
+          <input id="fsRoot" value="/" style="flex:1;min-width:220px">
+          <button class="btn gh" onclick="fsList()">列出</button>
+        </div>
+        <div id="fsOut" style="margin-top:8px;font-size:13px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-feat">
+    <div class="card">
+      <h2>MDCNG 功能开关</h2>
+      <div class="kv" id="featKv"></div>
+      <div class="row" style="margin-top:12px">
+        <select id="mdcSel">
+          <option value="auto">自动探测</option>
+          <option value="true">强制开启</option>
+          <option value="false">强制关闭</option>
+        </select>
+        <button class="btn" onclick="saveFeat()">保存</button>
+        <span class="msg" id="featMsg"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-data">
+    <div class="card">
+      <h2>任务</h2>
+      <div class="row" style="margin-bottom:8px">
+        <select id="tStatus"><option value="all">全部</option><option value="waiting">等待</option><option value="processing">处理中</option><option value="done">完成</option><option value="failed">失败</option><option value="skipped">跳过</option></select>
+        <input id="tq" placeholder="番号 / 标题 / 演员">
+        <button class="btn gh" onclick="loadTasks(1)">查询</button>
+        <span class="msg" id="taskMsg"></span>
+      </div>
+      <div id="tasks"></div>
+      <div class="row" style="margin-top:8px"><button class="btn gh" onclick="loadTasks(taskPage-1)">上一页</button><button class="btn gh" onclick="loadTasks(taskPage+1)">下一页</button></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-logs">
+    <div class="card">
+      <h2>日志</h2>
+      <div class="row" style="margin-bottom:8px">
+        <select id="lLevel"><option value="all">全部</option><option>Error</option><option>Warn</option><option>Info</option></select>
+        <input id="lTask" placeholder="task_id">
+        <button class="btn gh" onclick="loadLogs(1)">查询</button>
+      </div>
+      <div id="logs"></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-cfg">
+    <div class="card"><h2>MDC 配置（只读，已脱敏）</h2><pre id="cfgOut">-</pre></div>
+  </section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const api=(u,o)=>fetch(u,o).then(r=>r.json());
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));b.classList.add('on');
+  document.querySelectorAll('.pane').forEach(p=>p.classList.remove('on'));$('#p-'+b.dataset.p).classList.add('on');
+  if(b.dataset.p==='data')loadTasks(1);
+  if(b.dataset.p==='logs')loadLogs(1);
+  if(b.dataset.p==='data'||b.dataset.p==='ov'){}
+});
+async function loadOv(){
+  const c=await api('/api/capabilities');
+  $('#ver').textContent='v'+c.version;
+  const kv=[['版本',c.version],['MDC 启用',c.mdc?'是':'否'],['MDC 来源',c.mdc_source],['MDC 说明',c.mdc_reason],['MDC 探测','db:'+c.mdc_detected.db+' api:'+c.mdc_detected.api],
+    ['Emby',c.emby?'已配置':'未配置'],['Emby 在线',c.emby_up?'是':'否'],['Emby URL',c.emby_url],['Emby DB',c.emby_db_path],
+    ['配置文件',c.config_file],['进度文件',c.progress_file],['数据目录',c.data_dir],['媒体库数',c.libraries+'（emby '+c.libraries_emby+' / folder '+c.libraries_folder+'）'],['首次运行',c.first_run?'是':'否']];
+  $('#ovKv').innerHTML=kv.map(([k,v])=>`<div>${esc(k)}</div><div>${esc(v)}</div>`).join('');
+  const cfg=await api('/api/config');
+  $('#disks').innerHTML='<table><tr><th>名称</th><th>路径</th><th>总容量</th><th>已用</th><th>可用</th></tr>'+ (cfg.disks||[]).map(d=>{
+    const g=b=>b==null?'-':(b/1073741824).toFixed(1)+'G';
+    return `<tr><td>${esc(d.name)}</td><td>${esc(d.path)}</td><td>${g(d.total)}</td><td>${g(d.used)}</td><td>${g(d.free)}</td></tr>`;
+  }).join('')+'</table>';
+  $('#featKv').innerHTML=[['MDC 启用',c.mdc],['来源',c.mdc_source],['原因',c.mdc_reason],['探测','db:'+c.mdc_detected.db+' api:'+c.mdc_detected.api],['Emby 在线',c.emby_up]].map(([k,v])=>`<div>${esc(k)}</div><div>${esc(v)}</div>`).join('');
+  $('#mdcSel').value = c.mdc_source==='env' ? 'auto' : (c.mdc_source==='config' ? String(c.mdc) : 'auto');
+  $('#cfgOut').textContent=JSON.stringify(cfg.config||{},null,2);
+}
+async function loadLibs(){
+  const r=await api('/api/libs'); $('#libsTxt').value=JSON.stringify(r.libraries||[],null,2); $('#libsMsg').textContent='';
+}
+async function saveLibs(){
+  let arr; try{arr=JSON.parse($('#libsTxt').value)}catch(e){$('#libsMsg').textContent='JSON 解析失败: '+e.message;return}
+  const r=await fetch('/api/libs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({libraries:arr})});
+  const j=await r.json(); $('#libsMsg').textContent=r.ok?('已保存 '+j.libraries.length+' 个库'):('失败: '+(j.error||r.status));
+  if(r.ok)loadLibs();
+}
+async function saveFeat(){
+  const v=$('#mdcSel').value; let mdc=v==='auto'?'auto':(v==='true');
+  const r=await fetch('/api/features',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mdc})});
+  const j=await r.json(); $('#featMsg').textContent=r.ok?'已保存':'失败: '+(j.error||r.status); loadOv();
+}
+function browse(){$('#fsBox').style.display='block';fsList()}
+async function fsList(){
+  const r=await api('/api/fs/list?root='+encodeURIComponent($('#fsRoot').value));
+  if(r.error){$('#fsOut').innerHTML='<span class="bad">'+esc(r.error)+'</span>';return}
+  $('#fsOut').innerHTML='<div style="margin-bottom:6px;color:var(--dim)">'+esc(r.path)+'（'+r.count+' 个目录）</div>'+
+    (r.entries||[]).map(e=>`<div style="padding:2px 0"><a class="link" href="#" onclick="$('#fsRoot').value='${esc(e.path)}';fsList();return false">${esc(e.name)}/</a></div>`).join('');
+}
+let taskPage=1;
+async function loadTasks(p){
+  taskPage=Math.max(1,p||1);
+  const q=new URLSearchParams({status:$('#tStatus').value,page:taskPage,size:30,q:$('#tq').value});
+  const r=await api('/api/tasks?'+q);
+  if(r.error){$('#tasks').innerHTML='<span class="bad">'+esc(r.error)+'</span>';return}
+  $('#taskMsg').textContent=`共 ${r.total} 条 · 第 ${r.page} 页`;
+  $('#tasks').innerHTML='<table><tr><th>ID</th><th>番号</th><th>标题</th><th>状态</th><th>创建</th></tr>'+r.items.map(t=>
+    `<tr><td>${t.id}</td><td>${esc(t.number)}</td><td>${esc(t.title)}</td><td>${esc(t.status_text)}</td><td>${esc(t.created_at)}</td></tr>`).join('')+'</table>';
+}
+async function loadLogs(p){
+  const q=new URLSearchParams({level:$('#lLevel').value,task_id:$('#lTask').value,page:p||1,size:50});
+  const r=await api('/api/logs?'+q);
+  if(r.error){$('#logs').innerHTML='<span class="bad">'+esc(r.error)+'</span>';return}
+  $('#logs').innerHTML='<table><tr><th>ID</th><th>任务</th><th>阶段</th><th>级别</th><th>消息</th></tr>'+r.items.map(x=>
+    `<tr><td>${x.id}</td><td>${x.task_id??''}</td><td>${esc(x.stage)}</td><td>${esc(x.level)}</td><td>${esc(x.message)}</td></tr>`).join('')+'</table>';
+}
+loadOv();loadLibs();
+</script>
+</body>
+</html>

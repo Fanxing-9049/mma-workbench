@@ -8,9 +8,6 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="MMA">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <title>MMA · 媒体库工作台</title>
 <script>try{var _t=localStorage.getItem("mma_theme")||"system";if(_t==="dark"||(_t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 <style>
@@ -208,6 +205,8 @@
   .rpost .rimg img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .35s}
   .rpost:hover .rimg img{transform:scale(1.05)}
   .rpost .rlib{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;padding:1px 6px;border-radius:4px}
+  .rpost .rnumtag{position:absolute;left:8px;top:8px;background:var(--accent);color:#2a1c05;font-size:11px;font-weight:800;padding:2px 7px;border-radius:3px;letter-spacing:.3px;line-height:1.4;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+  .lcard .rnumtag{position:absolute;left:8px;top:8px;background:var(--accent);color:#2a1c05;font-size:11px;font-weight:800;padding:2px 7px;border-radius:3px;line-height:1.4}
   .rpost .rtitle{font-size:12.5px;color:var(--dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .rtrack.small .rpost{width:104px;margin-right:10px}
   .rtrack.small .rpost .rtitle{font-size:10.5px}
@@ -384,24 +383,28 @@
   .rpost .rtitle{color:#cfc6b6;font-size:12.5px}
   .rtrack.small .rpost{width:104px}
   /* 首页 Hero */
-  .kkb-hero{position:relative;height:min(520px,60vh);min-height:360px;border-radius:8px;overflow:hidden;margin-bottom:30px;background:#1c1a17}
+  .kkb-hero{position:relative;height:min(72vh,640px);min-height:460px;border-radius:8px;overflow:hidden;margin-bottom:30px;background:#1c1a17}
   .kkb-hero-bg{position:absolute;inset:0;background-size:cover;background-position:center 18%;background-color:#1c1a17;filter:brightness(.9)}
-  .kkb-hero-shade{position:absolute;inset:0;background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.94) 34%,rgba(11,10,8,.4) 62%,rgba(11,10,8,.06) 100%),linear-gradient(0deg,rgba(11,10,8,.8),transparent 48%)}
-  .kkb-hero-body{position:absolute;left:46px;bottom:60px;max-width:660px;z-index:2}
-  .kkb-badge{display:inline-flex;border-radius:4px;overflow:hidden;font-size:15px;font-weight:800;margin-bottom:14px;line-height:1.5}
-  .kkb-badge b{background:var(--accent);color:#2a1c05;padding:2px 10px}
-  .kkb-badge span{background:#6b5417;color:#0f0e0c;padding:2px 10px}
-  .kkb-title{font-size:clamp(24px,3vw,40px);font-weight:800;line-height:1.25;margin:0 0 10px;color:#f4efe4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .kkb-meta{font-size:13px;color:var(--dim);margin-bottom:10px}
-  .kkb-plot{font-size:13px;line-height:1.75;color:var(--dim);margin:0 0 18px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .kkb-hero-shade{position:absolute;inset:0;background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.96) 32%,rgba(11,10,8,.72) 50%,rgba(11,10,8,.22) 72%,rgba(11,10,8,.04) 100%),linear-gradient(0deg,rgba(11,10,8,.85),transparent 46%)}
+  .kkb-hero-body{position:absolute;left:46px;bottom:110px;width:min(560px,calc(100% - 92px));z-index:2}
+  .kkb-badge{display:inline-flex;align-items:stretch;font-size:34px;font-weight:700;letter-spacing:.04em;line-height:1;background:var(--accent);color:#2a1c05;border-radius:2px;box-shadow:0 1px #0006;white-space:nowrap;margin-bottom:14px;overflow:hidden}
+  .kkb-badge b{display:flex;align-items:center;padding:calc(.34em + 1px) .45em calc(.34em - 1px);font-weight:700;line-height:1;text-box:trim-both cap alphabetic}
+  .kkb-badge i{display:flex;align-items:center;font-style:normal;padding:calc(.34em + 1px) .4em calc(.34em - 1px);background:rgba(42,28,5,.14);border-left:1px dashed rgba(42,28,5,.45);font-size:.82em;line-height:1;text-box:trim-both cap alphabetic}
+  .mv-tags .tag{background:var(--accent);color:#2a1c05}
+  .kkb-title{font-size:clamp(28px,3.6vw,48px);font-weight:800;line-height:1.2;margin:20px 0 12px;color:#f4efe4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .kkb-meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--dust);margin-bottom:10px}
+  .kkb-meta span+span:before{content:"·";margin-right:14px}
+  .kkb-plot{font-size:15px;line-height:1.75;color:#c9c1b2;margin:14px 0 24px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
   .kkb-acts{display:flex;gap:10px;flex-wrap:wrap}
   .kkb-btn{border:0;border-radius:6px;padding:10px 24px;font-size:14px;cursor:pointer;font-weight:600;font-family:inherit}
   .kkb-btn.primary{background:var(--accent);color:#2a1c05}
   .kkb-btn.primary:hover{background:#f0b84c}
   .kkb-btn.ghost{background:#2a2723;color:#eee7da;border:1px solid #3a352e}
-  .kkb-dots{position:absolute;right:46px;bottom:18px;display:flex;gap:6px;z-index:2}
-  .kkb-dots i{width:26px;height:2px;background:rgba(255,255,255,.35);cursor:pointer}
-  .kkb-dots i.on{background:var(--accent)}
+  .kkb-dots{position:absolute;right:46px;bottom:112px;display:flex;gap:4px;z-index:3}
+  .kkb-dots i{width:28px;height:24px;position:relative;cursor:pointer}
+  .kkb-dots i:before{content:"";position:absolute;left:4px;right:4px;top:10px;height:3px;border-radius:2px;background:#ffffff59;transition:background .2s}
+  .kkb-dots i:hover:before{background:#ffffffa6}
+  .kkb-dots i.on:before{background:var(--accent)}
   /* 弹层/详情/播放器配色 */
   .pbox{background:var(--card);border-color:var(--line)}
   .pmodal{background:rgba(5,4,3,.86)}
@@ -418,10 +421,6 @@
 
   /* KKB 首页精简：隐藏重复标题与副工具条，让首屏直接进 Hero */
   body.pg-overview .topbar,body.pg-overview .pagehead{display:none}
-  .kkb-hero{height:min(440px,56vh)}
-  .kkb-hero-body{max-width:620px}
-  .kkb-meta{font-size:12.5px;color:#b3aa9b}
-  .kkb-hero-shade{background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.96) 32%,rgba(11,10,8,.72) 50%,rgba(11,10,8,.22) 72%,rgba(11,10,8,.04) 100%),linear-gradient(0deg,rgba(11,10,8,.85),transparent 46%)}
   html{scrollbar-color:#3a352e #0f0e0c}
   ::-webkit-scrollbar{width:9px;height:9px}
   ::-webkit-scrollbar-track{background:#0f0e0c}
@@ -442,14 +441,14 @@
     body.pg-overview .content > *:not(.kkb-hero):not(#homeRails){margin-left:52px;margin-right:52px}
     body.pg-overview #homeRails{margin:0}
     body.pg-overview #homeRails > .heroRail{margin-left:52px;margin-right:52px}
-    body.pg-overview .kkb-hero{height:min(520px,70vh);min-height:380px;border-radius:0;margin:0 0 26px;width:100%}
-    body.pg-overview .kkb-hero-body{left:52px;bottom:52px;max-width:600px}
-    body.pg-overview .kkb-title{font-size:clamp(28px,2.9vw,38px);line-height:1.26;margin-bottom:14px}
-    body.pg-overview .kkb-badge{font-size:13px;margin-bottom:16px}
-    body.pg-overview .kkb-meta{font-size:13px;margin-bottom:14px}
-    body.pg-overview .kkb-plot{font-size:13px;line-height:1.75;margin-bottom:22px}
+    body.pg-overview .kkb-hero{height:min(72vh,640px);min-height:460px;border-radius:0;margin:0 0 26px;width:100%}
+    body.pg-overview .kkb-hero-body{left:52px;bottom:110px;width:min(560px,calc(100% - 104px))}
+    body.pg-overview .kkb-title{font-size:clamp(28px,3.6vw,48px);line-height:1.2;margin:20px 0 12px}
+    body.pg-overview .kkb-badge{font-size:34px;margin-bottom:14px}
+    body.pg-overview .kkb-meta{font-size:14px;margin-bottom:10px}
+    body.pg-overview .kkb-plot{font-size:15px;line-height:1.75;margin:14px 0 24px}
     body.pg-overview .kkb-btn{height:40px;padding:0 22px;font-size:14px;border-radius:8px}
-    body.pg-overview .kkb-dots{right:52px;bottom:22px}
+    body.pg-overview .kkb-dots{right:52px;bottom:112px}
     body.pg-overview .railhead{font-size:18px;padding-bottom:12px}
     .rpost{width:220px}
   }
@@ -598,8 +597,11 @@
 
   @media(max-width:760px){
     body.pg-overview .topbar{display:none}
-    .kkb-hero{height:320px;min-height:0;border-radius:8px;margin-bottom:16px}
-    .kkb-hero-body{left:14px;right:14px;bottom:34px;max-width:none}
+    .kkb-hero{height:62vh;min-height:400px;border-radius:8px;margin-bottom:16px}
+    .kkb-hero-body{left:16px;right:16px;bottom:64px;width:auto}
+    .kkb-dots{right:50%;transform:translate(50%);bottom:28px}
+    .kkb-title{font-size:clamp(22px,3vw,32px);margin:10px 0 6px}
+    .kkb-badge{font-size:22px;margin-bottom:8px}
     .kkb-title{font-size:20px;margin-bottom:6px}
     .kkb-plot{-webkit-line-clamp:2;font-size:12px;margin-bottom:10px}
     .kkb-badge{font-size:12px;margin-bottom:8px}
@@ -628,6 +630,80 @@
   /* 导航只保留首页；其余页面仍可用 URL 直达：#/settings #/data #/logs #/emby */
   .side .sitem:not([data-page="overview"]){display:none!important}
   .side{justify-content:flex-start}
+
+  /* 导航只保留首页；其余页面仍可用 URL 直达：#/settings #/data #/logs #/emby */
+  .side .sitem:not([data-page="overview"]){display:none!important}
+  .side{justify-content:flex-start}
+
+  /* ---------- KKB 详情页（复刻 /movie/:id） ---------- */
+  body.pg-movie{background:#0f0e0c}
+  body.pg-movie .content{padding:0 0 80px;max-width:none}
+  @media(min-width:761px){
+    body.pg-movie .side{position:fixed;top:0;left:0;right:0;padding:0 56px;background:linear-gradient(180deg,rgba(15,14,12,.82) 0%,rgba(15,14,12,.35) 55%,rgba(15,14,12,0) 100%);backdrop-filter:none;border-bottom:0;z-index:60}
+  }
+  .kb-wrap{position:relative;padding-bottom:80px}
+  .kb-art{position:relative;height:56vh;min-height:300px;overflow:hidden;background:#1c1a17}
+  .kb-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:60% 30%}
+  .kb-art:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0f0e0c 4%,rgba(15,14,12,.35) 60%,rgba(15,14,12,.6))}
+  .kb-back{position:fixed;top:84px;left:56px;z-index:10;width:36px;height:36px;border-radius:18px;background:rgba(15,14,12,.6);color:#eee7da;font-size:22px;line-height:1;border:0;cursor:pointer;padding:0;font-family:inherit}
+  .kb-body{position:relative;z-index:2;margin-top:-200px;padding:0 56px;display:grid;grid-template-columns:240px minmax(0,760px);gap:40px}
+  .kb-poster{width:240px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;box-shadow:0 20px 40px rgba(0,0,0,.5);background:#24211d;cursor:zoom-in;display:block}
+  .kb-main{min-width:0}
+  .kb-tag{display:inline-flex;align-items:stretch;background:#e8a93a;color:#2a1c05;border-radius:2px;font-family:var(--tag,"DIN Condensed","Avenir Next Condensed","Arial Narrow","Roboto Condensed",sans-serif);font-weight:700;letter-spacing:.04em;line-height:1;font-size:28px;box-shadow:0 1px 0 rgba(0,0,0,.4);white-space:nowrap}
+  .kb-tag b{display:flex;align-items:center;padding:calc(.34em - 1px) .45em calc(.34em + 1px);font-weight:700;line-height:1;text-box:trim-both cap alphabetic;position:relative;top:-1px}
+  .kb-tag i{display:flex;align-items:center;font-style:normal;padding:calc(.34em - 1px) .4em calc(.34em + 1px);background:rgba(42,28,5,.14);border-left:1px dashed rgba(42,28,5,.45);font-size:.82em;line-height:1;text-box:trim-both cap alphabetic}
+  .kb-main h1{font-family:var(--title,Georgia,"Songti SC","Noto Serif SC",serif);font-size:clamp(24px,3.2vw,42px);line-height:1.25;margin:16px 0 6px;color:#eee7da;font-weight:700;overflow-wrap:anywhere}
+  .kb-orig{color:#9a9182;font-family:var(--title,Georgia,"Songti SC","Noto Serif SC",serif);font-size:14px;line-height:1.6;margin:0 0 8px;overflow-wrap:anywhere}
+  .kb-meta{display:flex;flex-wrap:wrap;gap:6px 12px;color:#9a9182;font-size:14px}
+  .kb-meta span+span:before{content:"·";margin-right:12px}
+  .kb-meta .mono{font-family:var(--mono,"SF Mono",Menlo,Consolas,monospace)}
+  .kb-acts{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 14px}
+  .kb-play{display:inline-flex;align-items:center;justify-content:center;gap:.5em;font-weight:600;white-space:nowrap;border-radius:6px;padding:.72em 1.4em;font-size:15px;background:#e8a93a;color:#2a1c05;border:0;cursor:pointer;font-family:inherit;transition:filter .15s}
+  .kb-play:hover{filter:brightness(1.08)}
+  .kb-mini{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;margin:6px 0 18px}
+  .kb-mini button{display:flex;align-items:center;gap:8px;color:#9a9182;font-size:14px;background:none;border:0;cursor:pointer;padding:0;font-family:inherit}
+  .kb-mini button b{font-size:18px;color:#eee7da;font-weight:400}
+  .kb-mini button.on{color:#e8a93a}
+  .kb-mini button.on b{color:#e8a93a}
+  .kb-plot{color:#cfc6b6;line-height:1.85;font-size:15px;max-width:680px;white-space:pre-wrap;margin:0;overflow-wrap:anywhere}
+  .kb-main h3{font-size:15px;margin:26px 0 10px;font-weight:600;color:#eee7da}
+  .kb-verRow{display:flex;align-items:center;gap:6px;max-width:640px;margin-bottom:8px}
+  .kb-ver{display:flex;align-items:center;gap:10px;width:100%;max-width:520px;background:#1c1a17;border:0;border-radius:8px;padding:12px 14px;font-size:13px;margin-bottom:0;text-align:left;color:#eee7da;cursor:pointer;font-family:inherit}
+  .kb-verRow .kb-ver{flex:1;min-width:0}
+  .kb-ver.on{outline:1px solid rgba(232,169,58,.6)}
+  .kb-ver .tag{display:flex;flex:none;background:#e8a93a;color:#2a1c05;border-radius:2px;font-family:var(--tag,"DIN Condensed","Avenir Next Condensed","Arial Narrow",sans-serif);font-size:13px;font-weight:700;line-height:1;letter-spacing:.04em;box-shadow:0 1px 0 rgba(0,0,0,.4);white-space:nowrap}
+  .kb-ver .tag b{padding:.42em .45em .1em;font-weight:700}
+  .kb-ver .vmediatxt{color:#cfc6b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .kb-ext{flex:none;margin-left:auto;padding:1px 7px;border-radius:10px;border:1px solid currentColor;color:#7fb08a;font-size:11px;line-height:1.5;white-space:nowrap}
+  .kb-actors{display:flex;gap:14px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
+  .kb-actors::-webkit-scrollbar{display:none}
+  .kb-actor{display:flex;flex-direction:column;align-items:center;gap:6px;width:84px;flex-shrink:0;font-size:13px;color:#cfc6b6;background:none;border:0;cursor:pointer;padding:0;font-family:inherit}
+  .kb-actor .av{width:64px;height:64px;border-radius:50%;background:#24211d;color:#cfc6b6;display:flex;align-items:center;justify-content:center;font-size:27px;overflow:hidden;flex:none}
+  .kb-actor .av img{width:100%;height:100%;object-fit:cover;display:block}
+  .kb-actor span{width:100%;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .kb-actor:hover{color:#e8a93a}
+  .kb-shots{display:grid;grid-auto-flow:column;grid-auto-columns:220px;gap:8px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .kb-shots::-webkit-scrollbar{display:none}
+  .kb-shot{position:relative;border-radius:4px;overflow:hidden;background:#1c1a17;aspect-ratio:16/10}
+  .kb-shot img{display:block;width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+  .kb-chips{display:flex;flex-wrap:wrap;gap:8px}
+  .kb-chips a,.kb-chips span{background:#24211d;border-radius:14px;padding:5px 12px;font-size:13px;color:#eee7da;text-decoration:none}
+  .kb-chips a:hover{background:#2e2a24;color:#e8a93a}
+  .kb-light{position:fixed;inset:0;z-index:200;background:rgba(5,4,3,.94);display:flex;align-items:center;justify-content:center;cursor:zoom-out;padding:24px}
+  .kb-light img{max-width:96vw;max-height:94vh;border-radius:6px;box-shadow:0 20px 60px rgba(0,0,0,.7)}
+  @media(max-width:960px){
+    .kb-body{grid-template-columns:minmax(0,1fr);margin-top:-90px;padding:0 24px}
+    .kb-poster{display:none}
+    .kb-back{left:24px}
+  }
+  @media(max-width:720px){
+    body.pg-movie .content{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+    .kb-art{height:40vh}
+    .kb-back{top:calc(68px + env(safe-area-inset-top,0px));left:16px}
+    .kb-body{padding:0 16px}
+    .kb-play{flex:1 1 100%;padding:.85em;font-size:16px}
+    .kb-shots{grid-auto-columns:170px}
+  }
 </style>
 </head>
 <body>
@@ -971,11 +1047,11 @@ const LIBCACHE = new Map();
 function libCard(it, st){
   if (!it.id && it.rel !== undefined){
     const p = it.poster || "";
-    return `<a class="lcard" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}" title="${esc(it.name)}"><div class="rimg">${p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : ""}<span class="rlib">${esc(it.lib || st.lib)}</span></div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
+    return `<a class="lcard" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}" title="${esc(it.name)}"><div class="rimg">${p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : ""}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib || st.lib)}</span>`}</div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
   }
   const url = it.id ? `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(it.id)}${st.sid ? "&serverId=" + encodeURIComponent(st.sid) : ""}` : (it.poster || "#");
   const pa = it.id ? `data-id="${esc(it.id)}" data-url="${esc(url)}"` : `target="_blank" rel="noopener"`;
-  return `<a class="lcard" href="${esc(url)}" ${pa} title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : ""}<span class="rlib">${esc(it.lib || st.lib)}</span></div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
+  return `<a class="lcard" href="${esc(url)}" ${pa} title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : ""}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib || st.lib)}</span>`}</div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
 }
 function libRenderChrome(st){
   const sub = $("libSub");
@@ -1031,55 +1107,69 @@ async function renderMovie(){
   const c = $("content");
   if (!id){ c.innerHTML = '<div class="empty">无效的影片 ID</div>'; return; }
   c.innerHTML = '<div class="loading">加载中…</div>';
-  let d;
+  let d, shots = [];
   try { d = await api("/api/emby/detail?id=" + encodeURIComponent(id)); }
   catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
   if (currentMovieId() !== id) return;
-  MV_STATE = { d, sel: Math.max(0, (d.versions || []).findIndex(v => v.current)) };
+  try { const sh = await api("/api/emby/shots?id=" + encodeURIComponent(id)); shots = (sh && sh.items) || []; } catch(e){}
   const vs = d.versions || [];
-  const meta = [d.lib, d.year, d.premiere, d.runtime ? d.runtime + " 分钟" : "", d.studio, d.num, d.width ? d.width + "×" + d.height : ""].filter(Boolean);
-  const tags = [...(d.genres || []), ...(d.tags || [])].filter((x, i, a) => x && a.indexOf(x) === i).slice(0, 16);
-  const kv = [];
-  if (d.num) kv.push(["番号", d.num]);
-  if (d.studio) kv.push(["片商", d.studio]);
-  if (d.year) kv.push(["年份", d.year]);
-  if (d.premiere) kv.push(["发行", d.premiere]);
-  if (d.runtime) kv.push(["时长", d.runtime + " 分钟"]);
-  if (d.width) kv.push(["分辨率", d.width + "×" + d.height]);
-  if (d.size) kv.push(["大小", fmtBytes(d.size)]);
-  if (d.actors && d.actors.length) kv.push(["演员", d.actors.join(" / ")]);
-  const verHtml = vs.length ? vs.map((v, i) => `<button class="mv-ver ${i === MV_STATE.sel ? "sel" : ""}" data-i="${i}">
-      <span class="vlabel">${esc(v.label || "版本")}</span>
-      <span class="vmeta">${[v.width ? v.width + "×" + v.height : "", v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")].filter(Boolean).map(esc).join(" · ")}</span>
-      <span class="vfile" title="${esc(v.file || "")}">${esc(v.file || "")}</span>
-      <span class="vplay">播放</span></button>`).join("") : '<div class="empty">没有找到可播放的文件</div>';
+  const selIdx = Math.max(0, vs.findIndex(v => v.current));
+  MV_STATE = { d, sel: selIdx };
+  const allTags = [...(d.genres || []), ...(d.tags || [])].filter(Boolean);
+  const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  const mvTitle = (d.num && d.name && d.name.startsWith(d.num)) ? d.name.slice(d.num.length).trim() : (d.name || id);
+  const orig = d.original || d.name || "";
+  const flags = [];
+  if (allTags.some(x => /破解/.test(x))) flags.push("破解");
+  if (allTags.some(x => /中字|字幕/.test(x))) flags.push("中字");
+  if (allTags.some(x => /LTX/i.test(x))) flags.push("LTX");
+  const flagText = flags.length ? flags.join(" · ") : (d.lib || "详情");
+  const resText = v => {
+    if (!v) return "";
+    const h = +v.height || 0;
+    let r = h >= 2000 ? "4K" : (v.width && v.height ? v.width + "×" + v.height : (h >= 1000 ? "1080p" : h >= 700 ? "720p" : ""));
+    const parts = [r, v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")].filter(Boolean);
+    return parts.join(" · ");
+  };
+  const vtag = v => {
+    if (!v) return "版本";
+    if (v.label && /ltx/i.test(v.label)) return "破解 · LTX";
+    if (v.label && /中字|字幕/.test(v.label)) return "中字";
+    if (v.current && allTags.some(x => /中字|字幕/.test(x))) return "中字";
+    return v.label || "版本";
+  };
+  const meta = [d.premiere, d.studio, d.runtime ? d.runtime + " 分钟" : "", d.lib, resText(vs[selIdx]), d.num].filter(Boolean);
+  const verHtml = vs.length ? vs.map((v, i) => `<div class="kb-verRow"><button class="kb-ver ${i === selIdx ? "on" : ""}" data-i="${i}">
+      <span class="tag"><b>${esc(vtag(v))}</b></span><span class="vmediatxt">${esc(resText(v))}</span>${v.extZh ? '<span class="kb-ext">外挂中字</span>' : ""}</button></div>`).join("") : '<div class="empty">没有找到可播放的文件</div>';
+  const skipTag = /^(系列:|片商:|发行:|破解$|LTX$)/i;
+  const genres = uniq((d.genres || []).concat(d.tags || [])).filter(t => !skipTag.test(t) && t !== d.num && !(d.actors || []).includes(t) && !/^[A-Z]{2,6}$/.test(t)).slice(0, 16);
+  const seriesChips = uniq([d.series, d.label || d.publisher || d.studio]).filter(Boolean);
+  const actorHtml = (d.actors || []).map(n => `<button class="kb-actor" type="button" title="${esc(n)}"><span class="av">${esc((n || "?").slice(0, 1))}<img src="/api/emby/actor?name=${encodeURIComponent(n)}" alt="" loading="lazy" onerror="this.remove()"></span><span>${esc(n)}</span></button>`).join("");
+  const shotHtml = shots.map((x, i) => `<div class="kb-shot" data-src="${esc(x.url)}"><img alt="剧照 ${i + 1}" loading="lazy" src="${esc(x.url)}"></div>`).join("");
   c.innerHTML = `
-    <div class="mv">
-      <div class="mv-hero">
-        <div class="mv-bg" style="background-image:url('${esc(d.backdrop || d.poster || "")}')"></div>
-        <div class="mv-shade"></div>
-        <div class="mv-inner">
-          <img class="mv-poster" src="${esc(d.poster || "")}" alt="" onerror="this.style.visibility='hidden'">
-          <div class="mv-info">
-            <div class="kkb-badge"><b>${esc(d.lib || "影片")}</b><span>${esc(d.num || (d.year ? String(d.year) : "详情"))}</span></div>
-            <h1 class="mv-title">${esc(d.name || id)}</h1>
-            ${meta.length ? `<div class="mv-meta">${meta.map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
-            <div class="mv-acts">
-              <button class="kkb-btn primary" id="mvPlay">▶ 播放</button>
-              <a class="kkb-btn ghost" href="#/lib/${encodeURIComponent(d.lib || "")}">返回媒体库</a>
-            </div>
-            ${d.plot ? `<p class="mv-plot">${esc(d.plot)}</p>` : ""}
+    <div class="kb-wrap">
+      <div class="kb-art">${d.backdrop ? `<img src="${esc(d.backdrop)}" alt="">` : ""}</div>
+      <button class="kb-back" id="kbBack" aria-label="返回">‹</button>
+      <div class="kb-body">
+        <img class="kb-poster" id="kbPoster" src="${esc(d.poster || "")}" alt="" title="点开看大图" onerror="this.style.visibility='hidden'">
+        <div class="kb-main">
+          <span class="kb-tag"><b>${esc(d.num || d.lib || "影片")}</b><i><span>${esc(flagText)}</span></i></span>
+          <h1 class="serif">${esc(mvTitle)}</h1>
+          ${orig ? `<p class="kb-orig">${esc(orig)}</p>` : ""}
+          <div class="kb-meta">${meta.map(x => `<span>${esc(x)}</span>`).join("")}</div>
+          <div class="kb-acts"><button class="kb-play" id="kbPlay">▶ 播放</button></div>
+          <div class="kb-mini">
+            <button id="kbFav"><b>＋</b>收藏</button>
+            <button id="kbWatched"><b>○</b>标为已看</button>
           </div>
+          ${d.plot ? `<p class="kb-plot">${esc(d.plot)}</p>` : ""}
+          <h3>版本 · ${vs.length} 个</h3>
+          <div id="kbVers">${verHtml}</div>
+          ${actorHtml ? `<h3>演员</h3><div class="kb-actors">${actorHtml}</div>` : ""}
+          ${shotHtml ? `<h3>剧照</h3><div class="kb-shots">${shotHtml}</div>` : ""}
+          ${genres.length ? `<h3>类型</h3><div class="kb-chips">${genres.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+          ${seriesChips.length ? `<h3>系列与厂牌</h3><div class="kb-chips">${seriesChips.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         </div>
-      </div>
-      <div class="mv-sec">
-        <h3>版本 <small>${vs.length} 个 · 选中后点播放</small></h3>
-        <div class="mv-vers" id="mvVers">${verHtml}</div>
-      </div>
-      <div class="mv-sec">
-        <h3>信息</h3>
-        <div class="mv-grid">${kv.map(([k, v]) => `<div class="drow"><span class="dk">${esc(k)}</span><span class="dv">${esc(String(v))}</span></div>`).join("")}</div>
-        ${tags.length ? `<div class="mv-tags">${tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>` : ""}
       </div>
     </div>`;
   const playSel = () => {
@@ -1091,13 +1181,40 @@ async function renderMovie(){
     else if (!v.current) openPlayer(dd.id, "", v.file);
     else openPlayer(dd.id);
   };
-  $("mvPlay").onclick = playSel;
-  const vers = $("mvVers");
-  if (vers) vers.querySelectorAll(".mv-ver").forEach(b => b.onclick = e => {
+  $("kbPlay").onclick = playSel;
+  const back = $("kbBack");
+  if (back) back.onclick = () => { if (history.length > 1) history.back(); else location.hash = "#/"; };
+  const vers = $("kbVers");
+  if (vers) vers.querySelectorAll(".kb-ver").forEach(b => b.onclick = () => {
     MV_STATE.sel = +b.dataset.i;
-    vers.querySelectorAll(".mv-ver").forEach(x => x.classList.toggle("sel", x === b));
-    if (e.target.closest(".vplay")) playSel();
+    vers.querySelectorAll(".kb-ver").forEach(x => x.classList.toggle("on", x === b));
+    const mt = document.querySelector(".kb-meta span:nth-child(5)");
+    if (mt) mt.textContent = resText(vs[MV_STATE.sel]);
   });
+  const toggleAct = async (btn, act, onAct, onHtml, offHtml) => {
+    if (!btn || btn.disabled) return;
+    const on = btn.classList.contains("on");
+    btn.disabled = true;
+    try {
+      await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action: on ? onAct : act }) });
+      btn.classList.toggle("on", !on);
+      btn.innerHTML = on ? offHtml : onHtml;
+    } catch(e){ toast("操作失败：" + e.message, true); }
+    btn.disabled = false;
+  };
+  const fav = $("kbFav"), wch = $("kbWatched");
+  if (fav) fav.onclick = () => toggleAct(fav, "favorite", "unfavorite", "<b>✓</b>已收藏", "<b>＋</b>收藏");
+  if (wch) wch.onclick = () => toggleAct(wch, "played", "unplayed", "<b>●</b>已看", "<b>○</b>标为已看");
+  const light = src => {
+    const el = document.createElement("div");
+    el.className = "kb-light";
+    el.innerHTML = `<img src="${esc(src)}" alt="">`;
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  };
+  const poster = $("kbPoster");
+  if (poster) poster.onclick = () => light(poster.src);
+  document.querySelectorAll(".kb-shot").forEach(x => x.onclick = () => light(x.dataset.src));
 }
 
 async function renderLib(){
@@ -1138,45 +1255,50 @@ async function renderKkbHero(rails){
   const el = document.getElementById("kkbHero");
   if (!el || !rails || !rails.length) return;
   const slides = [];
+  let srcLib = "", its = [];
   for (const lib of rails){
     try {
-      const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=4`);
-      for (const it of (r.items || [])){
-        if (slides.length >= 5) break;
-        const isFolder = !it.id && it.rel !== undefined;
-        let d = null;
-        try {
-          d = isFolder
-            ? await api(`/api/lib/detail?lib=${encodeURIComponent(it.lib || lib)}&rel=${encodeURIComponent(it.rel)}`)
-            : await api(`/api/emby/detail?id=${encodeURIComponent(it.id)}`);
-        } catch(e){}
-        slides.push({
-          item: it, lib: it.lib || lib, isFolder,
-          id: it.id || "", rel: it.rel, name: (d && d.name) || it.name || "",
-          bg: (d && (d.backdrop || d.poster)) || it.poster || "",
-          poster: it.poster || (d && d.poster) || "",
-          year: d && d.year, studio: d && d.studio, runtime: d && d.runtime,
-          num: d && d.num, plot: d && d.plot,
-          tags: d ? [...(d.genres || []), ...(d.tags || [])].filter(Boolean).slice(0, 2) : []
-        });
-      }
+      const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=8`);
+      if ((r.items || []).length){ srcLib = lib; its = r.items.slice(0, 8); break; }
     } catch(e){}
-    if (slides.length >= 5) break;
   }
+  if (!its.length) return;
+  const dets = await Promise.all(its.map(it => {
+    const isFolder = !it.id && it.rel !== undefined;
+    const u = isFolder
+      ? `/api/lib/detail?lib=${encodeURIComponent(it.lib || srcLib)}&rel=${encodeURIComponent(it.rel)}`
+      : `/api/emby/detail?id=${encodeURIComponent(it.id)}`;
+    return api(u).catch(() => null);
+  }));
+  its.forEach((it, i) => {
+    const d = dets[i];
+    const isFolder = !it.id && it.rel !== undefined;
+    slides.push({
+      item: it, lib: it.lib || srcLib, isFolder,
+      id: it.id || "", rel: it.rel, name: (d && d.name) || it.name || "",
+      bg: (d && (d.backdrop || d.poster)) || it.poster || "",
+      poster: it.poster || (d && d.poster) || "",
+      year: d && d.year, studio: d && d.studio, runtime: d && d.runtime,
+      num: d && d.num, plot: d && d.plot,
+      tags: d ? [...(d.genres || []), ...(d.tags || [])].filter(Boolean).slice(0, 2) : []
+    });
+  });
   if (!slides.length) return;
   el.style.display = "";
   let cur = 0, timer = null;
   const render = () => {
     const s = slides[cur];
-    const badge2 = s.tags.length ? s.tags.join(" · ") : (s.isFolder ? "最近入库" : "最近入库");
-    const meta = [s.lib, s.year, s.studio, s.runtime ? s.runtime + " 分钟" : "", s.num].filter(Boolean).join(" · ");
+    const heroTitle = (s.num && s.name && s.name.startsWith(s.num)) ? s.name.slice(s.num.length).trim() : s.name;
+    const langTag = s.tags.some(t => /中字|中文字幕|字幕/.test(t)) ? "中字" : (s.tags.some(t => /破解|LTX/.test(t)) ? "破解" : "高清");
+    const metaParts = [s.year, s.studio, s.runtime ? s.runtime + " 分钟" : ""].filter(Boolean);
+    const metaHtml = metaParts.map(x => `<span>${esc(x)}</span>`).join("") + (s.num ? `<span class="mono">${esc(s.num)}</span>` : "");
     el.innerHTML = `
       <div class="kkb-hero-bg" style="background-image:url('${esc(s.bg)}')"></div>
       <div class="kkb-hero-shade"></div>
       <div class="kkb-hero-body">
-        <div class="kkb-badge"><b>${esc(s.lib)}</b><span>${esc(badge2)}</span></div>
-        <h2 class="kkb-title">${esc(s.name)}</h2>
-        ${meta ? `<div class="kkb-meta">${meta.split(" · ").map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+        <div class="kkb-badge"><b>${esc(s.num || s.lib)}</b>${langTag ? `<i>${esc(langTag)}</i>` : ""}</div>
+        <h2 class="kkb-title">${esc(heroTitle)}</h2>
+        ${metaHtml ? `<div class="kkb-meta">${metaHtml}</div>` : ""}
         ${s.plot ? `<p class="kkb-plot">${esc(s.plot)}</p>` : ""}
         <div class="kkb-acts">
           <button class="kkb-btn primary" data-act="play">▶ 播放</button>
@@ -1238,20 +1360,20 @@ async function renderOverview(){
         const tr = wrap && wrap.querySelector(".rtrack");
         if (!tr) continue;
         try {
-          const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=18`);
+          const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=8`);
           const its = r.items || [];
           if (!its.length){ wrap.style.display = "none"; continue; }
           const sid = r.sid || "";
           const card = it => {
             if (!it.id && it.rel !== undefined){
-              return `<a class="rpost" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(it.lib || lib)}" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}<span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
+              return `<a class="rpost" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(it.lib || lib)}" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib)}</span>`}</div><div class="rtitle">${esc(it.name)}</div></a>`;
             }
             if (!it.id){
               const pu = it.poster || "#";
-              return `<a class="rpost" href="${esc(pu)}" target="_blank" rel="noopener" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}<span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
+              return `<a class="rpost" href="${esc(pu)}" target="_blank" rel="noopener" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib)}</span>`}</div><div class="rtitle">${esc(it.name)}</div></a>`;
             }
             const url = `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(it.id)}${sid ? "&serverId=" + encodeURIComponent(sid) : ""}`;
-            return `<a class="rpost" href="${esc(url)}" target="_blank" rel="noopener" data-play="${esc(it.id)}" data-url="${esc(url)}" title="${esc(it.name)}"><div class="rimg"><img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false"><span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
+            return `<a class="rpost" href="${esc(url)}" target="_blank" rel="noopener" data-play="${esc(it.id)}" data-url="${esc(url)}" title="${esc(it.name)}"><div class="rimg"><img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib)}</span>`}</div><div class="rtitle">${esc(it.name)}</div></a>`;
           };
           tr.innerHTML = its.map(card).join("") + its.map(card).join("");
           const rail = startRail(tr, 22);
@@ -1351,13 +1473,16 @@ async function renderMdc(){
 let RAIL_BIG = null, RAIL_MDC = null;
 function startRail(track, speed){
   let x = 0, paused = false, half = 0, last = performance.now();
-  let dragging = false, sx = 0, sx0 = 0, moved = 0;
+  let dragging = false, sx = 0, sx0 = 0, moved = 0, vel = 0, lastMoveT = 0, inertia = 0;
   const norm = v => half ? ((v % half) + half) % half : 0;
   const measure = () => { half = track.scrollWidth / 2 || 0; };
   const frame = now => {
     if (!track.isConnected) return;
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!paused && !dragging && half > 0){ x = (x + speed * dt) % half; track.style.transform = `translateX(${-x}px)`; }
+    if (!dragging && half > 0){
+      if (Math.abs(inertia) > 8){ x = norm(x + inertia * dt); inertia *= Math.pow(0.94, dt * 60); track.style.transform = `translateX(${-x}px)`; }
+      else if (!paused){ x = (x + speed * dt) % half; track.style.transform = `translateX(${-x}px)`; }
+    }
     requestAnimationFrame(frame);
   };
   track.addEventListener("mouseenter", () => paused = true);
@@ -1367,6 +1492,9 @@ function startRail(track, speed){
     const dx = e.clientX - sx;
     moved = Math.max(moved, Math.abs(dx));
     if (moved > 6){
+      const now = performance.now(), dtm = Math.max(1, now - lastMoveT);
+      vel = Math.max(-2500, Math.min(2500, (e.clientX - (onMove.px ?? e.clientX)) / dtm * 1000));
+      onMove.px = e.clientX; lastMoveT = now;
       x = norm(sx0 - dx);
       track.style.transform = `translateX(${-x}px)`;
     }
@@ -1374,6 +1502,8 @@ function startRail(track, speed){
   const endDrag = () => {
     if (!dragging) return;
     dragging = false; track.style.cursor = "grab";
+    if (Math.abs(vel) > 60) inertia = -vel;
+    vel = 0; onMove.px = undefined;
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", endDrag);
     window.removeEventListener("pointercancel", endDrag);
@@ -1381,7 +1511,8 @@ function startRail(track, speed){
   };
   track.addEventListener("pointerdown", e => {
     if (e.button !== 0) return;
-    dragging = true; sx = e.clientX; sx0 = x; moved = 0;
+    dragging = true; sx = e.clientX; sx0 = x; moved = 0; vel = 0; inertia = 0;
+    lastMoveT = performance.now(); onMove.px = e.clientX;
     track.style.cursor = "grabbing";
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", endDrag);
@@ -2343,13 +2474,35 @@ async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} 
   ]);
   renderTopDisk();
   route();
+  initRealtime();
 })();
-/* PWA：注册 Service Worker（仅 https 或 localhost 生效，局域网 http 下浏览器会跳过，不影响使用） */
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+/* ================= 实时更新（SSE） ================= */
+let _rtTimer = null;
+function initRealtime(){
+  if (!window.EventSource) return;
+  let es;
+  try { es = new EventSource("/api/events"); } catch(e){ return; }
+  es.addEventListener("item", ev => {
+    let d = {};
+    try { d = JSON.parse((ev && ev.data) || "{}"); } catch(e){}
+    const pg = currentPage();
+    clearTimeout(_rtTimer);
+    _rtTimer = setTimeout(() => {
+      const sy = window.scrollY;
+      if (pg === "overview"){
+        renderOverview().then(() => window.scrollTo(0, sy));
+      } else if (pg === "lib"){
+        if (!d.lib || d.lib === currentLib()) renderLib().then(() => window.scrollTo(0, sy));
+      } else if (pg === "movie"){
+        if (d.id === currentMovieId() || d.action === "removed") renderMovie();
+      } else if (pg === "emby"){
+        renderEmby().then(() => window.scrollTo(0, sy));
+      }
+    }, 700);
   });
 }
+/* PWA：注册 Service Worker（仅 https 或 localhost 生效，局域网 http 下浏览器会跳过，不影响使用） */
 </script>
 </body>
 </html>
