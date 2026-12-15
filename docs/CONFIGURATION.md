@@ -258,3 +258,7 @@ location / {
   - **HTTPS（或 localhost）**：Android Chrome 菜单「安装应用/添加到主屏幕」，iOS Safari 分享→「添加到主屏幕」，以独立窗口运行，壳资源离线可开。
   - **局域网纯 HTTP**：页面与播放正常，浏览器不会注册 Service Worker，也不会出现安装提示；需要 PWA 时在前面套一层 HTTPS 反向代理（Caddy/Nginx + 证书）。
 - Service Worker 只缓存壳（HTML/JS/图标/manifest），`/api/*`、图片、视频流一律不缓存，不会影响进度和播放。
+
+## 10. 界面风格
+
+v1.0.2 起前端改为 KKB 风格：墨黑底 `#0f0e0c`、琥珀金强调 `#e8a93a`、衬线标题、顶部横向导航（手机端为底部 5 项导航）、首页 Hero 轮播 + 按库横向海报行。全部由 `app/mma.html` 内的 CSS 完成，后端 API 与配置项无变化，无需任何额外设置。

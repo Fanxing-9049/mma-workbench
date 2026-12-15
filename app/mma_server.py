@@ -21,7 +21,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 HTML = os.path.join(APP_DIR, "mma.html")
 PORT = int(os.environ.get("MMA_PORT", "9212"))
 HOST = os.environ.get("MMA_HOST", "0.0.0.0")
@@ -1467,7 +1467,7 @@ def home_lib_latest(libname, limit=18):
         return {"items": [], "lib": libname, "ts": time.time(), "sid": "", "error": str(e)}
     seen, items = set(), []
     for r in rows:
-        nm = r["Name"] or ""
+        nm = r["Name"] or os.path.basename(os.path.dirname(emby_host(r["Path"] or ""))) or ""
         if nm in seen:
             continue
         seen.add(nm)
@@ -2336,7 +2336,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             m = mp.get(folder)
             items.append({
-                "id": r["Id"], "name": r["Name"] or "", "path": path, "folder": folder,
+                "id": r["Id"], "name": r["Name"] or os.path.basename(folder) or "", "path": path, "folder": folder,
                 "lib": lib_of_path(path, elibs),
                 "has_poster": "Primary" in (r["Images"] or ""),
                 "has_overview": bool((r["Overview"] or "").strip()),

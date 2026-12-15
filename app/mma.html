@@ -321,6 +321,116 @@
   @media(max-width:760px){ .dbody{flex-direction:column} .dposterWrap{width:120px} .dmeta{grid-template-columns:1fr} }
   @media(max-width:860px){ .side{width:64px;padding:12px 6px} .brand>div:last-child,.sgroup,.sitem span{display:none} .sitem{justify-content:center} }
 
+
+  /* ================= KKB 风格主题（墨黑 + 琥珀金） ================= */
+  :root,html[data-theme="dark"],html[data-theme="light"]{
+    --bg:#0f0e0c; --card:#1c1a17; --side:#14120f; --line:#2a2622; --line2:#211e1a;
+    --text:#eee7da; --dim:#9a9182; --dim2:#6b6459; --accent:#e8a93a; --accent-soft:rgba(232,169,58,.14);
+    --ok:#7fb08a; --warn:#e8a93a; --bad:#d5533c; --bar:rgba(15,14,12,.86);
+    --fill:#24211d; --fill2:#24211d; --fill3:#191714; --rowhover:#1f1c18; --thumbbg:#1c1a17; --code:#cfc6b6;
+    color-scheme:dark;
+  }
+  body{background:#0f0e0c;color:#eee7da;font-family:"PingFang SC","Hiragino Sans","Noto Sans SC",system-ui,sans-serif}
+  .app{flex-direction:column;min-height:100vh}
+  /* 顶部横向导航 */
+  .side{position:sticky;top:0;left:0;right:0;width:100%;height:56px;display:flex;align-items:center;gap:4px;padding:0 40px;background:rgba(15,14,12,.94);backdrop-filter:blur(10px);border-right:0;border-bottom:1px solid var(--line);z-index:60;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+  .side::-webkit-scrollbar{display:none}
+  .brand{padding:0 16px 0 0;gap:0;flex:none}
+  .logo{width:auto;height:auto;border-radius:0;background:none!important;color:var(--accent);font-family:Georgia,"Songti SC","Noto Serif SC",serif;font-weight:900;font-size:21px;letter-spacing:1.5px;display:inline}
+  .bt,.bs{display:none}
+  .sgroup{display:none}
+  .sitem{flex:none;display:flex;align-items:center;padding:8px 13px;margin:0;border-left:0;border-bottom:2px solid transparent;border-radius:0;font-size:14px;color:#cfc6b6;white-space:nowrap;background:none!important}
+  .sitem svg{display:none}
+  .sitem span{display:inline!important;font-size:14px}
+  .sitem:hover{color:#fff;background:none!important}
+  .sitem.active{color:#fff;font-weight:600;border-left-color:transparent;border-bottom-color:var(--accent);background:none!important}
+  .main{width:100%}
+  .topbar{height:44px;padding:0 40px;background:rgba(15,14,12,.88);border-bottom:1px solid var(--line);position:sticky;top:56px;z-index:50}
+  .crumb{color:var(--dim)} .crumb b{color:var(--text)}
+  .content{max-width:1600px;padding:20px 40px 60px}
+  .h1{font-family:Georgia,"Songti SC","Noto Serif SC",serif;font-weight:800;color:#f4efe4}
+  .eyebrow{color:var(--accent);letter-spacing:2px}
+  .sub{color:var(--dim)}
+  .panel,.empty,.tblwrap,.tile,.acard{background:var(--card);border-color:var(--line)}
+  .panel h3{color:#f4efe4}
+  .btn{background:#24211d;border-color:#332e28;color:#eee7da;border-radius:6px}
+  .btn:hover{border-color:#4a4339;background:#2b2722}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#2a1c05;font-weight:700}
+  .btn.primary:hover{background:#f0b84c}
+  .chip,.elib,.stab{background:#1c1a17;border-color:var(--line);color:var(--dim)}
+  .chip.active,.elib.active,.stab.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+  .chip.active b{color:var(--accent)}
+  select.sel,input.search{background:#1c1a17;border-color:var(--line);color:var(--text)}
+  select.thm{background:#1c1a17;border-color:var(--line);color:var(--text)}
+  input.search::placeholder{color:var(--dim2)}
+  /* 卡片 */
+  .card{background:var(--card);border:0;border-radius:8px}
+  .card:hover{border-color:transparent;box-shadow:0 10px 26px rgba(0,0,0,.5);transform:translateY(-2px)}
+  .lcard{background:var(--card);border:0;border-radius:8px}
+  .lcard:hover{box-shadow:0 10px 26px rgba(0,0,0,.5)}
+  .card .body .num{color:#f4efe4}
+  .tag{background:var(--accent);border:0;color:#2a1c05;font-weight:700;border-radius:3px}
+  .rlib{background:var(--accent)!important;color:#2a1c05!important;font-weight:700;border-radius:3px}
+  .vt{background:#24211d;border-color:#332e28;color:#cfc6b6}
+  .vt.res,.vt.unc,.vt.hack,.vt.leak,.vt.cen,.vt.sub,.vt.ltx{background:#24211d;border-color:#3a3329;color:#cfc6b6}
+  /* 首页轮播行 */
+  .heroRail{background:none;border:0;border-radius:0;margin-bottom:28px;padding:0;-webkit-mask-image:none;mask-image:none;overflow:hidden}
+  .railhead{font-size:19px;font-weight:800;color:#f4efe4;padding:0 0 14px;gap:10px;letter-spacing:.3px}
+  .railhead span{font-size:12px;color:var(--dim)}
+  .rmore{color:var(--accent);font-size:12.5px}
+  .rnav button{background:#1c1a17;border-color:var(--line);color:#eee7da}
+  .rpost{width:190px;margin-right:14px}
+  .rpost .rimg{border-radius:8px}
+  .rpost .rtitle{color:#cfc6b6;font-size:12.5px}
+  .rtrack.small .rpost{width:104px}
+  /* 首页 Hero */
+  .kkb-hero{position:relative;height:min(520px,60vh);min-height:360px;border-radius:8px;overflow:hidden;margin-bottom:30px;background:#1c1a17}
+  .kkb-hero-bg{position:absolute;inset:0;background-size:cover;background-position:center 18%;background-color:#1c1a17;filter:brightness(.9)}
+  .kkb-hero-shade{position:absolute;inset:0;background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.94) 34%,rgba(11,10,8,.4) 62%,rgba(11,10,8,.06) 100%),linear-gradient(0deg,rgba(11,10,8,.8),transparent 48%)}
+  .kkb-hero-body{position:absolute;left:46px;bottom:60px;max-width:660px;z-index:2}
+  .kkb-badge{display:inline-flex;border-radius:4px;overflow:hidden;font-size:15px;font-weight:800;margin-bottom:14px;line-height:1.5}
+  .kkb-badge b{background:var(--accent);color:#2a1c05;padding:2px 10px}
+  .kkb-badge span{background:#6b5417;color:#0f0e0c;padding:2px 10px}
+  .kkb-title{font-size:clamp(24px,3vw,40px);font-weight:800;line-height:1.25;margin:0 0 10px;color:#f4efe4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .kkb-meta{font-size:13px;color:var(--dim);margin-bottom:10px}
+  .kkb-plot{font-size:13px;line-height:1.75;color:var(--dim);margin:0 0 18px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .kkb-acts{display:flex;gap:10px;flex-wrap:wrap}
+  .kkb-btn{border:0;border-radius:6px;padding:10px 24px;font-size:14px;cursor:pointer;font-weight:600;font-family:inherit}
+  .kkb-btn.primary{background:var(--accent);color:#2a1c05}
+  .kkb-btn.primary:hover{background:#f0b84c}
+  .kkb-btn.ghost{background:#2a2723;color:#eee7da;border:1px solid #3a352e}
+  .kkb-dots{position:absolute;right:46px;bottom:18px;display:flex;gap:6px;z-index:2}
+  .kkb-dots i{width:26px;height:2px;background:rgba(255,255,255,.35);cursor:pointer}
+  .kkb-dots i.on{background:var(--accent)}
+  /* 弹层/详情/播放器配色 */
+  .pbox{background:var(--card);border-color:var(--line)}
+  .pmodal{background:rgba(5,4,3,.86)}
+  .dheroShade{background:linear-gradient(180deg,rgba(0,0,0,.1),rgba(15,14,12,.92))}
+  .dplot{color:var(--dim)}
+  .dver{background:var(--fill);border-color:var(--line)}
+  .dver.cur{border-color:var(--accent)}
+  .dvlab{color:var(--accent)}
+  .al-eng.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+  .toast{background:#eee7da;color:#0f0e0c}
+  html[data-theme="dark"] .toast{background:#eee7da;color:#0f0e0c}
+  .tblwrap table.tbl th{background:#191714;color:var(--dim)}
+  .loading{color:var(--dim)}
+
+  /* KKB 首页精简：隐藏重复标题与副工具条，让首屏直接进 Hero */
+  body.pg-overview .topbar,body.pg-overview .pagehead{display:none}
+  .kkb-hero{height:min(440px,56vh)}
+  .kkb-hero-body{max-width:620px}
+  .kkb-meta{font-size:12.5px;color:#b3aa9b}
+  .kkb-hero-shade{background:linear-gradient(90deg,#0b0a08 0%,rgba(11,10,8,.96) 32%,rgba(11,10,8,.72) 50%,rgba(11,10,8,.22) 72%,rgba(11,10,8,.04) 100%),linear-gradient(0deg,rgba(11,10,8,.85),transparent 46%)}
+  html{scrollbar-color:#3a352e #0f0e0c}
+  ::-webkit-scrollbar{width:9px;height:9px}
+  ::-webkit-scrollbar-track{background:#0f0e0c}
+  ::-webkit-scrollbar-thumb{background:#3a352e;border-radius:5px}
+  ::-webkit-scrollbar-thumb:hover{background:#554e44}
+  .heroRail .rtrack{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+
+  .sitem.active{background:none!important;border-left-color:transparent;border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
+  .lcard .rlib{display:none}
   /* ---------- 移动端适配（手机浏览器） ---------- */
   @media(max-width:760px){
     body{-webkit-text-size-adjust:100%;overscroll-behavior-y:none}
@@ -399,12 +509,41 @@
     .sitem span{text-overflow:ellipsis}
     .empty{padding:30px 14px}
   }
+
+  @media(max-width:760px){
+    body.pg-overview .topbar{display:none}
+    .kkb-hero{height:320px;min-height:0;border-radius:8px;margin-bottom:16px}
+    .kkb-hero-body{left:14px;right:14px;bottom:34px;max-width:none}
+    .kkb-title{font-size:20px;margin-bottom:6px}
+    .kkb-plot{-webkit-line-clamp:2;font-size:12px;margin-bottom:10px}
+    .kkb-badge{font-size:12px;margin-bottom:8px}
+    .kkb-meta{font-size:11.5px;margin-bottom:6px}
+    .kkb-btn{padding:8px 16px;font-size:13px}
+    .kkb-dots{right:14px;bottom:10px}
+    .kkb-dots i{width:18px}
+    .side{top:auto!important}
+    .content{padding:12px 10px 28px}
+  }
+
+  .kkb-meta span:not(:last-child)::after{content:" · ";opacity:.6}
+  .kkb-meta span{white-space:nowrap}
+  @media(max-width:760px){
+    .sitem svg{display:block!important;width:20px;height:20px}
+    .side{background:rgba(15,14,12,.97);border-top:1px solid var(--line);backdrop-filter:blur(12px)}
+    .kkb-hero-shade{background:linear-gradient(180deg,rgba(11,10,8,.35) 0%,rgba(11,10,8,.45) 40%,rgba(11,10,8,.9) 100%),linear-gradient(90deg,rgba(11,10,8,.92) 0%,rgba(11,10,8,.6) 60%,rgba(11,10,8,.15) 100%)}
+    .kkb-title,.kkb-plot{text-shadow:0 1px 3px rgba(0,0,0,.75)}
+  }
+
+  @media(max-width:760px){
+    .content{padding-top:calc(12px + env(safe-area-inset-top))}
+    .kkb-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  }
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <div class="brand"><div class="logo">m</div><div><div class="bt">MMA</div><div class="bs">媒体库工作台 <span id="ver" style="opacity:.55"></span></div></div></div>
+    <div class="brand"><div class="logo">MMA</div><div><div class="bt">MMA</div><div class="bs">媒体库工作台 <span id="ver" style="opacity:.55"></span></div></div></div>
     <div class="sitem" data-page="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11.5 12 3l9 8.5"/><path d="M5 10v10h14V10"/></svg><span>首页</span></div>
     <div class="sgroup">工作空间</div>
     <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>Emby 媒体库</span></div>
@@ -572,6 +711,7 @@ function applyCapabilities(){
 }
 function route(){
   const pg = currentPage();
+  document.body.classList.toggle("pg-overview", pg === "overview");
   if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)){ location.hash = "#/overview"; return; }
   document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   const meta = PAGES[pg];
@@ -822,6 +962,78 @@ async function renderLib(){
   }
   if (LIBSTATE && LIBSTATE.lib === lib) window.scrollTo(0, 0);
 }
+
+/* ---------- KKB 风格首页 Hero ---------- */
+async function renderKkbHero(rails){
+  const el = document.getElementById("kkbHero");
+  if (!el || !rails || !rails.length) return;
+  const slides = [];
+  for (const lib of rails){
+    try {
+      const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=4`);
+      for (const it of (r.items || [])){
+        if (slides.length >= 5) break;
+        const isFolder = !it.id && it.rel !== undefined;
+        let d = null;
+        try {
+          d = isFolder
+            ? await api(`/api/lib/detail?lib=${encodeURIComponent(it.lib || lib)}&rel=${encodeURIComponent(it.rel)}`)
+            : await api(`/api/emby/detail?id=${encodeURIComponent(it.id)}`);
+        } catch(e){}
+        slides.push({
+          item: it, lib: it.lib || lib, isFolder,
+          id: it.id || "", rel: it.rel, name: (d && d.name) || it.name || "",
+          bg: (d && (d.backdrop || d.poster)) || it.poster || "",
+          poster: it.poster || (d && d.poster) || "",
+          year: d && d.year, studio: d && d.studio, runtime: d && d.runtime,
+          num: d && d.num, plot: d && d.plot,
+          tags: d ? [...(d.genres || []), ...(d.tags || [])].filter(Boolean).slice(0, 2) : []
+        });
+      }
+    } catch(e){}
+    if (slides.length >= 5) break;
+  }
+  if (!slides.length) return;
+  el.style.display = "";
+  let cur = 0, timer = null;
+  const render = () => {
+    const s = slides[cur];
+    const badge2 = s.tags.length ? s.tags.join(" · ") : (s.isFolder ? "最近入库" : "最近入库");
+    const meta = [s.lib, s.year, s.studio, s.runtime ? s.runtime + " 分钟" : "", s.num].filter(Boolean).join(" · ");
+    el.innerHTML = `
+      <div class="kkb-hero-bg" style="background-image:url('${esc(s.bg)}')"></div>
+      <div class="kkb-hero-shade"></div>
+      <div class="kkb-hero-body">
+        <div class="kkb-badge"><b>${esc(s.lib)}</b><span>${esc(badge2)}</span></div>
+        <h2 class="kkb-title">${esc(s.name)}</h2>
+        ${meta ? `<div class="kkb-meta">${meta.split(" · ").map(x => `<span>${esc(x)}</span>`).join("")}</div>` : ""}
+        ${s.plot ? `<p class="kkb-plot">${esc(s.plot)}</p>` : ""}
+        <div class="kkb-acts">
+          <button class="kkb-btn primary" data-act="play">▶ 播放</button>
+          <button class="kkb-btn ghost" data-act="detail">详情</button>
+        </div>
+      </div>
+      <div class="kkb-dots">${slides.map((_, i) => `<i class="${i === cur ? "on" : ""}" data-i="${i}"></i>`).join("")}</div>`;
+    el.querySelector('[data-act="play"]').onclick = () => {
+      if (s.isFolder) openFolderPlayer(s.lib, s.rel, "");
+      else openPlayer(s.id);
+    };
+    el.querySelector('[data-act="detail"]').onclick = () => {
+      if (s.isFolder) openFolderDetail(s.lib, s.rel);
+      else openDetail(s.id);
+    };
+    el.querySelectorAll(".kkb-dots i").forEach(dot => dot.onclick = () => { cur = +dot.dataset.i; render(); restart(); });
+  };
+  const restart = () => {
+    if (timer) clearInterval(timer);
+    if (slides.length > 1) timer = setInterval(() => {
+      if (!document.getElementById("kkbHero") || currentPage() !== "overview"){ clearInterval(timer); return; }
+      cur = (cur + 1) % slides.length; render();
+    }, 8000);
+  };
+  render(); restart();
+}
+
 async function renderOverview(){
   const c = $("content");
   c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA WORKSPACE</div><div class="h1">首页</div><div class="sub">Emby 媒体库 · 每个库一条最近入库轮播</div></div><div id="homeRails"><div class="loading">加载中…</div></div><div class="panel" id="homeDisk"><h3>存储空间</h3><div class="loading">加载中…</div></div>`;
@@ -847,7 +1059,8 @@ async function renderOverview(){
   } else if (!rails.length){
     hr.innerHTML = `<div class="empty">首页还没有开启任何库轮播，去 <a href="#/settings" style="color:var(--accent)">设置 → 媒体库管理</a> 里勾选「首页轮播」</div>`;
   } else {
-    hr.innerHTML = rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a><div class="rnav"><button data-rnav="prev" title="后退">‹</button><button data-rnav="next" title="前进">›</button></div></div><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div>`).join("");
+    hr.innerHTML = `<section class="kkb-hero" id="kkbHero" style="display:none"></section>` + rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a><div class="rnav"><button data-rnav="prev" title="后退">‹</button><button data-rnav="next" title="前进">›</button></div></div><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div>`).join("");
+    renderKkbHero(rails);
     (async () => {
       for (const lib of rails){
         if (currentPage() !== "overview") return;
