@@ -2,7 +2,7 @@
    - 壳资源（HTML/JS/图标/manifest）：network-first，失败回退缓存
    - /api/* 与视频流：不缓存，直接走网络
 */
-const VERSION = "mma-v1.01.1";
+const VERSION = "mma-v1.01.2";
 const SHELL = [
   "/",
   "/static/artplayer.js",

@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.1"
+var Version = "1.01.2"
 
 //go:embed admin.html
 var adminHTML []byte
@@ -289,6 +289,7 @@ func main() {
 	})
 	mux.HandleFunc("/api/lib/poster", handleLibPoster)
 	mux.HandleFunc("/api/home/lib_latest", handleHomeLibLatest)
+	mux.HandleFunc("/api/home/continue", handleHomeContinue)
 	mux.HandleFunc("/api/features", handleFeaturesPost)
 	mux.HandleFunc("/api/config", handleConfig)
 	mux.HandleFunc("/api/stats", handleStats)

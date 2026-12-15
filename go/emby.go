@@ -899,6 +899,81 @@ func handleHomeLibLatest(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, homeLibLatest(lib, limit))
 }
 
+func handleHomeContinue(w http.ResponseWriter, r *http.Request) {
+	limit, _ := strconv.Atoi(queryParam(r, "limit", "20"))
+	sendJSON(w, 200, homeContinue(limit))
+}
+
+func homeContinue(limit int) map[string]any {
+	if limit < 4 {
+		limit = 4
+	}
+	if limit > 30 {
+		limit = 30
+	}
+	empty := map[string]any{"items": []map[string]any{}, "ts": float64(time.Now().Unix()), "sid": ""}
+	if !embyIsUp() {
+		return empty
+	}
+	uid := embyUserID()
+	if uid == "" {
+		return empty
+	}
+	params := url.Values{
+		"Limit":      {strconv.Itoa(limit)},
+		"MediaTypes": {"Video"},
+		"Fields":     {"Path"},
+	}
+	d, err := embyAPIJSON("/Users/"+url.QueryEscape(uid)+"/Items/Resume", "GET", params, nil, 4*time.Second)
+	if err != nil {
+		return empty
+	}
+	rawItems, _ := d["Items"].([]any)
+	items := []map[string]any{}
+	for _, raw := range rawItems {
+		it, _ := raw.(map[string]any)
+		if it == nil {
+			continue
+		}
+		id := str(it["Id"])
+		if id == "" {
+			continue
+		}
+		ud, _ := it["UserData"].(map[string]any)
+		if ud == nil {
+			continue
+		}
+		pos := intval(ud["PlaybackPositionTicks"])
+		dur := intval(it["RunTimeTicks"])
+		if pos <= 0 {
+			continue
+		}
+		pct := 0
+		if dur > 0 {
+			pct = int(float64(pos) / float64(dur) * 100)
+			if pct > 99 {
+				pct = 99
+			}
+			if pct < 0 {
+				pct = 0
+			}
+		}
+		name := str(it["Name"])
+		if name == "" {
+			name = filepath.Base(filepath.Dir(str(it["Path"])))
+		}
+		items = append(items, map[string]any{
+			"id": id, "name": name, "lib": embyLibName(str(it["Path"])),
+			"num": numOf(name), "poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id),
+			"progress": pct, "position_ticks": pos, "duration_ticks": dur,
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": embyServerID()}
+}
+
 func homeLibLatest(libname string, limit int) map[string]any {
 	if limit < 4 {
 		limit = 4

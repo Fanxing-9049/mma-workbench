@@ -84,6 +84,41 @@ func psToken(force bool) (string, error) {
 	return tok, nil
 }
 
+func psClearStrmCache() {
+	tok, err := psToken(false)
+	if err != nil || tok == "" {
+		return
+	}
+	req, _ := http.NewRequest("DELETE", PSURL+"/api/strm302/cache", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	cl := &http.Client{Timeout: 5 * time.Second}
+	resp, err := cl.Do(req)
+	if err == nil {
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+	}
+}
+
+func cdnURLOK(u, ua string) bool {
+	if u == "" {
+		return false
+	}
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return true
+	}
+	req.Header.Set("User-Agent", ua)
+	req.Header.Set("Range", "bytes=0-0")
+	cl := &http.Client{Timeout: 4 * time.Second}
+	resp, err := cl.Do(req)
+	if err != nil {
+		return true
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+	return resp.StatusCode < 400 || resp.StatusCode == http.StatusRequestedRangeNotSatisfiable
+}
+
 func psCdnURL(pickcode, ua string) string {
 	key := pickcode + "|" + ua
 	cdnMu.Lock()
@@ -117,6 +152,10 @@ func psCdnURL(pickcode, ua string) string {
 		var d map[string]any
 		if json.Unmarshal(b, &d) == nil {
 			if u := str(d["url"]); u != "" {
+				if !cdnURLOK(u, ua) {
+					psClearStrmCache()
+					continue
+				}
 				cdnMu.Lock()
 				cdnCache[key] = cdnEntry{at: time.Now(), v: u}
 				if len(cdnCache) > 400 {
