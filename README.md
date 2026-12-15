@@ -33,7 +33,7 @@ mma-1.0.0/
 # 1. 准备目录
 mkdir -p mma/data
 # 2. 启动（默认已挂好示例路径，按需改 docker-compose.yml 里的视频目录）
-docker compose up -d --build
+docker compose up -d
 # 3. 打开
 http://本机IP:9212
 ```
@@ -41,11 +41,10 @@ http://本机IP:9212
 或者不用 compose：
 
 ```bash
-docker build -t mma-workbench:1.0.0 .
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  mma-workbench:1.0.0
+  whp9049/mma-workbench:1.0.0
 ```
 
 启动后：
