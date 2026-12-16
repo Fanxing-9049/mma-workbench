@@ -1,10 +1,10 @@
-# MMA 媒体库工作台 v1.01.3
+# MMA 媒体库工作台 v1.01.4
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.3`
+- 版本：`1.01.4`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或任意 Python 3.9+ 环境
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -45,7 +45,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.3
+  whp9049/mma-workbench:1.01.4
 ```
 
 启动后：

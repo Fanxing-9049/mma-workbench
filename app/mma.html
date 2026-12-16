@@ -1413,7 +1413,7 @@ async function renderSearch(){
   const grid = $("searchGrid");
   if (!term){ if (grid) grid.innerHTML = '<div class="empty" style="grid-column:1/-1">输入番号或标题开始搜索</div>'; return; }
   try {
-    const r = await api(`/api/emby/items?q=${encodeURIComponent(term)}&size=60`);
+    const r = await api(`/api/emby/items?q=${encodeURIComponent(term)}&filter=all&size=60`);
     const items = r.items || [];
     const sub = $("searchSub"); if (sub) sub.textContent = `${fmtNum(r.total || items.length)} 部结果`;
     if (!grid) return;
