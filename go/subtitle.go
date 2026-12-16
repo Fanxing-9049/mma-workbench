@@ -73,7 +73,7 @@ func subLabelOf(stem, subName string) string {
 	return "外挂字幕 · " + suffix
 }
 
-// listSubFiles 找与视频同目录的外挂字幕；多版本时只认同名前缀的字幕。
+// listSubFiles 找与视频同目录的外挂字幕；多版本时按最长同名视频前缀归属，避免把 -C 版本字幕挂到主版本。
 func listSubFiles(videoPath string) []subFile {
 	dir := filepath.Dir(videoPath)
 	ents, err := os.ReadDir(dir)
@@ -82,30 +82,47 @@ func listSubFiles(videoPath string) []subFile {
 	}
 	stem := strings.TrimSuffix(filepath.Base(videoPath), filepath.Ext(videoPath))
 	lowStem := strings.ToLower(stem)
-	all := []subFile{}
-	matched := []subFile{}
-	videoCount := 0
+	type subCand struct {
+		name    string
+		subStem string
+		sf      subFile
+	}
+	videoStems := []string{}
+	subs := []subCand{}
 	for _, e := range ents {
 		if e.IsDir() {
 			continue
 		}
 		nm := e.Name()
 		if isVideo(nm) {
-			videoCount++
+			videoStems = append(videoStems, strings.ToLower(strings.TrimSuffix(nm, filepath.Ext(nm))))
+			continue
 		}
 		if !isSubtitleFile(nm) {
 			continue
 		}
-		sf := subFile{Name: nm, Path: filepath.Join(dir, nm), Lang: subLangOf(nm)}
-		sf.Label = subLabelOf(stem, nm)
-		all = append(all, sf)
+		st, err := e.Info()
+		if err != nil || st.Size() == 0 {
+			continue
+		}
 		ss := strings.ToLower(strings.TrimSuffix(nm, filepath.Ext(nm)))
-		if ss == lowStem || strings.HasPrefix(ss, lowStem+".") || strings.HasPrefix(ss, lowStem+"_") || strings.HasPrefix(ss, lowStem+"-") || strings.HasPrefix(ss, lowStem+" ") {
+		subs = append(subs, subCand{name: nm, subStem: ss, sf: subFile{Name: nm, Path: filepath.Join(dir, nm), Lang: subLangOf(nm)}})
+	}
+	matched := []subFile{}
+	for _, c := range subs {
+		best := ""
+		for _, vs := range videoStems {
+			if c.subStem == vs || strings.HasPrefix(c.subStem, vs) {
+				if len(vs) > len(best) {
+					best = vs
+				}
+			}
+		}
+		if best == lowStem || (best == "" && len(videoStems) == 1) {
+			sf := c.sf
+			sf.Label = strings.ToValidUTF8(subLabelOf(stem, c.name), "")
 			matched = append(matched, sf)
 		}
-	}
-	if len(matched) == 0 && videoCount == 1 {
-		matched = all
 	}
 	sort.Slice(matched, func(i, j int) bool { return strings.ToLower(matched[i].Name) < strings.ToLower(matched[j].Name) })
 	return matched

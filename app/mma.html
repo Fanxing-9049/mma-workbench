@@ -363,6 +363,7 @@
   .searchpop input{width:100%;height:38px;box-sizing:border-box;padding:0 12px;border:1px solid rgba(238,231,218,.18);border-radius:6px;background:#171512;color:#eee7da;font-family:inherit;font-size:12px;outline:none;box-shadow:0 12px 36px rgba(0,0,0,.55)}
   .searchpop input::placeholder{color:#9a9182}
   .searchpop input:focus{border-color:var(--accent)}
+  #navSearchBtn{margin-left:auto}
   .brand{padding:0 22px 0 0;gap:0;flex:none;align-items:center}
   .logo{width:auto;height:auto;border-radius:0;background:none!important;color:var(--accent);font-family:"STHupo","华文琥珀","Hupo","琥珀体","FZHuPo","PingFang SC","Microsoft YaHei",sans-serif;font-weight:700;font-size:30px;letter-spacing:1px;display:inline-flex;align-items:center;line-height:1}
   .bt,.bs{display:none}
@@ -745,6 +746,49 @@
     .kb-play{flex:1 1 100%;padding:.85em;font-size:16px}
     .kb-shots{grid-auto-columns:170px}
   }
+
+
+  /* ---------- 手机播放器：控件换行 + 自动横屏全屏 ---------- */
+  @media(max-width:760px){
+    html,body{overflow-x:hidden}
+    .pbox.pbox-al{display:flex;flex-direction:column;height:100dvh;max-height:100dvh;overflow:hidden}
+    .al-head{padding-top:calc(8px + env(safe-area-inset-top))}
+    .al-head .al-title{min-width:0}
+    .al-headacts{flex:none;display:flex;align-items:center;gap:6px}
+    .al-stage{flex:none}
+    .al-stage #pvideo{width:100%;height:auto;aspect-ratio:16/9;min-height:0}
+    .al-bar{flex-wrap:wrap;gap:8px;padding:8px 10px}
+    select.al-file{flex:1 1 100%;max-width:none;width:100%;min-width:0}
+    .al-bar .al-ver{max-width:calc(50% - 4px);flex:0 1 auto;min-width:0}
+    .al-next{flex:none}
+    .al-meta{width:100%;margin-left:0}
+    .al-engines{overflow-x:auto;flex-wrap:nowrap;padding-bottom:8px;scrollbar-width:none}
+    .al-engines::-webkit-scrollbar{display:none}
+    .al-eng{flex:none}
+    .al-apps{justify-content:space-around;gap:6px;flex-wrap:wrap;padding:8px 8px calc(12px + env(safe-area-inset-bottom))}
+    .al-app b{width:38px;height:38px}
+    .al-app span{font-size:10px}
+  }
+  #pmodal.landscape-fs{padding:0;background:#000}
+  #pmodal.landscape-fs .pbox-al{position:fixed;left:50%;top:50%;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;border-radius:0;transform:translate(-50%,-50%);overflow:hidden}
+  @media(orientation:portrait){
+    #pmodal.landscape-fs .pbox-al{width:100dvh;height:100vw;transform:translate(-50%,-50%) rotate(90deg)}
+  }
+  #pmodal.landscape-fs .al-head{flex:none;padding:4px 10px}
+  #pmodal.landscape-fs .al-head .al-title{font-size:12px}
+  #pmodal.landscape-fs .al-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
+  #pmodal.landscape-fs .al-stage #pvideo{width:100%;height:100%;min-height:0;aspect-ratio:auto}
+  #pmodal.landscape-fs .al-stage #pvideo .art-video-player,
+  #pmodal.landscape-fs .al-stage #pvideo .dplayer{height:100%!important}
+  #pmodal.landscape-fs .al-bar,#pmodal.landscape-fs .al-engines,#pmodal.landscape-fs .al-apps{display:none}
+  #pmodal:fullscreen{padding:0;background:#000}
+  #pmodal:fullscreen .pbox-al{width:100vw;height:100vh;max-width:none;max-height:none;border:0;border-radius:0;overflow:hidden}
+  #pmodal:fullscreen .al-head{flex:none}
+  #pmodal:fullscreen .al-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000}
+  #pmodal:fullscreen .al-stage #pvideo{width:100%;height:100%;min-height:0;aspect-ratio:auto}
+  #pmodal:fullscreen .al-stage #pvideo .art-video-player,
+  #pmodal:fullscreen .al-stage #pvideo .dplayer{height:100%!important}
+  #pmodal:fullscreen .al-bar,#pmodal:fullscreen .al-engines,#pmodal:fullscreen .al-apps{display:none}
 
   /* ---------- 登录页（MMA 蓝） ---------- */
   body:not(.logged-in){overflow:hidden}
@@ -1135,19 +1179,19 @@ function libManagerHtml(){
   const libs = (LIBS && LIBS.libraries) || [];
   const rows = libs.map((l, i) => `<tr>
     <td><b>${esc(l.name)}</b></td>
-    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : '<span class="tag">文件夹</span>'}</td>
+    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : (l.source === "local" ? '<span class="tag">本地库</span>' : '<span class="tag">文件夹</span>')}</td>
     <td style="word-break:break-all">${esc(l.path)}</td>
     <td><input type="checkbox" data-libedit="home_rail" data-i="${i}" ${l.home_rail ? "checked" : ""}></td>
     <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
     <td style="white-space:nowrap"><button class="btn" data-libpath="${i}">改路径</button> <button class="btn" data-libdel="${i}" style="color:var(--bad)">删除</button></td></tr>`).join("");
   return `<div class="panel" id="mediaLibPanel">
-    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · Emby 库读 library.db，文件夹库直接扫目录</span></h3>
+    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 本地库直接扫本地目录 · Emby 库仅兼容旧配置</span></h3>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="sub">还没有媒体库：在下方「添加媒体库」选「文件夹」并点「浏览…」选到视频根目录即可，不需要 Emby。</td></tr>'}</tbody></table></div>
+      <tbody>${rows || '<tr><td colspan="6" class="sub">还没有媒体库：在下方「添加媒体库」选「本地库」并点「浏览…」选到视频根目录即可，不需要 Emby。</td></tr>'}</tbody></table></div>
     <h3 style="margin-top:16px">添加媒体库</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
-      <select id="libNewSrc" class="sel"><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
+      <select id="libNewSrc" class="sel"><option value="local">本地库</option><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
       <input id="libNewPath" class="search" placeholder="点「浏览…」选择文件夹" readonly style="width:300px;cursor:pointer">
       <button class="btn" id="libNewBrowse">浏览…</button>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewHome" checked>首页轮播</label>
@@ -1550,7 +1594,7 @@ async function renderOverview(){
       <div class="sub" style="line-height:1.9">
         当前是全新实例：数据库、媒体库都还没有内容，这是正常状态。按下面 3 步就能开始用：<br>
         <b>1.</b> 把视频目录挂进容器/本机（每个片子一个文件夹，放 .mp4/.mkv/.strm，可选同目录 poster.jpg + 同名 .nfo）。<br>
-        <b>2.</b> 点下方按钮去「设置 → 媒体库管理」添加一个 <b>文件夹</b> 类型媒体库，选到视频根目录。<br>
+        <b>2.</b> 点下方按钮去「设置 → 媒体库管理」添加一个 <b>本地库</b> 类型媒体库，选到视频根目录。<br>
         <b>3.</b> 回到首页，库就会出现在轮播里；点卡片看详情、点播放。<br>
         <span style="color:var(--dim2)">Emby 库是可选功能：有 Emby library.db 才会出现，没有也能用文件夹库完整播放。</span>
       </div>
@@ -1562,7 +1606,7 @@ async function renderOverview(){
   } else {
     const railHtml = (title, sub, id, trackId) => `<div class="heroRail" id="${id}"><div class="railhead">${esc(title)} <span>${esc(sub)}</span></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="${trackId}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`;
     hr.innerHTML = `<section class="kkb-hero" id="kkbHero" style="display:none"></section>`
-      + railHtml("继续观看", "上次看到这里", "railContinue", "continueTrack")
+      + railHtml("继续播放", "接着上次进度", "railContinue", "continueTrack")
       + railHtml("最新入库", "全库最近入库", "railLatest", "latestTrack")
       + rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`).join("");
     renderKkbHero(rails);
@@ -1608,6 +1652,7 @@ async function renderOverview(){
         const r = await api(url);
         const its = r.items || [];
         if (!its.length){ wrap.style.display = "none"; return r; }
+        wrap.style.display = "";
         const sid = r.sid || "";
         tr.innerHTML = its.map(it => cardHtml(it, lib, sid, landscape)).join("");
         bindCards(wrap, tr, lib);
@@ -1619,7 +1664,8 @@ async function renderOverview(){
       }
     };
     (async () => {
-      await loadRail($("railContinue"), "/api/home/continue?limit=20", "", true);
+      window.__mmaRefreshContinue = () => loadRail($("railContinue"), "/api/home/continue?limit=20", "", true);
+      await window.__mmaRefreshContinue();
       const latestRes = await loadRail($("railLatest"), "/api/home/latest?limit=20", "");
       const latestWrap = $("railLatest");
       if (latestWrap){
@@ -1760,7 +1806,7 @@ function sendProgress(stopped){
   const v = curVideo() || {};
   const t = (typeof CUR.time === "function") ? CUR.time() : (v.currentTime || 0);
   const ticks = Math.round((t || 0) * 1e7);
-  fetch("/api/emby/progress", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:PLAYER.id, ver:PLAYER.ver || "", msid:PLAYER.msid, session:PLAYER.session, ticks, stopped: !!stopped, paused: !!(v && v.paused) }) }).catch(() => {});
+  return fetch("/api/emby/progress", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:PLAYER.id, ver:PLAYER.ver || "", msid:PLAYER.msid, session:PLAYER.session, ticks, stopped: !!stopped, paused: !!(v && v.paused) }) }).catch(() => {});
 }
 function mountEngine(eng, src, pos, meta){
   const box = $("pvideo");
@@ -1937,9 +1983,13 @@ async function openPlayer(id, detailUrl, verFile){
 }
 function closePlayer(){
   const m = $("pmodal"); if (!m || !m.classList.contains("show")) return;
-  if (PLAYER && CUR) sendProgress(true);
+  let pr = null;
+  if (PLAYER && CUR) pr = sendProgress(false);
   destroyPlayer();
+  exitPlayerLandscape();
   m.classList.remove("show"); PLAYER = null; PL = { items: [], idx: 0, sid: "" }; PENDING = null;
+  const refresh = () => { if (window.__mmaRefreshContinue) window.__mmaRefreshContinue(); };
+  if (pr && pr.finally) pr.finally(() => setTimeout(refresh, 200)); else setTimeout(refresh, 300);
 }
 
 /* ---------- 详情页（Emby 风格，多版本） ---------- */
@@ -2102,6 +2152,52 @@ async function openFolderPlayer(lib, rel, verFile){
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
 }
 
+
+function isMobileUI(){
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
+}
+function lockPlayerLandscape(){
+  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(()=>{}); } catch(_){}
+}
+function enterPlayerFullscreen(){
+  const m = $("pmodal"); if (!m) return;
+  if (document.fullscreenElement){
+    try { if (document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
+    return;
+  }
+  const target = $("pvideo") || m;
+  try {
+    const p = target.requestFullscreen ? target.requestFullscreen({ navigationUI: "hide" }) : null;
+    if (p && p.then){
+      p.then(() => { if (isMobileUI()) lockPlayerLandscape(); })
+       .catch(() => { if (isMobileUI()) lockPlayerLandscape(); });
+    } else if (target.webkitRequestFullscreen){
+      target.webkitRequestFullscreen();
+      if (isMobileUI()) lockPlayerLandscape();
+    } else if (isMobileUI()){
+      lockPlayerLandscape();
+    }
+  } catch(_){}
+}
+function exitPlayerLandscape(){
+  const m = $("pmodal"); if (!m) return;
+  m.classList.remove("landscape-fs");
+  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(_){}
+  try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
+}
+document.addEventListener("fullscreenchange", () => {
+  const m = $("pmodal");
+  if (document.fullscreenElement){
+    if (m && m.classList.contains("show")){
+      m.classList.add("landscape-fs");
+      if (isMobileUI()) lockPlayerLandscape();
+    }
+  } else if (m){
+    m.classList.remove("landscape-fs");
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(_){}
+  }
+});
+
 function bindPlayer(){
   const m = $("pmodal");
   if (m) m.addEventListener("click", e => { if (e.target === m) closePlayer(); });
@@ -2119,7 +2215,9 @@ function bindPlayer(){
   if (an){ an.checked = localStorage.getItem("mma_autonext") !== "0"; an.onchange = () => localStorage.setItem("mma_autonext", an.checked ? "1" : "0"); }
   if ($("aCopy")) $("aCopy").onclick = () => { if (PLAYER && PLAYER.src){ const u = location.origin + PLAYER.src; if (navigator.clipboard) navigator.clipboard.writeText(u).catch(()=>{}); toast("已复制播放链接"); } };
   if ($("aOpen")) $("aOpen").onclick = () => { if (PLAYER && PLAYER.src) window.open(location.origin + PLAYER.src, "_blank"); };
-  if ($("aFull")) $("aFull").onclick = () => { const box = $("pvideo"); if (box && box.requestFullscreen) box.requestFullscreen().catch(()=>{}); };
+  if ($("aFull")) $("aFull").onclick = () => {
+    enterPlayerFullscreen();
+  };
   if ($("aRate")) $("aRate").onclick = () => { RATE = RATE === 1 ? 1.5 : (RATE === 1.5 ? 2 : (RATE === 2 ? 0.5 : 1)); $("aRateV").textContent = RATE + "×"; if (CUR) CUR.rate(RATE); toast("倍速 " + RATE + "×"); };
   if ($("aEmby")) $("aEmby").onclick = () => { const a = $("pdetail"); if (a && a.href) window.open(a.href, "_blank"); };
 }
@@ -2592,15 +2690,15 @@ async function renderEmby(){
   $("eq").addEventListener("input", e => { clearTimeout(timer); timer = setTimeout(() => { E.q = e.target.value.trim(); E.page = 1; loadEmby(); }, 300); });
   $("erefresh").onclick = () => { EOV = null; loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); };
   await ensureLibs();
-  if ($("elibcnt")) $("elibcnt").textContent = ((LIBS.libraries || []).filter(l => l.source === "emby" && l.emby_page)).length;
+  if ($("elibcnt")) $("elibcnt").textContent = (LIBS.libraries || []).length;
   if ($("elibmgr")) $("elibmgr").onclick = () => {
     const mp = $("libmgrPanel");
     if (!mp) return;
     if (mp.style.display !== "none"){ mp.style.display = "none"; return; }
-    const em = (LIBS.libraries || []).filter(l => l.source === "emby");
+    const em = (LIBS.libraries || []);
     mp.innerHTML = `<h3>对接库管理 <span style="color:var(--dim2);font-weight:400">· 勾选要在 Emby 媒体库页显示的库（增删库去 设置 → 媒体库管理）</span></h3>` +
       `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">` +
-      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有 Emby 类型的媒体库</span>') +
+      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有媒体库</span>') +
       `</div>` +
       `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="emby_chkAll">全选</button><button class="btn" id="emby_chkNone">全不选</button><button class="btn primary" id="emby_chkSave">保存</button></div>`;
     mp.style.display = "";
@@ -2609,7 +2707,7 @@ async function renderEmby(){
     $("emby_chkNone").onclick = () => boxes().forEach(b => { b.checked = false; });
     $("emby_chkSave").onclick = async () => {
       const on = new Set(boxes().filter(b => b.checked).map(b => b.dataset.embychk));
-      const arr = (LIBS.libraries || []).map(l => l.source === "emby" ? Object.assign({}, l, { emby_page: on.has(l.name) }) : l);
+      const arr = (LIBS.libraries || []).map(l => Object.assign({}, l, { emby_page: on.has(l.name) }));
       if (await saveLibraries(arr, `已保存，对接 ${on.size} 个库`)){
         EOV = null;
         if (E.lib && !on.has(E.lib)) E.lib = "";

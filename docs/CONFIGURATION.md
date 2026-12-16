@@ -78,6 +78,8 @@ Emby 库：库路径存 `/Media/115/...`，读文件时转成 `MMA_EMBY_MEDIA_HO
 
 自动探测规则：`mdc_ng.db` 可读 **且** MDC API 可达才启用；否则 `mdc=false`，界面隐藏「MDCNG」菜单组，相关接口返回 404。也可以在「设置 → 功能开关」手动开关（写进配置文件 `features.mdc`）。
 
+安装后可直接在后台 **设置 → MDCNG 连接** 填写并保存 `mdc_api` / `mdc_db` / `mdc_config` / `actor_photos`（写入 `mma_system.json`），无需改环境变量；容器部署时仍需把 MDC 数据目录挂载进容器（见 5.3）。
+
 ---
 
 ## 3. 配置文件 `mma_config.json`

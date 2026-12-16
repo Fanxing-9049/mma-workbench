@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -51,6 +52,25 @@ func saveHomeCacheDiskLocked() {
 	if os.WriteFile(tmp, b, 0644) == nil {
 		_ = os.Rename(tmp, path)
 	}
+}
+
+func homeCacheInvalidatePrefix(prefix string) {
+	homeCacheMu.Lock()
+	loadHomeCacheDiskLocked()
+	changed := false
+	for k := range homeCacheMap {
+		if strings.HasPrefix(k, prefix) {
+			delete(homeCacheMap, k)
+			changed = true
+		}
+	}
+	if changed {
+		saveHomeCacheDiskLocked()
+	}
+	homeCacheMu.Unlock()
+	homeContinueCache.Lock()
+	homeContinueCache.val = nil
+	homeContinueCache.Unlock()
 }
 
 func homeCacheGet(key string, ttl time.Duration, loader func() map[string]any) map[string]any {

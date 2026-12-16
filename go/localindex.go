@@ -436,6 +436,9 @@ func handleEvents(w http.ResponseWriter, r *http.Request) {
 // ---------------- watcher ----------------
 
 func startLocalWatcher() {
+	if catalogOn {
+		return
+	}
 	initLocalIndex()
 	go func() {
 		loadEmbyPaths()
@@ -543,6 +546,9 @@ func dirHasVideo(folder string) bool {
 
 func processWatchPath(p string) {
 	p = filepath.Clean(p)
+	if catalogOn && catalogDB != nil {
+		catalogProcessPath(p)
+	}
 	if !dirExists(p) {
 		// 文件被删：检查父目录是否还有视频
 		parent := filepath.Dir(p)
@@ -672,7 +678,7 @@ func localHomeItems(libname string, limit int) []map[string]any {
 		}
 		out = append(out, map[string]any{
 			"id": str(r["id"]), "name": str(r["name"]), "lib": libname, "date": date,
-			"num": firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
+			"num":    firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
 			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["id"])),
 		})
 	}
@@ -696,9 +702,9 @@ func localAllItems(limit int) []map[string]any {
 		}
 		out = append(out, map[string]any{
 			"id": str(r["id"]), "name": str(r["name"]), "lib": str(r["lib"]), "date": date,
-			"num": firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
+			"num":    firstNonEmpty(str(r["num"]), numOf(str(r["name"]))),
 			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["id"])),
-			"path": str(r["path"]),
+			"path":   str(r["path"]),
 		})
 	}
 	return out

@@ -18,34 +18,34 @@ import (
 	"time"
 )
 
-var Version = "1.01.5"
+var Version = "1.01.6"
 
 //go:embed admin.html
 var adminHTML []byte
 
 var (
-	AppDir      string
-	HTMLFile    string
-	DataDir     string
-	ConfigFile  string
-	ProgressFile string
-	DBFile      string
-	MDCApi      string
-	ActorPhotos string
-	ConfigJSON  string
-	Port        string
-	Host        string
-	PathMap     [][2]string
-	Disks       [][2]string
-	EmbyURL     string
-	EmbyDB      string
-	AuthDB      string
-	PSDB        string
+	AppDir          string
+	HTMLFile        string
+	DataDir         string
+	ConfigFile      string
+	ProgressFile    string
+	DBFile          string
+	MDCApi          string
+	ActorPhotos     string
+	ConfigJSON      string
+	Port            string
+	Host            string
+	PathMap         [][2]string
+	Disks           [][2]string
+	EmbyURL         string
+	EmbyDB          string
+	AuthDB          string
+	PSDB            string
 	EmbyMediaPrefix string
 	EmbyMediaHost   string
-	ProxyAllow  map[string]bool
-	PSURL       = "http://127.0.0.1:8080"
-	PSConfig    = "/vol1/1000/app/ps2115/config.yaml"
+	ProxyAllow      map[string]bool
+	PSURL           = "http://127.0.0.1:8080"
+	PSConfig        = "/ps2115/config.yaml"
 )
 
 func envOr(k, d string) string {
@@ -258,8 +258,11 @@ func main() {
 	initConfig()
 	_ = os.MkdirAll(DataDir, 0755)
 	features = resolveFeatures()
-	initLocalIndex()
-	startLocalWatcher()
+	startCatalog()
+	if !catalogOn {
+		initLocalIndex()
+		startLocalWatcher()
+	}
 	log.Printf("[mma-go] version=%s port=%s html=%s config=%s emby_db=%s mdc=%v", Version, Port, HTMLFile, ConfigFile, EmbyDB, features.Mdc)
 
 	mux := http.NewServeMux()
@@ -280,6 +283,9 @@ func main() {
 	mux.HandleFunc("/api/capabilities", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, featuresInfo()) })
 	mux.HandleFunc("/api/events", handleEvents)
 	mux.HandleFunc("/api/system-config", handleSystemConfig)
+	mux.HandleFunc("/api/notify/test", handleNotifyTest)
+	mux.HandleFunc("/api/notify/log", handleNotifyLog)
+	mux.HandleFunc("/api/notify/import-emby", handleNotifyImportEmby)
 	mux.HandleFunc("/api/libs", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			handleLibsPost(w, r)
@@ -293,6 +299,7 @@ func main() {
 	mux.HandleFunc("/api/lib/poster", handleLibPoster)
 	mux.HandleFunc("/api/home/lib_latest", handleHomeLibLatest)
 	mux.HandleFunc("/api/home/continue", handleHomeContinue)
+	mux.HandleFunc("/api/play/history", handlePlayHistory)
 	mux.HandleFunc("/api/features", handleFeaturesPost)
 	mux.HandleFunc("/api/config", handleConfig)
 	mux.HandleFunc("/api/disks", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, map[string]any{"disks": disksInfo()}) })
@@ -330,6 +337,11 @@ func main() {
 	mux.HandleFunc("/api/action", handleAction)
 	mux.HandleFunc("/api/emby/action", handleEmbyAction)
 	mux.HandleFunc("/api/emby/progress", handleEmbyProgress)
+	mux.HandleFunc("/api/catalog/status", handleCatalogStatus)
+	mux.HandleFunc("/api/catalog/rescan", handleCatalogRescan)
+	mux.HandleFunc("/api/catalog/items", handleCatalogItems)
+	mux.HandleFunc("/api/catalog/subtitle", handleCatalogSubtitle)
+	mux.HandleFunc("/api/notifications", handleNotifications)
 
 	addr := Host + ":" + Port
 	log.Printf("listening on %s", addr)

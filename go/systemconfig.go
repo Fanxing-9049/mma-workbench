@@ -140,21 +140,29 @@ func writeSysCfgLocked() error {
 func systemConfigPayload() map[string]any {
 	m := sysCfgSnapshot()
 	out := map[string]any{
-		"emby_url":          EmbyURL,
-		"emby_db":           EmbyDB,
-		"emby_auth_db":      AuthDB,
-		"emby_media_prefix": EmbyMediaPrefix,
-		"emby_media_host":   EmbyMediaHost,
-		"mdc_api":           MDCApi,
-		"mdc_db":            DBFile,
-		"mdc_config":        ConfigJSON,
-		"actor_photos":      ActorPhotos,
-		"ps_url":            PSURL,
-		"ps_db":             PSDB,
-		"ps_config":         PSConfig,
-		"smb_user":          str(m["smb_user"]),
-		"smb_domain":        str(m["smb_domain"]),
-		"smb_pass_set":      str(m["smb_pass"]) != "",
+		"emby_url":           EmbyURL,
+		"emby_db":            EmbyDB,
+		"emby_auth_db":       AuthDB,
+		"emby_media_prefix":  EmbyMediaPrefix,
+		"emby_media_host":    EmbyMediaHost,
+		"mdc_api":            MDCApi,
+		"mdc_db":             DBFile,
+		"mdc_config":         ConfigJSON,
+		"actor_photos":       ActorPhotos,
+		"ps_url":             PSURL,
+		"ps_db":              PSDB,
+		"ps_config":          PSConfig,
+		"smb_user":           str(m["smb_user"]),
+		"smb_domain":         str(m["smb_domain"]),
+		"smb_pass_set":       str(m["smb_pass"]) != "",
+		"notify_enabled":     str(m["notify_enabled"]),
+		"tg_token_set":       str(m["tg_token"]) != "",
+		"tg_chat_id":         str(m["tg_chat_id"]),
+		"tg_proxy":           str(m["tg_proxy"]),
+		"tg_api_base":        str(m["tg_api_base"]),
+		"notify_send_poster": str(m["notify_send_poster"]),
+		"notify_new_item":    str(m["notify_new_item"]),
+		"notify_new_episode": str(m["notify_new_episode"]),
 	}
 	pm := []string{}
 	for _, x := range PathMap {
@@ -189,9 +197,14 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	sysCfgMu.Lock()
 	for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
-		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain"} {
+		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain",
+		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode"} {
 		if v, ok := req[k]; ok {
-			sysCfg[k] = strings.TrimSpace(str(v))
+			val := strings.TrimSpace(str(v))
+			if k == "tg_token" && val == "" {
+				continue // 留空表示不修改已保存的 Token
+			}
+			sysCfg[k] = val
 		}
 	}
 	applySystemConfig(sysCfg)
@@ -203,6 +216,8 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	invalidateCaches()
 	resolveFeatures()
-	go loadEmbyPaths()
+	if !catalogOn {
+		go loadEmbyPaths()
+	}
 	sendJSON(w, 200, systemConfigPayload())
 }

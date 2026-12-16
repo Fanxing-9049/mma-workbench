@@ -253,6 +253,7 @@
     <div class="brand"><div class="logo">m</div><div><div class="bt">MMA</div><div class="bs">后台管理 <span id="ver" style="opacity:.55"></span></div></div></div>
     <div class="sgroup">工作空间</div>
     <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>Emby 媒体库</span></div>
+    <div class="sitem" data-page="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span>浏览记录</span></div>
     <div class="sgroup mdcgrp">MDCNG</div>
     <div class="sitem mdcgrp" data-page="mdc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><path d="M7 9h10M7 13h6"/></svg><span>MDCNG 总览</span></div>
     <div class="sitem mdcgrp" data-page="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>刮削记录</span></div>
@@ -343,6 +344,7 @@ const L = { level:"all", tid:"", page:1, size:50 };
 
 const PAGES = {
   emby:     ["工作空间", "Emby 媒体库", renderEmby],
+  history:  ["工作空间", "浏览记录", renderHistory],
   mdc:      ["MDCNG", "总览", renderMdc],
   tasks:    ["MDCNG", "刮削记录", renderTasks],
   actresses:["MDCNG", "演员管理", renderActresses],
@@ -442,20 +444,20 @@ function libManagerHtml(){
     <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
     <td style="white-space:nowrap"><button class="btn" data-libpath="${i}">改路径</button> <button class="btn" data-libdel="${i}" style="color:var(--bad)">删除</button></td></tr>`).join("");
   return `<div class="panel" id="mediaLibPanel">
-    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · Emby 库读 library.db，文件夹库直接扫目录</span></h3>
+    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 本地库直接扫本地目录 · Emby 库仅兼容旧配置</span></h3>
     <div class="tblwrap"><table class="tbl"><thead><tr><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
       <tbody>${rows || '<tr><td colspan="6" class="sub">还没有媒体库</td></tr>'}</tbody></table></div>
     <h3 style="margin-top:16px">添加媒体库</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
-      <select id="libNewSrc" class="sel"><option value="emby">Emby 库</option><option value="folder">文件夹</option><option value="smb">SMB 共享</option></select>
+      <select id="libNewSrc" class="sel"><option value="local">本地库</option><option value="smb">SMB 共享</option></select>
       <input id="libNewPath" class="search" placeholder="文件夹路径，或 smb://user:pass@host/share/sub" style="width:380px">
       <button class="btn" id="libNewBrowse">浏览…</button>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewHome" checked>首页轮播</label>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewEmby" checked>Emby 页</label>
       <button class="btn primary" id="libNewAdd">添加</button>
     </div>
-    <div class="sub" style="margin-top:8px">文件夹库可直接输入路径，或点「浏览…」从 /av1、/av、/av2 选择。SMB 共享填 smb://用户:pass@主机/共享名/子目录（也支持 \\主机\共享名\子目录）；账号也可写到 mma_system.json 的 smb_user / smb_pass / smb_domain。Emby 库选 /av1 里的目录会自动转成 Emby 路径 /Media/115/...；文件夹库扫到 .strm/.mp4/.mkv 等视频的目录即算一部，读同目录 .nfo 的 title/plot 和 poster/folder/cover 图。</div>
+    <div class="sub" style="margin-top:8px">本地库直接输入路径，或点「浏览…」选择目录；保存后会自动同步索引库并扫描新增/改路径的库。SMB 共享填 smb://用户:pass@主机/共享名/子目录（也支持 \\主机\共享名\子目录）；账号也可写到 mma_system.json 的 smb_user / smb_pass / smb_domain。扫到 .strm/.mp4/.mkv 等视频的目录即算一部，读同目录 .nfo 的 title/plot 和 poster/folder/cover 图。</div>
   </div>`;
 }
 let FM = { path: "", parent: "", roots: [], onPick: null };
@@ -476,13 +478,7 @@ async function fmLoad(root){
 function openFolderPicker(opts){
   FM.onPick = opts.onPick;
   $("fmodal").classList.add("show");
-  let start = opts.path || "";
-  if (opts.mode === "emby"){
-    if (start.startsWith("/Media/115/")) start = "/av1" + start.slice("/Media/115".length);
-    else if (start.startsWith("/vol1/1000/媒体库/115")) start = "/av1" + start.slice("/vol1/1000/媒体库/115".length);
-    else if (!start.startsWith("/av1")) start = "/av1";
-  }
-  if (!start) start = "/av1";
+  let start = opts.path || "/";
   fmLoad(start);
 }
 function wireFolderPicker(){
@@ -508,7 +504,7 @@ function wireLibManager(){
     const arr = libs(); const i = +b.dataset.libpath;
     const cur = arr[i].path || "";
     if (String(cur).toLowerCase().startsWith("smb://") || String(cur).startsWith("\\\\")) {
-      const p = prompt("SMB 路径（如 smb://user:pass@192.168.1.2/share/目录）", cur);
+      const p = prompt("SMB 路径（如 smb://user:pass@192.168.1.10/share/目录）", cur);
       if (p === null) return;
       (async () => {
         const a2 = libs(); a2[i].path = p.trim();
@@ -1103,11 +1099,99 @@ function featPanelHtml(f){
     ${f.mdc_source === "env" ? '<div class="sub" style="margin-top:8px">当前由环境变量 MMA_MDC 控制，界面开关会写入配置文件但会被环境变量覆盖。</div>' : ""}
   </div>`;
 }
+
+function mdcPanelHtml(n){
+  return `<div class="panel" id="mdcPanel">
+    <h3>MDCNG 连接</h3>
+    <div class="sub" style="margin-bottom:10px">后台 MDCNG 页面直接读 mdc_ng.db；刮削/重刮/日志跳转走 MDC API。容器部署时这些路径需要挂载进容器。</div>
+    <div class="kv">
+      <div class="k"><b>MDC API</b>：<input id="mdcApi" class="search" style="width:380px;max-width:100%" value="${esc(n.mdc_api || "")}" placeholder="http://172.21.0.2:9207"></div>
+      <div class="k"><b>mdc_ng.db</b>：<input id="mdcDb" class="search" style="width:480px;max-width:100%" value="${esc(n.mdc_db || "")}"></div>
+      <div class="k"><b>config.json</b>：<input id="mdcConfig" class="search" style="width:480px;max-width:100%" value="${esc(n.mdc_config || "")}"></div>
+      <div class="k"><b>演员图片目录</b>：<input id="mdcPhotos" class="search" style="width:480px;max-width:100%" value="${esc(n.actor_photos || "")}"></div>
+    </div>
+    <div style="margin-top:10px"><button class="btn primary" id="mdcSave">保存 MDCNG 连接</button></div>
+  </div>`;
+}
+
+function notifyPanelHtml(n){
+  const en = ["1","true","on"].includes(String(n.notify_enabled||"").toLowerCase());
+  const poster = String(n.notify_send_poster||"1").toLowerCase() !== "0";
+  const evNew = String(n.notify_new_item||"1").toLowerCase() !== "0";
+  const evEp = String(n.notify_new_episode||"1").toLowerCase() !== "0";
+  const tokenSet = !!n.tg_token_set;
+  return `<div class="panel" id="notifyPanel">
+    <h3>入库通知（Telegram）</h3>
+    <div class="sub" style="margin-bottom:10px">通知只由后端发送；新增条目 / 新增集数触发。可复用现有 Emby 通知的 TG 机器人配置。</div>
+    <div class="kv">
+      <div class="k"><label><input type="checkbox" id="nEnabled" ${en?"checked":""}> 启用 TG 通知</label></div>
+      <div class="k"><b>TG Token</b>：<input id="nToken" class="search" type="password" style="width:420px;max-width:100%" placeholder="${tokenSet?"已保存，留空不改":"粘贴 Bot Token"}"></div>
+      <div class="k"><b>Chat ID</b>：<input id="nChat" class="search" style="width:260px" value="${esc(n.tg_chat_id||"")}" placeholder="-100..."></div>
+      <div class="k"><b>代理</b>：<input id="nProxy" class="search" style="width:320px" value="${esc(n.tg_proxy||"")}" placeholder="http://127.0.0.1:7890"></div>
+      <div class="k"><b>API 地址</b>：<input id="nApi" class="search" style="width:320px" value="${esc(n.tg_api_base||"")}" placeholder="https://api.telegram.org"></div>
+      <div class="k"><label><input type="checkbox" id="nPoster" ${poster?"checked":""}> 发送海报（失败自动回退纯文本）</label></div>
+      <div class="k"><label><input type="checkbox" id="nEvNew" ${evNew?"checked":""}> 新入库</label> &nbsp; <label><input type="checkbox" id="nEvEp" ${evEp?"checked":""}> 新增集 / 新版本</label></div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn primary" id="nSave">保存通知设置</button>
+      <button class="btn" id="nTest">发送测试消息</button>
+      <button class="btn" id="nImport">从现有 Emby 通知导入</button>
+      <button class="btn" id="nLogBtn">刷新发送记录</button>
+    </div>
+    <div id="nLog" class="sub" style="margin-top:10px;white-space:pre-wrap"></div>
+  </div>`;
+}
+function wireNotify(){
+  if (!$("notifyPanel")) return;
+  const loadLog = async () => {
+    try {
+      const d = await api("/api/notify/log");
+      const rows = (d.items||[]).slice(0,8).map(x => `${x.ok?"✅":"❌"} ${new Date((x.created_at||0)*1000).toLocaleString()} ${x.event} ${x.title||""}${x.error?" · "+x.error:""}`);
+      $("nLog").textContent = rows.length ? rows.join("\n") : "暂无发送记录";
+    } catch(e){ $("nLog").textContent = "记录加载失败：" + e.message; }
+  };
+  $("nSave").onclick = async () => {
+    const body = {
+      notify_enabled: $("nEnabled").checked ? "1" : "0",
+      tg_chat_id: $("nChat").value.trim(),
+      tg_proxy: $("nProxy").value.trim(),
+      tg_api_base: $("nApi").value.trim(),
+      notify_send_poster: $("nPoster").checked ? "1" : "0",
+      notify_new_item: $("nEvNew").checked ? "1" : "0",
+      notify_new_episode: $("nEvEp").checked ? "1" : "0",
+    };
+    const tok = $("nToken").value.trim();
+    if (tok) body.tg_token = tok;
+    try {
+      await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+      toast("通知设置已保存"); renderSettings();
+    } catch(e){ toast("保存失败：" + e.message, true); }
+  };
+  $("nTest").onclick = async () => {
+    try {
+      const r = await api("/api/notify/test", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" });
+      toast(r.ok ? "测试消息已发送" : "发送失败：" + (r.error||"未知错误"), !r.ok);
+      loadLog();
+    } catch(e){ toast("测试失败：" + e.message, true); }
+  };
+  $("nImport").onclick = async () => {
+    try {
+      const r = await api("/api/notify/import-emby", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" });
+      if (r.ok){ toast("已导入 TG Token / Chat ID"); renderSettings(); }
+      else toast("导入失败：" + (r.error||"未知错误"), true);
+    } catch(e){ toast("导入失败：" + e.message, true); }
+  };
+  $("nLogBtn").onclick = loadLog;
+  loadLog();
+}
+
 async function renderSettings(){
   const c = $("content");
   c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 媒体库管理</div></div><div class="loading">加载中…</div>`;
   let f;
   try { f = await api("/api/capabilities"); } catch(e){ f = { mdc: !!CAP.mdc, mdc_source: "auto", mdc_detected: {}, mdc_reason: "", config_file: "" }; }
+  let n = {};
+  try { n = await api("/api/system-config"); } catch(e){ n = {}; }
   await ensureLibs();
   const wireFeat = () => {
     const post = async (body) => {
@@ -1125,9 +1209,62 @@ async function renderSettings(){
     if ($("featAuto")) $("featAuto").onclick = () => post({ mdc: null });
     if ($("featRedetect")) $("featRedetect").onclick = () => post({});
   };
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 媒体库管理</div></div>` +
-    featPanelHtml(f) + libManagerHtml();
-  wireFeat(); wireLibManager();
+  const wireMdc = () => {
+    if (!$("mdcSave")) return;
+    $("mdcSave").onclick = async () => {
+      try {
+        await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+          mdc_api: $("mdcApi").value.trim(),
+          mdc_db: $("mdcDb").value.trim(),
+          mdc_config: $("mdcConfig").value.trim(),
+          actor_photos: $("mdcPhotos").value.trim(),
+        })});
+        const r = await api("/api/features", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({}) });
+        CAP.mdc = !!r.mdc; applyCapabilities();
+        toast("MDCNG 连接已保存");
+        renderSettings();
+      } catch(e){ toast("保存失败：" + e.message, true); }
+    };
+  };
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · MDCNG 连接 · 媒体库管理 · 通知设置</div></div>` +
+    featPanelHtml(f) + mdcPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
+  wireFeat(); wireMdc(); wireNotify(); wireLibManager();
+}
+
+/* ================= 浏览记录 ================= */
+async function renderHistory(){
+  const c = $("content");
+  c.innerHTML = `
+    <div class="pagehead"><div class="eyebrow">WATCH HISTORY</div><div class="h1">浏览记录</div><div class="sub">播放历史 · 最近播放 · 观看进度</div></div>
+    <div class="tiles" id="htiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
+    <div class="panel" id="hlist"><div class="loading">加载中…</div></div>`;
+  try {
+    const d = await api("/api/play/history?limit=100");
+    const items = d.items || [];
+    const tile = (v, l) => `<div class="tile"><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
+    $("htiles").innerHTML = tile(d.total || 0, "浏览过的影片") + tile(d.today || 0, "今日播放") +
+      tile(items.filter(x => x.last_event !== "stop" && x.position_ms > 0).length, "进行中");
+    if (!items.length){ $("hlist").innerHTML = '<div class="empty">暂无浏览记录，前台播放一部影片后会出现在这里</div>'; return; }
+    $("hlist").innerHTML = `<div class="tblwrap"><table class="tbl">
+      <thead><tr><th style="width:64px">封面</th><th>影片</th><th>媒体库</th><th>进度</th><th>状态</th><th>最近播放</th><th>次数</th></tr></thead>
+      <tbody>${items.map(x => {
+        const secs = Math.round((x.position_ms || 0) / 1000);
+        const pos = secs > 0 ? `${String(Math.floor(secs / 60)).padStart(2,"0")}:${String(secs % 60).padStart(2,"0")}` : "—";
+        const st = x.last_event === "stop" ? '<span class="tag">已结束</span>' : (x.position_ms > 0 ? '<span class="tag">播放中</span>' : "—");
+        const ts = x.last_played_at ? new Date(x.last_played_at * 1000).toLocaleString("zh-CN", { month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false }) : "—";
+        return `<tr>
+          <td><img src="${esc(x.poster)}" alt="" loading="lazy" style="width:44px;height:62px;object-fit:cover;border-radius:5px;background:var(--fill)"></td>
+          <td><a href="/#/movie/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" style="color:var(--text);text-decoration:none"><b>${esc(x.num || "")}</b> ${esc(x.name || "")}</a></td>
+          <td>${esc(x.lib || "")}</td>
+          <td class="mono">${pos}</td>
+          <td>${st}</td>
+          <td>${esc(ts)}</td>
+          <td class="mono">${x.play_count || 1}</td>
+        </tr>`;
+      }).join("")}</tbody></table></div>`;
+  } catch(e) {
+    $("hlist").innerHTML = `<div class="empty">加载失败：${esc(e.message || e)}</div>`;
+  }
 }
 
 /* ================= 日志 ================= */
@@ -1198,15 +1335,15 @@ async function renderEmby(){
   $("eq").addEventListener("input", e => { clearTimeout(timer); timer = setTimeout(() => { E.q = e.target.value.trim(); E.page = 1; loadEmby(); }, 300); });
   $("erefresh").onclick = () => { EOV = null; loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); };
   await ensureLibs();
-  if ($("elibcnt")) $("elibcnt").textContent = ((LIBS.libraries || []).filter(l => l.source === "emby" && l.emby_page)).length;
+  if ($("elibcnt")) $("elibcnt").textContent = (LIBS.libraries || []).length;
   if ($("elibmgr")) $("elibmgr").onclick = () => {
     const mp = $("libmgrPanel");
     if (!mp) return;
     if (mp.style.display !== "none"){ mp.style.display = "none"; return; }
-    const em = (LIBS.libraries || []).filter(l => l.source === "emby");
+    const em = (LIBS.libraries || []);
     mp.innerHTML = `<h3>对接库管理 <span style="color:var(--dim2);font-weight:400">· 勾选要在 Emby 媒体库页显示的库（增删库去 设置 → 媒体库管理）</span></h3>` +
       `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">` +
-      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有 Emby 类型的媒体库</span>') +
+      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有媒体库</span>') +
       `</div>` +
       `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="emby_chkAll">全选</button><button class="btn" id="emby_chkNone">全不选</button><button class="btn primary" id="emby_chkSave">保存</button></div>`;
     mp.style.display = "";
@@ -1215,7 +1352,7 @@ async function renderEmby(){
     $("emby_chkNone").onclick = () => boxes().forEach(b => { b.checked = false; });
     $("emby_chkSave").onclick = async () => {
       const on = new Set(boxes().filter(b => b.checked).map(b => b.dataset.embychk));
-      const arr = (LIBS.libraries || []).map(l => l.source === "emby" ? Object.assign({}, l, { emby_page: on.has(l.name) }) : l);
+      const arr = (LIBS.libraries || []).map(l => Object.assign({}, l, { emby_page: on.has(l.name) }));
       if (await saveLibraries(arr, `已保存，对接 ${on.size} 个库`)){
         EOV = null;
         if (E.lib && !on.has(E.lib)) E.lib = "";

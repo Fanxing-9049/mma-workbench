@@ -29,13 +29,13 @@ type Features struct {
 }
 
 var (
-	features   = Features{Detected: map[string]bool{}}
-	featMu     sync.Mutex
-	configMu   sync.Mutex
-	libScanMu  sync.Mutex
-	libScan    = map[string]libScanEntry{}
-	homeLibMu  sync.Mutex
-	homeLib    = map[string]homeLibCache{}
+	features        = Features{Detected: map[string]bool{}}
+	featMu          sync.Mutex
+	configMu        sync.Mutex
+	libScanMu       sync.Mutex
+	libScan         = map[string]libScanEntry{}
+	homeLibMu       sync.Mutex
+	homeLib         = map[string]homeLibCache{}
 	homeLatestCache = struct {
 		sync.Mutex
 		at  time.Time
@@ -150,7 +150,7 @@ func cleanLib(x any) *Library {
 	} else if !strings.HasPrefix(path, "/") {
 		return nil
 	}
-	if name == "" || (src != "emby" && src != "folder") {
+	if name == "" || (src != "emby" && src != "folder" && src != "local") {
 		return nil
 	}
 	path = normalizeLibPath(path, src)
@@ -348,12 +348,16 @@ func featuresInfo() map[string]any {
 			mediaRoots = append(mediaRoots, map[string]any{"name": nm, "path": h})
 		}
 	}
-	nFolder, nEmby := 0, 0
+	nFolder, nEmby, nLocal := 0, 0, 0
 	for _, l := range libs {
-		if l.Source == "folder" {
-			nFolder++
-		} else {
+		switch l.Source {
+		case "emby":
 			nEmby++
+		case "local":
+			nLocal++
+			nFolder++
+		default:
+			nFolder++
 		}
 	}
 	pm := []map[string]any{}
@@ -369,7 +373,7 @@ func featuresInfo() map[string]any {
 		"mdc_reason": f.Reason, "emby": embyOK, "emby_db": embyOK, "emby_url": EmbyURL,
 		"emby_up": embyUp, "emby_db_path": EmbyDB, "config_file": ConfigFile,
 		"progress_file": ProgressFile, "data_dir": DataDir, "libraries": len(libs),
-		"libraries_folder": nFolder, "libraries_emby": nEmby, "first_run": len(libs) == 0,
+		"libraries_folder": nFolder, "libraries_emby": nEmby, "libraries_local": nLocal, "first_run": len(libs) == 0,
 		"media_roots": mediaRoots, "path_map": pm,
 	}
 }
@@ -455,9 +459,21 @@ func handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		seen[c.Name] = true
 		out = append(out, *c)
 	}
+	oldLibs := map[string]Library{}
+	for _, l := range getLibraries() {
+		oldLibs[l.Name] = l
+	}
 	if err := saveLibraries(out); err != nil {
 		sendErr(w, 500, "write config failed")
 		return
+	}
+	catalogSyncLibrariesAsync()
+	for _, l := range out {
+		o, ok := oldLibs[l.Name]
+		if !ok || o.Path != l.Path || o.Source != l.Source {
+			lib := l
+			catalogEnqueueScan(lib, false, false)
+		}
 	}
 	embyOvCache.Lock()
 	embyOvCache.at = time.Time{}

@@ -84,7 +84,7 @@ func allowedMediaFile(hp string) bool {
 	}
 	roots := []string{EmbyMediaHost}
 	for _, l := range getLibraries() {
-		if l.Source == "folder" {
+		if l.Source == "folder" || l.Source == "local" {
 			if r := resolveHostPath(l.Path); r != "" {
 				if rr, err := filepath.EvalSymlinks(r); err == nil {
 					r = rr
@@ -272,22 +272,22 @@ func itemVersions(iid string, row map[string]any) []map[string]any {
 }
 
 type nfoXML struct {
-	Title       string   `xml:"title"`
-	Plot        string   `xml:"plot"`
-	Outline     string   `xml:"outline"`
-	Studio      string   `xml:"studio"`
-	Year        string   `xml:"year"`
-	Premiered   string   `xml:"premiered"`
-	ReleaseDate string   `xml:"releasedate"`
-	Runtime     string   `xml:"runtime"`
-	Num         string   `xml:"num"`
-	OriginalTitle string `xml:"originaltitle"`
-	Series      string   `xml:"series"`
-	Label       string   `xml:"label"`
-	Publisher   string   `xml:"publisher"`
-	Tags        []string `xml:"tag"`
-	Genres      []string `xml:"genre"`
-	Actors      []struct {
+	Title         string   `xml:"title"`
+	Plot          string   `xml:"plot"`
+	Outline       string   `xml:"outline"`
+	Studio        string   `xml:"studio"`
+	Year          string   `xml:"year"`
+	Premiered     string   `xml:"premiered"`
+	ReleaseDate   string   `xml:"releasedate"`
+	Runtime       string   `xml:"runtime"`
+	Num           string   `xml:"num"`
+	OriginalTitle string   `xml:"originaltitle"`
+	Series        string   `xml:"series"`
+	Label         string   `xml:"label"`
+	Publisher     string   `xml:"publisher"`
+	Tags          []string `xml:"tag"`
+	Genres        []string `xml:"genre"`
+	Actors        []struct {
 		Name string `xml:"name"`
 	} `xml:"actor"`
 }
@@ -718,7 +718,7 @@ func embyPlay(iid, ver string) (map[string]any, error) {
 			uid := embyUserID()
 			body := map[string]any{"DeviceProfile": map[string]any{
 				"MaxStreamingBitrate": 120000000,
-				"DirectPlayProfiles": []map[string]any{{"Container": "mp4,m4v,ts,mkv,webm", "Type": "Video", "VideoCodec": "h264,hevc,vp9,av1", "AudioCodec": "aac,mp3,opus,flac"}},
+				"DirectPlayProfiles":  []map[string]any{{"Container": "mp4,m4v,ts,mkv,webm", "Type": "Video", "VideoCodec": "h264,hevc,vp9,av1", "AudioCodec": "aac,mp3,opus,flac"}},
 				"TranscodingProfiles": []map[string]any{{"Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls"}},
 			}}
 			d, err := embyAPIJSON(fmt.Sprintf("/Items/%s/PlaybackInfo?UserId=%s", iid, url.QueryEscape(uid)), "POST", nil, body, 1500*time.Millisecond)
@@ -804,6 +804,12 @@ func handleEmbyPlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ver := queryParam(r, "ver", "")
+	if catalogUsableNow() {
+		if d, err := catalogPlay(iid, ver); err == nil {
+			sendJSON(w, 200, d)
+			return
+		}
+	}
 	d, err := embyPlay(iid, ver)
 	if err != nil {
 		sendErr(w, 404, err.Error())
@@ -818,6 +824,12 @@ func handleEmbyDetail(w http.ResponseWriter, r *http.Request) {
 		sendErr(w, 400, "bad id")
 		return
 	}
+	if catalogUsableNow() {
+		if cd := catalogDetail(iid); cd != nil {
+			sendJSON(w, 200, cd)
+			return
+		}
+	}
 	d := embyDetail(iid)
 	if _, ok := d["error"]; ok {
 		sendJSON(w, 404, d)
@@ -831,6 +843,12 @@ func handleEmbyPlaylist(w http.ResponseWriter, r *http.Request) {
 	if !idRe.MatchString(iid) {
 		sendErr(w, 400, "bad id")
 		return
+	}
+	if catalogUsableNow() {
+		if pl := catalogPlaylist(iid, 60); pl != nil {
+			sendJSON(w, 200, pl)
+			return
+		}
 	}
 	sendJSON(w, 200, embyPlaylist(iid, 60))
 }
@@ -932,6 +950,9 @@ func homeContinue(limit int) map[string]any {
 }
 
 func homeContinueLoad(limit int) map[string]any {
+	if catalogUsableNow() {
+		return catalogHomeContinue(limit)
+	}
 	if limit < 4 {
 		limit = 4
 	}
@@ -1009,6 +1030,9 @@ func homeLibLatest(libname string, limit int) map[string]any {
 	if lib == nil {
 		return map[string]any{"items": []any{}, "lib": libname, "ts": float64(time.Now().Unix()), "sid": ""}
 	}
+	if catalogUsableNow() {
+		return catalogHomeLibLatest(libname, limit)
+	}
 	if lib.Source == "folder" {
 		return scanFolderLibrary(*lib, limit)
 	}
@@ -1045,7 +1069,7 @@ func homeLibLatest(libname string, limit int) map[string]any {
 		}
 		items = append(items, map[string]any{
 			"id": str(r["Id"]), "name": nm, "lib": libname, "date": date,
-			"num": numOf(nm),
+			"num":    numOf(nm),
 			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["Id"])),
 		})
 		if len(items) >= 24 {
@@ -1095,6 +1119,9 @@ func homeLatest(limit int) map[string]any {
 }
 
 func homeLatestLoad(limit int) map[string]any {
+	if catalogUsableNow() {
+		return catalogHomeLatest(limit)
+	}
 	if limit < 4 {
 		limit = 4
 	}
@@ -1246,6 +1273,10 @@ func handleEmbyItems(w http.ResponseWriter, r *http.Request) {
 	term := strings.TrimSpace(queryParam(r, "q", ""))
 	page := intParam(r, "page", 1, 1, 100000)
 	size := intParam(r, "size", 24, 1, 60)
+	if catalogUsableNow() {
+		sendJSON(w, 200, catalogItems(lib, f, term, page, size))
+		return
+	}
 	ck := itemsCacheKey{lib, f, term, page, size}
 	itemsCacheMu.Lock()
 	if hit, ok := itemsCache[ck]; ok && time.Since(hit.at) < 2*time.Minute {
@@ -1350,9 +1381,9 @@ func handleEmbyItems(w http.ResponseWriter, r *http.Request) {
 		items = append(items, map[string]any{
 			"id": str(r["Id"]), "name": nm, "path": path, "folder": folder,
 			"lib": libOfPath(path, elibs), "num": numOf(nm),
-			"has_poster": strings.Contains(str(r["Images"]), "Primary"),
+			"has_poster":   strings.Contains(str(r["Images"]), "Primary"),
 			"has_overview": strings.TrimSpace(str(r["Overview"])) != "",
-			"has_nfo": hasNfo, "has_poster_file": hasPosterFile,
+			"has_nfo":      hasNfo, "has_poster_file": hasPosterFile,
 			"mdc_id": mdcID, "mdc_number": mdcNum,
 			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", str(r["Id"])),
 		})
@@ -1397,6 +1428,9 @@ func handleEmbyOverview(w http.ResponseWriter, r *http.Request) {
 }
 
 func embyOverview(force bool) map[string]any {
+	if catalogUsableNow() {
+		return catalogOverview()
+	}
 	embyOvCache.Lock()
 	if !force && embyOvCache.val != nil && time.Since(embyOvCache.at) < 2*time.Minute {
 		v := embyOvCache.val
@@ -1504,6 +1538,16 @@ func handleEmbyPoster(w http.ResponseWriter, r *http.Request) {
 		sendErr(w, 400, "bad id")
 		return
 	}
+	if catalogUsableNow() {
+		if p := catalogArtworkPath(iid, "poster"); p != "" {
+			serveFile(w, r, p)
+			return
+		}
+		if catalogItemByPublic(iid) != nil {
+			http.Error(w, "not found", 404)
+			return
+		}
+	}
 	if row := itemRow(iid); row != nil {
 		if hp := imagesLocal(row)["Primary"]; hp != "" && fileExists(hp) {
 			serveFile(w, r, hp)
@@ -1538,6 +1582,20 @@ func handleEmbyImage(w http.ResponseWriter, r *http.Request) {
 	if !idRe.MatchString(iid) {
 		sendErr(w, 400, "bad id")
 		return
+	}
+	if catalogUsableNow() {
+		k := "backdrop"
+		if kind == "poster" {
+			k = "poster"
+		}
+		if p := catalogArtworkPath(iid, k); p != "" {
+			serveFile(w, r, p)
+			return
+		}
+		if catalogItemByPublic(iid) != nil {
+			http.Error(w, "not found", 404)
+			return
+		}
 	}
 	if row := itemRow(iid); row != nil {
 		imgs := imagesLocal(row)
@@ -1574,6 +1632,14 @@ func handleEmbyImage(w http.ResponseWriter, r *http.Request) {
 // ---------------- 剧照 / 演员头像 ----------------
 
 func embyShotFiles(iid string) []string {
+	if catalogUsableNow() {
+		if files := catalogShotFiles(iid); len(files) > 0 {
+			return files
+		}
+		if catalogItemByPublic(iid) != nil {
+			return nil
+		}
+	}
 	row := itemRow(iid)
 	if row == nil {
 		return nil

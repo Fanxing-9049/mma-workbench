@@ -183,12 +183,18 @@ func handleStream(w http.ResponseWriter, r *http.Request) {
 		sendErr(w, 400, "bad id")
 		return
 	}
-	row := itemRow(iid)
-	if row == nil {
-		sendErr(w, 404, "item not found")
-		return
+	baseHost := ""
+	if catalogUsableNow() {
+		baseHost = catalogHostFile(iid, ver)
 	}
-	baseHost := mediaHostFile(str(row["Path"]))
+	if baseHost == "" {
+		row := itemRow(iid)
+		if row == nil {
+			sendErr(w, 404, "item not found")
+			return
+		}
+		baseHost = mediaHostFile(str(row["Path"]))
+	}
 	hostFile := baseHost
 	if ver != "" {
 		cand := filepath.Join(filepath.Dir(baseHost), filepath.Base(ver))
@@ -494,6 +500,11 @@ func handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 	} else {
 		progSet(iid, ver, ticks)
 	}
+	if catalogUsableNow() && catalogItemByPublic(iid) != nil {
+		catalogProgressSave(iid, ver, ticks, stopped)
+		sendJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
+		return
+	}
 	if !embyIsUp() {
 		sendJSON(w, 200, map[string]any{"ok": true, "local": true, "emby": false})
 		return
@@ -537,6 +548,12 @@ func handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 	if !idRe.MatchString(iid) {
 		sendErr(w, 400, "bad id")
 		return
+	}
+	if catalogUsableNow() && catalogItemByPublic(iid) != nil && (act == "favorite" || act == "unfavorite" || act == "played" || act == "unplayed") {
+		if catalogAction(iid, act) {
+			sendJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
+			return
+		}
 	}
 	switch act {
 	case "favorite", "unfavorite", "played", "unplayed":

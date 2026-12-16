@@ -1,21 +1,22 @@
-# MMA 媒体库工作台 v1.01.5
+# MMA 媒体库工作台 v1.01.6
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.5`
+- 版本：`1.01.6`
 - 默认端口：`9212`
-- 运行环境：Docker（推荐）或任意 Python 3.9+ 环境
+- 运行环境：Docker（推荐）或 Linux 二进制（Go 后端，CGO_ENABLED=0）
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
 
 ## 包内容
 
 ```
 mma-1.0.0/
-├── app/                 # 服务端程序（单文件 Python + 单文件前端 + 播放器脚本）
-│   ├── mma_server.py
+├── app/                 # 服务端程序（Go 二进制 + 单文件前端 + 播放器脚本）
+│   ├── mma-go
 │   ├── mma.html
+│   ├── sw.js
 │   ├── artplayer.js
 │   └── dplayer.js
 ├── Dockerfile
@@ -45,7 +46,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.5
+  whp9049/mma-workbench:1.01.6
 ```
 
 启动后：
@@ -56,12 +57,12 @@ docker run -d --name mma -p 9212:9212 \
 
 > 不需要 Emby。只有想复用已有 Emby `library.db` 时才挂载 Emby 数据（见配置文档）。
 
-## 二、不用 Docker（Python 直接跑）
+## 二、不用 Docker（Go 二进制直接跑）
 
 ```bash
 cd app
-python3 mma_server.py
-# 默认 0.0.0.0:9212，配置/进度写到 app/data/ 下
+MMA_PORT=9212 MMA_DATA_DIR=./data ./mma-go
+# 默认 0.0.0.0:9212，配置/进度/索引写到 MMA_DATA_DIR 下
 ```
 
 常用环境变量（完整列表见 `docs/CONFIGURATION.md`）：
@@ -75,10 +76,15 @@ python3 mma_server.py
 | `MMA_EMBY_DB` | `/emby/library.db`（Docker） | Emby `library.db`，不存在则只用文件夹库 |
 | `MMA_EMBY_MEDIA_HOST` | `/media/115/`（Docker） | Emby 路径 `/Media/115/...` 对应的实际目录 |
 | `MMA_MDC_DB` / `MMA_MDC_API` | 未配置 | MDCNG 可选集成，探测不到自动隐藏 MDC 菜单 |
+| `MMA_CATALOG` | `1` | 启用本地索引库（独立平台模式）；`0` 走旧 Emby/本地补丁路径 |
 
 ## 三、功能
 
-- **首页**：按媒体库的最近入库轮播，标题旁「更多 ›」进分页库页（每页 60，滚动/按钮加载）。
+- **首页**：顶部 Hero 横版全海报轮播（backdrop，无横图回退竖版）、继续播放、最新入库、按媒体库的最近入库轮播；标题旁「更多 ›」进分页库页（每页 60，滚动/按钮加载）。
+- **独立索引库**：本地 SQLite 索引（`mma_catalog.db`），媒体库扫描队列串行化 + 分批提交，后台连续添加多个媒体库不再卡顿；首页/搜索/详情/播放/进度/收藏全部本地化。
+- **继续播放与浏览记录**：关闭播放器保留进度并刷新首页继续播放栏；后台「浏览记录」页统计浏览影片、今日播放、进行中与最近播放列表。
+- **入库通知**：后端 `/admin` 设置通知开关、TG Token / Chat ID / 代理，支持测试发送与 Emby 通知配置导入；前端不展示通知 UI。
+- **后台配置**：`/admin#/settings` 可配置 MDCNG 连接（API/DB/配置/演员图）与功能开关，保存后即时生效。
 - **库页 / 详情页**：卡片点开详情（背景图、海报、元信息、标签、简介、多版本列表），参考 Emby 样式。
 - **多版本**：同目录多个视频/strm 文件自动识别为不同版本（如 `1080p`、`LTX`、`4K`），播放器底部下拉切换，详情页也可选。
 - **SMB 路径**：媒体库路径支持 `smb://用户:密码@主机[:端口]/共享/子目录` 或 `\\主机\共享\子目录`，按需自动挂载 CIFS（需 `cifs-utils` 与 `SYS_ADMIN`，Docker 已内置），凭据也可放 `mma_system.json` 的 `smb_user` / `smb_pass` / `smb_domain`。

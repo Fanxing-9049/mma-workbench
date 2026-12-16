@@ -14,12 +14,15 @@ func handleHomeHero(w http.ResponseWriter, r *http.Request) {
 }
 
 func homeHero(limit int) map[string]any {
-	return homeCacheGet(fmt.Sprintf("hero:%d", limit), 3*time.Minute, func() map[string]any {
+	return homeCacheGet(fmt.Sprintf("hero:v2:%d", limit), 3*time.Minute, func() map[string]any {
 		return homeHeroLoad(limit)
 	})
 }
 
 func homeHeroLoad(limit int) map[string]any {
+	if catalogUsableNow() {
+		return catalogHomeHero(limit)
+	}
 	if limit < 4 {
 		limit = 4
 	}
