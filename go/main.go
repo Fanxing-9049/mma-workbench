@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.2"
+var Version = "1.01.3"
 
 //go:embed admin.html
 var adminHTML []byte
@@ -292,6 +292,7 @@ func main() {
 	mux.HandleFunc("/api/home/continue", handleHomeContinue)
 	mux.HandleFunc("/api/features", handleFeaturesPost)
 	mux.HandleFunc("/api/config", handleConfig)
+	mux.HandleFunc("/api/disks", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, map[string]any{"disks": disksInfo()}) })
 	mux.HandleFunc("/api/stats", handleStats)
 	mux.HandleFunc("/api/tasks", handleTasks)
 	mux.HandleFunc("/api/ids", handleIDs)
@@ -302,6 +303,7 @@ func main() {
 	mux.HandleFunc("/img", handleImg)
 	mux.HandleFunc("/api/home/mdc_latest", handleHomeMdcLatest)
 	mux.HandleFunc("/api/home/latest", handleHomeLatest)
+	mux.HandleFunc("/api/home/hero", handleHomeHero)
 	mux.HandleFunc("/api/mdc/task", handleMdcTask)
 	mux.HandleFunc("/api/emby/playlist", handleEmbyPlaylist)
 	mux.HandleFunc("/api/stream", handleStream)

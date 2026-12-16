@@ -704,6 +704,17 @@ func localAllItems(limit int) []map[string]any {
 	return out
 }
 
+func localItemTotal() int {
+	if !idxReady || idxDB == nil {
+		return 0
+	}
+	rows := idxQueryMaps("select count(*) as n from local_items")
+	if len(rows) > 0 {
+		return int(intval(rows[0]["n"]))
+	}
+	return 0
+}
+
 func localLibCounts() map[string][3]int64 {
 	out := map[string][3]int64{}
 	if !idxReady || idxDB == nil {

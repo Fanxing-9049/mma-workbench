@@ -899,12 +899,38 @@ func handleHomeLibLatest(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, homeLibLatest(lib, limit))
 }
 
+var homeContinueCache struct {
+	sync.Mutex
+	val map[string]any
+}
+
+func cachedHomeContinue() map[string]any {
+	homeContinueCache.Lock()
+	defer homeContinueCache.Unlock()
+	if homeContinueCache.val != nil {
+		return homeContinueCache.val
+	}
+	return map[string]any{"items": []map[string]any{}, "ts": float64(time.Now().Unix()), "sid": ""}
+}
+
+func storeHomeContinue(v map[string]any) {
+	homeContinueCache.Lock()
+	homeContinueCache.val = v
+	homeContinueCache.Unlock()
+}
+
 func handleHomeContinue(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(queryParam(r, "limit", "20"))
 	sendJSON(w, 200, homeContinue(limit))
 }
 
 func homeContinue(limit int) map[string]any {
+	return homeCacheGet(fmt.Sprintf("continue:%d", limit), 3*time.Minute, func() map[string]any {
+		return homeContinueLoad(limit)
+	})
+}
+
+func homeContinueLoad(limit int) map[string]any {
 	if limit < 4 {
 		limit = 4
 	}
@@ -912,42 +938,27 @@ func homeContinue(limit int) map[string]any {
 		limit = 30
 	}
 	empty := map[string]any{"items": []map[string]any{}, "ts": float64(time.Now().Unix()), "sid": ""}
-	if !embyIsUp() {
-		return empty
+	if !embyDBOK() {
+		return cachedHomeContinue()
 	}
-	uid := embyUserID()
-	if uid == "" {
-		return empty
-	}
-	params := url.Values{
-		"Limit":      {strconv.Itoa(limit)},
-		"MediaTypes": {"Video"},
-		"Fields":     {"Path"},
-	}
-	d, err := embyAPIJSON("/Users/"+url.QueryEscape(uid)+"/Items/Resume", "GET", params, nil, 4*time.Second)
+	q := "select mi.Id as Id, mi.Name as Name, mi.Path as Path, mi.RunTimeTicks as RunTimeTicks, ud.playbackPositionTicks as Pos " +
+		"from UserDatas ud join MediaItems mi on mi.UserDataKeyId = ud.UserDataKeyId " +
+		"where ud.playbackPositionTicks > 0 and mi.type = 5 order by ud.LastPlayedDateInt desc limit ?"
+	rows, err := queryMaps(EmbyDB, q, limit)
 	if err != nil {
-		return empty
+		return cachedHomeContinue()
 	}
-	rawItems, _ := d["Items"].([]any)
 	items := []map[string]any{}
-	for _, raw := range rawItems {
-		it, _ := raw.(map[string]any)
-		if it == nil {
-			continue
-		}
-		id := str(it["Id"])
+	for _, row := range rows {
+		id := str(row["Id"])
 		if id == "" {
 			continue
 		}
-		ud, _ := it["UserData"].(map[string]any)
-		if ud == nil {
-			continue
-		}
-		pos := intval(ud["PlaybackPositionTicks"])
-		dur := intval(it["RunTimeTicks"])
+		pos := intval(row["Pos"])
 		if pos <= 0 {
 			continue
 		}
+		dur := intval(row["RunTimeTicks"])
 		pct := 0
 		if dur > 0 {
 			pct = int(float64(pos) / float64(dur) * 100)
@@ -958,12 +969,12 @@ func homeContinue(limit int) map[string]any {
 				pct = 0
 			}
 		}
-		name := str(it["Name"])
+		name := str(row["Name"])
 		if name == "" {
-			name = filepath.Base(filepath.Dir(str(it["Path"])))
+			name = filepath.Base(filepath.Dir(str(row["Path"])))
 		}
 		items = append(items, map[string]any{
-			"id": id, "name": name, "lib": embyLibName(str(it["Path"])),
+			"id": id, "name": name, "lib": embyLibName(str(row["Path"])),
 			"num": numOf(name), "poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id),
 			"progress": pct, "position_ticks": pos, "duration_ticks": dur,
 		})
@@ -971,7 +982,12 @@ func homeContinue(limit int) map[string]any {
 			break
 		}
 	}
-	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": embyServerID()}
+	if len(items) == 0 {
+		return empty
+	}
+	out := map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": embyServerID()}
+	storeHomeContinue(out)
+	return out
 }
 
 func homeLibLatest(libname string, limit int) map[string]any {
@@ -1072,6 +1088,12 @@ func handleHomeLatest(w http.ResponseWriter, r *http.Request) {
 }
 
 func homeLatest(limit int) map[string]any {
+	return homeCacheGet(fmt.Sprintf("latest:%d", limit), 3*time.Minute, func() map[string]any {
+		return homeLatestLoad(limit)
+	})
+}
+
+func homeLatestLoad(limit int) map[string]any {
 	if limit < 4 {
 		limit = 4
 	}
@@ -1086,7 +1108,7 @@ func homeLatest(limit int) map[string]any {
 		if len(items) > limit {
 			items = items[:limit]
 		}
-		return map[string]any{"items": items, "ts": v["ts"], "sid": v["sid"]}
+		return map[string]any{"items": items, "ts": v["ts"], "sid": v["sid"], "total": v["total"], "scope": v["scope"]}
 	}
 	homeLatestCache.Unlock()
 	elibs := embyPageLibraries()
@@ -1095,14 +1117,14 @@ func homeLatest(limit int) map[string]any {
 		if loc == nil {
 			loc = []map[string]any{}
 		}
-		return map[string]any{"items": loc, "ts": float64(time.Now().Unix()), "sid": ""}
+		return map[string]any{"items": loc, "ts": float64(time.Now().Unix()), "sid": "", "total": localItemTotal(), "scope": "today"}
 	}
 	if len(elibs) == 0 {
 		loc := localAllItems(limit)
 		if loc == nil {
 			loc = []map[string]any{}
 		}
-		return map[string]any{"items": loc, "ts": float64(time.Now().Unix()), "sid": ""}
+		return map[string]any{"items": loc, "ts": float64(time.Now().Unix()), "sid": "", "total": localItemTotal(), "scope": "today"}
 	}
 	conds := []string{}
 	args := []any{}
@@ -1110,10 +1132,27 @@ func homeLatest(limit int) map[string]any {
 		conds = append(conds, "Path like ?")
 		args = append(args, strings.TrimRight(l.Path, "/")+"/%")
 	}
-	q := "select Id, Name, Path, DateCreated from MediaItems where type=5 and (" + strings.Join(conds, " or ") + ") and Images like '%Primary%' order by DateCreated desc limit 400"
-	rows, err := queryMaps(EmbyDB, q, args...)
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	weekStart := dayStart - 6*86400
+	scope := "today"
+	cutoff := dayStart
+	baseWhere := "type=5 and (" + strings.Join(conds, " or ") + ") and Images like '%Primary%'"
+	total := 0
+	if r, err := queryOne(EmbyDB, "select count(distinct Name) as n from MediaItems where "+baseWhere+" and DateCreated >= ?", append(args, dayStart)...); err == nil && r != nil {
+		total = int(intval(r["n"]))
+	}
+	if total == 0 {
+		scope = "week"
+		cutoff = weekStart
+		if r, err := queryOne(EmbyDB, "select count(distinct Name) as n from MediaItems where "+baseWhere+" and DateCreated >= ?", append(args, weekStart)...); err == nil && r != nil {
+			total = int(intval(r["n"]))
+		}
+	}
+	q := "select Id, Name, Path, DateCreated from MediaItems where " + baseWhere + " and DateCreated >= ? order by DateCreated desc limit 400"
+	rows, err := queryMaps(EmbyDB, q, append(args, cutoff)...)
 	if err != nil {
-		return map[string]any{"items": []any{}, "ts": float64(time.Now().Unix()), "sid": ""}
+		return map[string]any{"items": []any{}, "ts": float64(time.Now().Unix()), "sid": "", "total": total, "scope": scope}
 	}
 	seen := map[string]bool{}
 	items := []map[string]any{}
@@ -1139,7 +1178,11 @@ func homeLatest(limit int) map[string]any {
 	// 本地索引（Emby 尚未扫到的新内容）排在最前
 	merged := []map[string]any{}
 	seen2 := map[string]bool{}
+	cutoffDate := time.Unix(cutoff, 0).Format("2006-01-02")
 	for _, it := range localAllItems(40) {
+		if d := str(it["date"]); d != "" && d < cutoffDate {
+			continue
+		}
 		nm := str(it["name"])
 		if !seen2[nm] {
 			seen2[nm] = true
@@ -1157,7 +1200,7 @@ func homeLatest(limit int) map[string]any {
 		merged = merged[:40]
 	}
 	items = merged
-	full := map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": embyServerID()}
+	full := map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": embyServerID(), "total": total, "scope": scope}
 	homeLatestCache.Lock()
 	homeLatestCache.val = full
 	homeLatestCache.at = time.Now()
@@ -1166,7 +1209,7 @@ func homeLatest(limit int) map[string]any {
 	if len(out) > limit {
 		out = out[:limit]
 	}
-	return map[string]any{"items": out, "ts": full["ts"], "sid": full["sid"]}
+	return map[string]any{"items": out, "ts": full["ts"], "sid": full["sid"], "total": full["total"], "scope": full["scope"]}
 }
 
 // ---------------- Emby 列表 / 概览 ----------------
