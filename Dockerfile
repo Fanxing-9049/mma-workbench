@@ -1,6 +1,6 @@
 FROM debian:bookworm-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata curl cifs-utils && rm -rf /var/lib/apt/lists/*
 
 ENV TZ=Asia/Shanghai \
     MMA_PORT=9212 \

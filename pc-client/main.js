@@ -8,6 +8,7 @@ const https = require("https");
 if (process.getuid && process.getuid() === 0) app.commandLine.appendSwitch("no-sandbox");
 const SMOKE = process.env.MMA_SMOKE === "1" || process.argv.includes("--smoke");
 let win = null;
+const DEMO_SERVER = "http://192.168.1.2:9212";
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
@@ -188,7 +189,7 @@ function createWindow() {
   });
   win.on("closed", () => (win = null));
 
-  const server = process.env.MMA_SERVER ? normalizeUrl(process.env.MMA_SERVER) : s.server;
+  const server = process.env.MMA_SERVER ? normalizeUrl(process.env.MMA_SERVER) : (s.server || DEMO_SERVER);
   if (server) loadServer(server);
   else showSetup();
 }
@@ -235,7 +236,7 @@ app.whenReady().then(async () => {
   createWindow();
 
   if (SMOKE) {
-    const target = normalizeUrl(process.env.MMA_SERVER || loadSettings().server || "");
+    const target = normalizeUrl(process.env.MMA_SERVER || loadSettings().server || DEMO_SERVER);
     const done = (info) => {
       console.log("SMOKE_RESULT " + JSON.stringify(info));
       setTimeout(() => app.quit(), 200);

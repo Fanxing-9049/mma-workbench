@@ -1,8 +1,11 @@
 services:
   mma:
-    image: whp9049/mma-workbench:1.01.4
+    image: whp9049/mma-workbench:1.01.5
     container_name: mma
     restart: unless-stopped
+    # SMB 路径需要在容器内挂载 CIFS
+    cap_add:
+      - SYS_ADMIN
     ports:
       - "9212:9212"
     environment:

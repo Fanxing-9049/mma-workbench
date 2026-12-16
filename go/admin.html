@@ -436,7 +436,7 @@ function libManagerHtml(){
   const libs = (LIBS && LIBS.libraries) || [];
   const rows = libs.map((l, i) => `<tr>
     <td><b>${esc(l.name)}</b></td>
-    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : '<span class="tag">文件夹</span>'}</td>
+    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : (String(l.path || "").toLowerCase().startsWith("smb://") || String(l.path || "").startsWith("\\\\") ? '<span class="tag">SMB</span>' : '<span class="tag">文件夹</span>')}</td>
     <td style="word-break:break-all">${esc(l.path)}</td>
     <td><input type="checkbox" data-libedit="home_rail" data-i="${i}" ${l.home_rail ? "checked" : ""}></td>
     <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
@@ -448,14 +448,14 @@ function libManagerHtml(){
     <h3 style="margin-top:16px">添加媒体库</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
-      <select id="libNewSrc" class="sel"><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
-      <input id="libNewPath" class="search" placeholder="点「浏览…」选择文件夹" readonly style="width:300px;cursor:pointer">
+      <select id="libNewSrc" class="sel"><option value="emby">Emby 库</option><option value="folder">文件夹</option><option value="smb">SMB 共享</option></select>
+      <input id="libNewPath" class="search" placeholder="文件夹路径，或 smb://user:pass@host/share/sub" style="width:380px">
       <button class="btn" id="libNewBrowse">浏览…</button>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewHome" checked>首页轮播</label>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewEmby" checked>Emby 页</label>
       <button class="btn primary" id="libNewAdd">添加</button>
     </div>
-    <div class="sub" style="margin-top:8px">点「浏览…」按目录树选文件夹（和 MDCNG 一样从 /av1、/av、/av2 挂载点进入）。Emby 库选 /av1 里的目录会自动转成 Emby 路径 /Media/115/...；文件夹库扫到 .strm/.mp4/.mkv 等视频的目录即算一部，读同目录 .nfo 的 title/plot 和 poster/folder/cover 图。</div>
+    <div class="sub" style="margin-top:8px">文件夹库可直接输入路径，或点「浏览…」从 /av1、/av、/av2 选择。SMB 共享填 smb://用户:pass@主机/共享名/子目录（也支持 \\主机\共享名\子目录）；账号也可写到 mma_system.json 的 smb_user / smb_pass / smb_domain。Emby 库选 /av1 里的目录会自动转成 Emby 路径 /Media/115/...；文件夹库扫到 .strm/.mp4/.mkv 等视频的目录即算一部，读同目录 .nfo 的 title/plot 和 poster/folder/cover 图。</div>
   </div>`;
 }
 let FM = { path: "", parent: "", roots: [], onPick: null };
@@ -506,7 +506,17 @@ function wireLibManager(){
   });
   panel.querySelectorAll('[data-libpath]').forEach(b => b.onclick = () => {
     const arr = libs(); const i = +b.dataset.libpath;
-    openFolderPicker({ mode: arr[i].source, path: arr[i].path, onPick: async (p) => {
+    const cur = arr[i].path || "";
+    if (String(cur).toLowerCase().startsWith("smb://") || String(cur).startsWith("\\\\")) {
+      const p = prompt("SMB 路径（如 smb://user:pass@192.168.1.2/share/目录）", cur);
+      if (p === null) return;
+      (async () => {
+        const a2 = libs(); a2[i].path = p.trim();
+        if (await saveLibraries(a2, "已更新路径 " + a2[i].name)) renderSettings();
+      })();
+      return;
+    }
+    openFolderPicker({ mode: arr[i].source, path: cur, onPick: async (p) => {
       const a2 = libs(); a2[i].path = p;
       if (await saveLibraries(a2, "已更新路径 " + a2[i].name)) renderSettings();
     }});
@@ -521,7 +531,7 @@ function wireLibManager(){
   if ($("libNewBrowse")) $("libNewBrowse").onclick = () => {
     openFolderPicker({ mode: $("libNewSrc").value, path: $("libNewPath").value, onPick: (p) => { $("libNewPath").value = p; } });
   };
-  if ($("libNewPath")) $("libNewPath").onclick = () => { if ($("libNewBrowse")) $("libNewBrowse").click(); };
+
   if ($("libNewAdd")) $("libNewAdd").onclick = async () => {
     const arr = libs();
     const name = $("libNewName").value.trim();
@@ -529,7 +539,7 @@ function wireLibManager(){
     const path = $("libNewPath").value.trim();
     if (!name || !path){ toast("名称和路径都要填", true); return; }
     if (arr.some(x => x.name === name)){ toast("名称已存在", true); return; }
-    arr.push({ name, source: src, path, home_rail: $("libNewHome").checked, emby_page: src === "emby" && $("libNewEmby").checked });
+    arr.push({ name, source: src === "smb" ? "folder" : src, path, home_rail: $("libNewHome").checked, emby_page: src === "emby" && $("libNewEmby").checked });
     if (await saveLibraries(arr, "已添加 " + name)) renderSettings();
   };
 }

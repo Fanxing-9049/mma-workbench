@@ -279,7 +279,7 @@ func folderItemVersions(it map[string]any) []map[string]any {
 		} else if st, err := os.Stat(hp); err == nil {
 			size = st.Size()
 		}
-		rec := map[string]any{"id": "", "file": f, "label": lab, "kind": kind, "size": size, "width": 0, "height": 0, "current": f == cur, "path": hp}
+		rec := map[string]any{"id": "", "file": f, "label": lab, "kind": kind, "size": size, "width": 0, "height": 0, "current": f == cur, "path": hp, "extZh": hasExternalSub(hp)}
 		replaced := false
 		for i, ex := range out {
 			if str(ex["label"]) == lab {
@@ -348,6 +348,7 @@ func folderPlay(libname, rel, verFile string) (map[string]any, error) {
 		"container": strings.TrimPrefix(strings.ToLower(filepath.Ext(hp)), "."),
 		"duration_ticks": 0, "position_ticks": pos, "file": filepath.Base(hp),
 		"versions": folderItemVersions(it), "offline": true, "playlist": playlist, "index": idx,
+		"subtitles": subtitleListForPlay(hp, "", libname, rel),
 	}, nil
 }
 

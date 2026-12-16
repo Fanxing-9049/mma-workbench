@@ -152,6 +152,9 @@ func systemConfigPayload() map[string]any {
 		"ps_url":            PSURL,
 		"ps_db":             PSDB,
 		"ps_config":         PSConfig,
+		"smb_user":          str(m["smb_user"]),
+		"smb_domain":        str(m["smb_domain"]),
+		"smb_pass_set":      str(m["smb_pass"]) != "",
 	}
 	pm := []string{}
 	for _, x := range PathMap {
@@ -186,7 +189,7 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	sysCfgMu.Lock()
 	for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
-		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks"} {
+		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain"} {
 		if v, ok := req[k]; ok {
 			sysCfg[k] = strings.TrimSpace(str(v))
 		}

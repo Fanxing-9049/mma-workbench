@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.4"
+var Version = "1.01.5"
 
 //go:embed admin.html
 var adminHTML []byte
@@ -122,6 +122,9 @@ func hostPath(p string) (string, bool) {
 }
 
 func resolveHostPath(p string) string {
+	if isSMBPath(p) {
+		return resolveSMBPath(p)
+	}
 	if strings.HasPrefix(p, "/Media/") {
 		return embyHost(p)
 	}
@@ -318,6 +321,7 @@ func main() {
 	mux.HandleFunc("/api/emby/stream", handleEmbyStream)
 	mux.HandleFunc("/api/emby/overview", handleEmbyOverview)
 	mux.HandleFunc("/api/lib/play", handleLibPlay)
+	mux.HandleFunc("/api/subtitle", handleSubtitle)
 	mux.HandleFunc("/api/lib/detail", handleLibDetail)
 	mux.HandleFunc("/api/lib/file", handleLibFile)
 	mux.HandleFunc("/api/lib/items", handleLibItems)

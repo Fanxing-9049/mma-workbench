@@ -196,7 +196,7 @@ func itemVersions(iid string, row map[string]any) []map[string]any {
 		if strings.HasSuffix(strings.ToLower(fn), ".strm") {
 			kind = "strm"
 		}
-		rec := map[string]any{"id": vid, "file": fn, "label": lab, "kind": kind, "size": size, "width": w, "height": h}
+		rec := map[string]any{"id": vid, "file": fn, "label": lab, "kind": kind, "size": size, "width": w, "height": h, "extZh": hasExternalSub(rp)}
 		for i, ex := range out {
 			if str(ex["label"]) == lab {
 				if str(ex["kind"]) == "strm" && kind != "strm" {
@@ -793,6 +793,7 @@ func embyPlay(iid, ver string) (map[string]any, error) {
 		"container": container, "session": session, "msid": msid,
 		"duration_ticks": dur, "position_ticks": pos, "file": filepath.Base(hostFile),
 		"versions": versions, "offline": !up,
+		"subtitles": subtitleListForPlay(hostFile, iid, "", ""),
 	}, nil
 }
 

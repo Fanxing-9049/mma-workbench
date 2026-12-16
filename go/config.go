@@ -101,6 +101,9 @@ func saveRawConfig(cfg map[string]any) error {
 }
 
 func normalizeLibPath(path, source string) string {
+	if isSMBPath(path) {
+		return normalizeSMBPath(path)
+	}
 	p := strings.TrimRight(strings.TrimSpace(path), "/")
 	if p == "" {
 		p = "/"
@@ -137,7 +140,17 @@ func cleanLib(x any) *Library {
 		src = "emby"
 	}
 	path := strings.TrimSpace(str(m["path"]))
-	if name == "" || (src != "emby" && src != "folder") || !strings.HasPrefix(path, "/") {
+	if src == "smb" {
+		src = "folder"
+	}
+	if isSMBPath(path) {
+		if src == "emby" {
+			src = "folder"
+		}
+	} else if !strings.HasPrefix(path, "/") {
+		return nil
+	}
+	if name == "" || (src != "emby" && src != "folder") {
 		return nil
 	}
 	path = normalizeLibPath(path, src)
