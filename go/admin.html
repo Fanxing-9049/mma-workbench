@@ -2027,6 +2027,18 @@ function mdcPanelHtml(n){
   </div>`;
 }
 
+function pathPanelHtml(n){
+  const pm = String(n.path_map || "").split(";").map(x => x.trim()).filter(Boolean).join("\n");
+  return `<div class="panel" id="pathPanel">
+    <h3>路径映射</h3>
+    <div class="sub" style="margin-bottom:10px">每行一条：<code>容器内路径=实际路径</code>。例如挂载 <code>/媒体库</code> 时填 <code>/av1/=/媒体库/</code>；前台媒体库路径写 <code>/av1/电影</code> 即可。保存后即时生效，无需重启。</div>
+    <textarea id="pmText" class="search" rows="4" style="width:100%;max-width:760px;font-family:ui-monospace,Menlo,Consolas,monospace;line-height:1.6;resize:vertical" placeholder="/av1/=/media/115/">${esc(pm)}</textarea>
+    <div class="sub" style="margin:12px 0 6px">存储空间（顶栏显示）：<code>名称=路径</code>，分号分隔。例如 <code>媒体库=/media/115</code></div>
+    <input id="pmDisks" class="search" style="width:100%;max-width:760px" value="${esc(n.disks || "")}" placeholder="媒体库=/media/115">
+    <div style="margin-top:10px"><button class="btn primary" id="pmSave">保存路径映射</button></div>
+  </div>`;
+}
+
 function libCardPanelHtml(n){
   const fields = String(n.lib_card_fields == null ? "num,title,date" : n.lib_card_fields).split(",").map(x => x.trim()).filter(Boolean);
   const has = k => fields.includes(k);
@@ -2162,9 +2174,29 @@ async function renderSettings(){
       } catch(e){ toast("保存失败：" + e.message, true); }
     };
   };
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
-    featPanelHtml(f) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
-  wireFeat(); wireMdc(); wireLibCard(); wireNotify(); wireLibManager();
+  const wirePath = () => {
+    if (!$("pmSave")) return;
+    $("pmSave").onclick = async () => {
+      const lines = $("pmText").value.split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+      for (const line of lines) {
+        if (!line.includes("=") || !line.split("=")[0].trim() || !line.split("=").slice(1).join("=").trim()) {
+          toast("路径映射格式错误：" + line + "（应为 容器内路径=实际路径）", true);
+          return;
+        }
+      }
+      try {
+        await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({
+          path_map: lines.join(";"),
+          disks: $("pmDisks").value.trim(),
+        }) });
+        toast("路径映射已保存");
+        renderSettings();
+      } catch(e){ toast("保存失败：" + e.message, true); }
+    };
+  };
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 路径映射 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
+    featPanelHtml(f) + pathPanelHtml(n) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
+  wireFeat(); wirePath(); wireMdc(); wireLibCard(); wireNotify(); wireLibManager();
 }
 
 /* ================= 浏览记录 ================= */

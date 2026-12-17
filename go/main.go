@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.13"
+var Version = "1.01.14"
 
 //go:embed admin.html
 var adminHTML []byte
