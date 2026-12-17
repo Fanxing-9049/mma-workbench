@@ -705,7 +705,12 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dbs := map[string]any{}
-	for _, t := range []string{"task", "log", "actress_profile", "manual_job", "wash_record"} {
+	if n, ok := taskTotalCached("all", "all", ""); ok {
+		dbs["task"] = n
+	} else if rows, err := queryMaps(DBFile, "select count(*) as n from task"); err == nil && len(rows) > 0 {
+		dbs["task"] = intval(rows[0]["n"])
+	}
+	for _, t := range []string{"log", "actress_profile", "manual_job", "wash_record"} {
 		if rows, err := queryMaps(DBFile, "select count(*) as n from "+t); err == nil && len(rows) > 0 {
 			dbs[t] = intval(rows[0]["n"])
 		}

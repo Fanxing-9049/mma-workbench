@@ -392,7 +392,11 @@ func startCatalog() {
 		return
 	}
 	go catalogBootstrap()
-	go catalogWatcher()
+	if envOr("MMA_CATALOG_WATCH", "1") == "0" {
+		log.Printf("[catalog] watcher disabled (MMA_CATALOG_WATCH=0)")
+	} else {
+		go catalogWatcher()
+	}
 }
 
 func catalogShouldStartupScan(done bool) bool {
@@ -410,7 +414,11 @@ func catalogBootstrap() {
 	defer func() {
 		atomic.StoreInt32(&catalogUsable, 1)
 		log.Printf("[catalog] usable, bootstrap took %s", time.Since(start).Round(time.Millisecond))
-		go gapWarm()
+		if envOr("MMA_GAPS_WARM", "0") == "1" {
+			go gapWarm()
+		} else {
+			log.Printf("[gaps] startup warm skipped (MMA_GAPS_WARM=0; set 1 to enable)")
+		}
 	}()
 	done := catalogMeta("bootstrap_done") == "1"
 	if !done && envOr("MMA_CATALOG_SEED_EMBY", "0") == "1" && embyDBOK() {

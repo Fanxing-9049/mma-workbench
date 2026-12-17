@@ -401,7 +401,23 @@ const fmtDur = d => d == null ? "" : (d >= 60 ? (d/60).toFixed(1) + "m" : d.toFi
 const fmtBytes = b => { if (b == null) return "—"; const u = ["B","KB","MB","GB","TB"]; let i = 0, v = b; while (v >= 1024 && i < u.length - 1){ v /= 1024; i++; } return (i === 0 ? v : v.toFixed(1)) + " " + u[i]; };
 const fmtNum = n => n == null ? "—" : Number(n).toLocaleString("en-US");
 const fmtTime = s => s ? String(s).replace("T", " ").slice(5, 19) : "";
-async function api(url, opt){ const r = await fetch(url, opt); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || d.error || ("HTTP " + r.status)); return d; }
+async function api(url, opt){
+  opt = opt || {};
+  let timer = null;
+  if (!opt.signal && opt.timeout){
+    const ctl = new AbortController();
+    opt = Object.assign({}, opt, {signal: ctl.signal});
+    timer = setTimeout(() => ctl.abort(), opt.timeout);
+  }
+  try {
+    const r = await fetch(url, opt);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.message || d.error || ("HTTP " + r.status));
+    return d;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 let toastTimer;
 function toast(msg, bad){
@@ -2284,9 +2300,7 @@ async function renderEmby(){
       }
     };
   };
-  await loadEmbyOverview();
-  renderEmbyTiles();
-  renderEmbyLibSelect();
+  loadEmbyOverview().then(() => { renderEmbyTiles(); renderEmbyLibSelect(); });
   loadEmby();
   startWatchPoll();
 }
@@ -2305,7 +2319,7 @@ function startWatchPoll(){
 async function loadWatchStatus(){
   const p = $("watchPanel"); if (!p) return;
   try {
-    const d = await api("/api/catalog/watch/status");
+    const d = await api("/api/catalog/watch/status", { timeout: 15000 });
     renderWatchPanel(d);
   } catch(e){
     p.innerHTML = `<div class="empty">监控状态加载失败：${esc(e.message)}</div>`;
@@ -2335,7 +2349,7 @@ function renderWatchPanel(d){
     ${failHtml}${errHtml}${rootsHtml}`;
 }
 async function loadEmbyOverview(force){
-  try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : "")); } catch(e){ EOV = null; toast("MMA 媒体库概览加载失败：" + e.message, true); }
+  try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : ""), { timeout: 15000 }); } catch(e){ EOV = null; toast("MMA 媒体库概览加载失败：" + e.message, true); }
 }
 function renderEmbyTiles(){
   const t = $("embyTiles"); if (!t) return;
@@ -2455,13 +2469,12 @@ async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} 
   } catch(e){}
   applyCapabilities();
   wireFolderPicker();
-  await Promise.all([
-    CAP.mdc ? loadStats() : Promise.resolve(),
-    api("/api/config").then(d => { CFG = d; }).catch(() => {})
-  ]);
-  renderTopDisk();
   route();
   initRealtime();
+  if (CAP.mdc) loadStats().then(() => {
+    if (currentPage() === "tasks"){ renderStatusTabs(); renderChips(); }
+  });
+  api("/api/config").then(d => { CFG = d; renderTopDisk(); }).catch(() => {});
 })();
 function initRealtime(){
   if (!window.EventSource) return;

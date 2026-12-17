@@ -1,10 +1,10 @@
-# MMA 媒体库工作台 v1.01.11
+# MMA 媒体库工作台 v1.01.12
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.11`
+- 版本：`1.01.12`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或 Linux 二进制（Go 后端，CGO_ENABLED=0）
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -46,7 +46,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.11
+  whp9049/mma-workbench:1.01.12
 ```
 
 启动后：
@@ -137,6 +137,13 @@ npm run dist:mac   # dmg
 - 看板对 MDCNG 数据库、Emby 数据库只读（SQLite `mode=ro`）。
 
 ## 七、更新日志
+
+### v1.01.12
+
+- **后台不再被启动任务卡死**：gaps 启动预热默认关闭（`MMA_GAPS_WARM=1` 可重新开启），demo/单实例可通过 `MMA_CATALOG_WATCH=0` 跳过启动时 18 万级 inotify watch 注册。
+- **后台首屏改为并行加载**：`/admin` 先渲染当前页面，`/api/config`、`/api/stats` 后台补；MMA 媒体库页的概览、监控状态、列表并行请求，概览/监控接口加 15 秒超时，单个接口慢不再让三个区域一起停在“加载中”。
+- **任务列表不再重复全表 count**：`/api/tasks`、`/api/ids` 在无条件搜索时复用 `/api/stats` 的 5 分钟缓存总数；`/api/config` 的任务总数同样走缓存，减少对 1.1GB `task` 表的扫描。
+- **部署**：停止并移除旧 9212 生产实例，后续只维护 9216 demo。
 
 ### v1.01.11
 

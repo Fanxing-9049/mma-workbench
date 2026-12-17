@@ -232,7 +232,7 @@ func handleStats(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, getStats())
 }
 
-func taskWhere(r *http.Request) (string, []any) {
+func taskWhere(r *http.Request) (string, []any, string, string, string) {
 	st := queryParam(r, "status", "all")
 	if _, ok := statusGroup[st]; !ok {
 		st = "all"
@@ -259,22 +259,63 @@ func taskWhere(r *http.Request) (string, []any) {
 			args = append(args, like)
 		}
 	}
-	return strings.Join(where, " and "), args
+	return strings.Join(where, " and "), args, st, f, term
+}
+
+// taskTotalCached 复用 /api/stats 的 5 分钟缓存总数，避免 /api/tasks、/api/ids
+// 每次都对 1.1GB 的 task 表做 count(*) 全表扫描。
+func taskTotalCached(st, f, term string) (int64, bool) {
+	if term != "" {
+		return 0, false
+	}
+	statsCacheLoad()
+	statsCache.Lock()
+	v := statsCache.v
+	statsCache.Unlock()
+	if v == nil {
+		return 0, false
+	}
+	if st == "all" {
+		if f == "all" {
+			if n, ok := v["total"]; ok {
+				return intval(n), true
+			}
+		}
+		if m, ok := v["missing"].(map[string]any); ok {
+			if n, ok := m[f]; ok {
+				return intval(n), true
+			}
+		}
+		return 0, false
+	}
+	if f == "all" {
+		if sm, ok := v["status"].(map[string]any); ok {
+			if n, ok := sm[st]; ok {
+				return intval(n), true
+			}
+		}
+	}
+	return 0, false
 }
 
 func handleIDs(w http.ResponseWriter, r *http.Request) {
 	if mdcOnlyGuard(w) {
 		return
 	}
-	where, args := taskWhere(r)
+	where, args, st, f, term := taskWhere(r)
 	limit := intParam(r, "limit", 200, 1, 200)
-	cnt, _ := queryOne(DBFile, "select count(*) as n from task where "+where, args...)
+	var total int64
+	if n, ok := taskTotalCached(st, f, term); ok {
+		total = n
+	} else if cnt, _ := queryOne(DBFile, "select count(*) as n from task where "+where, args...); cnt != nil {
+		total = intval(cnt["n"])
+	}
 	rows, _ := queryMaps(DBFile, "select id from task where "+where+" order by id desc limit ?", append(args, limit)...)
 	ids := []any{}
 	for _, x := range rows {
 		ids = append(ids, x["id"])
 	}
-	sendJSON(w, 200, map[string]any{"total": intval(cnt["n"]), "ids": ids})
+	sendJSON(w, 200, map[string]any{"total": total, "ids": ids})
 }
 
 func jsonObj(s string) map[string]any {
@@ -383,10 +424,15 @@ func handleTasks(w http.ResponseWriter, r *http.Request) {
 	if mdcOnlyGuard(w) {
 		return
 	}
-	where, args := taskWhere(r)
+	where, args, st, f, term := taskWhere(r)
 	page := intParam(r, "page", 1, 1, 100000)
 	size := intParam(r, "size", 30, 1, 60)
-	cnt, _ := queryOne(DBFile, "select count(*) as n from task where "+where, args...)
+	var total int64
+	if n, ok := taskTotalCached(st, f, term); ok {
+		total = n
+	} else if cnt, _ := queryOne(DBFile, "select count(*) as n from task where "+where, args...); cnt != nil {
+		total = intval(cnt["n"])
+	}
 	rows, err := queryMaps(DBFile, "select "+taskCols+" from task where "+where+" order by id desc limit ? offset ?", append(args, size, (page-1)*size)...)
 	if err != nil {
 		sendErr(w, 500, err.Error())
@@ -396,7 +442,7 @@ func handleTasks(w http.ResponseWriter, r *http.Request) {
 	for _, x := range rows {
 		items = append(items, rowToItem(x))
 	}
-	sendJSON(w, 200, map[string]any{"total": intval(cnt["n"]), "page": page, "size": size, "items": items})
+	sendJSON(w, 200, map[string]any{"total": total, "page": page, "size": size, "items": items})
 }
 
 func handleOverview(w http.ResponseWriter, r *http.Request) {

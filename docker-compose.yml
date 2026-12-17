@@ -1,6 +1,6 @@
 services:
   mma:
-    image: whp9049/mma-workbench:1.01.11
+    image: whp9049/mma-workbench:1.01.12
     container_name: mma
     restart: unless-stopped
     # SMB 路径需要在容器内挂载 CIFS
