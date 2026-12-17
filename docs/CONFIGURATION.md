@@ -46,6 +46,9 @@
 | `MMA_EMBY_MEDIA_HOST` | `/media/115/` | 上面这个前缀对应的实际目录（Emby 路径 → 本机文件） |
 | `MMA_DISKS` | `媒体库=/media/115` | 首页/顶栏「存储空间」显示的目录，`名称=路径;名称=路径` |
 | `MMA_PROXY_ALLOW` | 空 | `/api/emby/media` 额外允许的上游主机，逗号分隔；默认只放行 115/CDN、PS 同主机、本机/回环地址，空=不额外放行 |
+| `MMA_CATALOG` | `1` | 启用本地索引库；`0` 走旧 Emby/本地补丁路径 |
+| `MMA_CATALOG_SKIP_SCAN` | `0` | `1` 时任何情况下都不在启动时扫描（完全交给 watcher/手动重扫） |
+| `MMA_CATALOG_SCAN_ON_START` | `0` | 默认仅首次启动全量扫描；设为 `1` 可在每次启动强制重扫 |
 
 **路径三态**（理解这个就不会配错）：
 

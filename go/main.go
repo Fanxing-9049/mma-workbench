@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.7"
+var Version = "1.01.8"
 
 //go:embed admin.html
 var adminHTML []byte
@@ -220,6 +220,10 @@ func str(v any) string {
 
 func intval(v any) int64 {
 	switch x := v.(type) {
+	case int:
+		return int64(x)
+	case int32:
+		return int64(x)
 	case int64:
 		return x
 	case float64:
@@ -352,10 +356,18 @@ func main() {
 	mux.HandleFunc("/api/catalog/subtitle", handleCatalogSubtitle)
 	mux.HandleFunc("/api/gaps/stats", handleGapStats)
 	mux.HandleFunc("/api/gaps/items", handleGapItems)
+	mux.HandleFunc("/api/gaps/batch/restart", handleGapBatchRestart)
+	mux.HandleFunc("/api/gaps/batch/status", handleGapBatchStatus)
 	mux.HandleFunc("/api/notifications", handleNotifications)
 
 	addr := Host + ":" + Port
 	log.Printf("listening on %s", addr)
+	if features.Mdc {
+		go func() {
+			time.Sleep(2 * time.Second)
+			statsRefresh(false)
+		}()
+	}
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           logMiddleware(authMiddleware(mux)),

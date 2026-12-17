@@ -93,7 +93,7 @@ func gapBuildMdcIndex() *gapMdcIndex {
 		return idx
 	}
 	non2 := map[int64]gapTaskInfo{}
-	if rows, err := queryMaps(DBFile, "select id,status,error_message from task where status != 2"); err == nil {
+	if rows, err := queryMaps(DBFile, "select id,status,error_message from task where status < 2 or status > 2"); err == nil {
 		for _, r := range rows {
 			st := int(intval(r["status"]))
 			info := gapTaskInfo{status: st, errMsg: str(r["error_message"])}

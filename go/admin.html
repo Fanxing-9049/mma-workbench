@@ -419,6 +419,7 @@ const A = { q:"", page:1, size:48 };
 const L = { level:"all", tid:"", page:1, size:50 };
 const G = { filter:"any", lib:"", q:"", page:1, size:30, stats:null, items:[], total:0 };
 let GAP_REQ = 0;
+let GAP_BATCH_TIMER = null, GAP_BATCH_ID = null;
 
 const PAGES = {
   emby:     ["工作空间", "MMA 媒体库", renderEmby],
@@ -712,10 +713,116 @@ function syncGapTabs(){
   el.innerHTML = gapTabsHtml();
   el.querySelectorAll(".stab").forEach(t => t.onclick = () => setGapFilter(t.dataset.gapk));
 }
+function gapBatchVisible(){
+  return ["poster","overview","any","mdc_failed","mdc_linked"].includes(G.filter);
+}
+function gapSyncBatchBtn(){
+  const b = $("gapBatch");
+  if (b) b.style.display = gapBatchVisible() ? "" : "none";
+}
 function setGapFilter(f){
   G.filter = f; G.page = 1;
   syncGapTabs();
+  gapSyncBatchBtn();
   loadGapItems();
+}
+function stopGapBatchPoll(){
+  if (GAP_BATCH_TIMER){ clearInterval(GAP_BATCH_TIMER); GAP_BATCH_TIMER = null; }
+}
+function renderGapBatch(j){
+  const p = $("gapBatchPanel");
+  if (!p) return;
+  if (!j){ p.style.display = "none"; return; }
+  p.style.display = "";
+  const pct = j.total ? Math.round((j.done || 0) * 100 / j.total) : 100;
+  const head = $("gapBatchHead"), fill = $("gapBatchFill"), list = $("gapBatchItems");
+  if (head){
+    head.innerHTML = `批量重刮 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 提交 ${fmtNum(j.submitted)} · 重扫 ${fmtNum(j.rescanned)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}` +
+      (j.matched > j.total ? ` <span style="color:var(--dim)">（当前筛选共 ${fmtNum(j.matched)} 条，本轮处理前 ${fmtNum(j.limit)} 条）</span>` : "");
+  }
+  if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+  if (list){
+    const label = { queued:"排队中", waiting:"等待 MDC", rescanned:"已重扫", skipped:"跳过", failed:"失败", planned:"计划处理" };
+    list.innerHTML = (j.items || []).map(it => {
+      const act = label[it.action] || it.action;
+      const color = it.action === "failed" ? "bad" : (it.action === "skipped" ? "dim" : (it.action === "rescanned" ? "ok" : ""));
+      const tag = `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(act)}</span>`;
+      return `<div style="padding:2px 0"><b>${esc(it.num || "")}</b> ${esc(it.name || "")} ${tag}${it.reason ? ` <span style="color:var(--dim)">${esc(it.reason)}</span>` : ""}</div>`;
+    }).join("");
+  }
+}
+async function startGapBatchPoll(id){
+  stopGapBatchPoll();
+  const tick = async () => {
+    if (currentPage() !== "gaps"){ stopGapBatchPoll(); return; }
+    try {
+      const j = await api("/api/gaps/batch/status?id=" + encodeURIComponent(id));
+      renderGapBatch(j);
+      if (j.status !== "running"){
+        stopGapBatchPoll();
+        if (GAP_BATCH_ID === j.id) GAP_BATCH_ID = null;
+        await loadGapStats(true);
+        await loadGapItems();
+        toast(`批量重刮完成：重扫 ${j.rescanned || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
+      }
+    } catch(e){ /* 轮询失败等下一次 */ }
+  };
+  GAP_BATCH_TIMER = setInterval(tick, 2000);
+  tick();
+}
+async function gapBatchStart(){
+  if (!confirm("将批量重刮当前筛选的已关联 MDC 条目（最多 50 条，最多 2 个并发；未关联 MDC / 源文件不存在会跳过）。\n只重刮 MDC 任务，不移动或删除媒体文件。确定开始吗？")) return;
+  const btn = $("gapBatch"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await api("/api/gaps/batch/restart", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ lib:G.lib, filter:G.filter, q:G.q, limit:50 })
+    });
+    GAP_BATCH_ID = r.id;
+    renderGapBatch(r);
+    toast("批量重刮已开始");
+    startGapBatchPoll(r.id);
+  } catch(e){
+    toast("批量重刮失败：" + e.message, true);
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = "批量重刮"; }
+  }
+}
+async function gapPollTask(id, tid){
+  const tick = async () => {
+    if (currentPage() !== "gaps") return;
+    try {
+      const t = await api("/api/mdc/task?id=" + encodeURIComponent(tid));
+      const st = Number(t.status);
+      if (st === 2){
+        await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+        await loadGapStats(true); await loadGapItems();
+        toast("MDC 完成，已重扫并刷新");
+        return;
+      }
+      if (st < 0 || st === 5){ await loadGapStats(true); await loadGapItems(); return; }
+    } catch(e){}
+    setTimeout(tick, 2500);
+  };
+  setTimeout(tick, 1500);
+}
+async function gapPollJob(id, jobId){
+  const tick = async () => {
+    if (currentPage() !== "gaps") return;
+    try {
+      const j = await api("/api/mdc/job?id=" + encodeURIComponent(jobId));
+      const st = Number(j.status);
+      if (st === 2){
+        await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+        await loadGapStats(true); await loadGapItems();
+        toast("MDCNG 刮削完成，已重扫并刷新");
+        return;
+      }
+      if (st < 0){ await loadGapStats(true); await loadGapItems(); return; }
+    } catch(e){}
+    setTimeout(tick, 2500);
+  };
+  setTimeout(tick, 1500);
 }
 function renderGapStats(){
   const el = $("gapTiles"); if (!el || !G.stats) return;
@@ -825,9 +932,11 @@ async function gapAction(act, id, btn){
     } else if (act === "add"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_add" }) });
       toast("已提交 MDCNG 刮削" + (r.job_id ? ` #${r.job_id}` : ""));
+      if (r.job_id) gapPollJob(id, r.job_id);
     } else if (act === "restart"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_restart" }) });
       toast("已提交 MDC 重刮" + (r.mdc_id ? ` #${r.mdc_id}` : ""));
+      if (r.mdc_id) gapPollTask(id, r.mdc_id);
     }
     await loadGapStats(true);
     await loadGapItems();
@@ -849,12 +958,19 @@ async function renderGaps(){
       <div class="fright">
         <select class="sel" id="gapLib"></select>
         <input id="gapQ" class="search" placeholder="搜索番号 / 名称…" value="${esc(G.q)}">
+        <button class="btn" id="gapBatch" style="display:none" title="批量重刮当前筛选：最多 2 个并发，未关联 MDC / 源文件不存在会跳过">批量重刮</button>
         <button class="btn" id="gapRefresh">刷新统计</button>
       </div>
+    </div>
+    <div class="panel" id="gapBatchPanel" style="display:none;margin-bottom:14px">
+      <div id="gapBatchHead" style="font-size:13px;margin-bottom:8px"></div>
+      <div style="height:6px;background:var(--fill);border-radius:3px;overflow:hidden"><div id="gapBatchFill" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
+      <div id="gapBatchItems" style="margin-top:8px;max-height:170px;overflow:auto;font-size:12.5px;line-height:1.6"></div>
     </div>
     <div id="gapListWrap"><div class="loading">加载中…</div></div>
     <div class="pager" id="gapPager"></div>`;
   syncGapTabs();
+  gapSyncBatchBtn();
   await ensureLibs();
   const libSel = $("gapLib");
   if (libSel){
@@ -866,9 +982,16 @@ async function renderGaps(){
     clearTimeout(timer);
     timer = setTimeout(() => { G.q = e.target.value.trim(); G.page = 1; loadGapItems(); }, 300);
   });
+  if ($("gapBatch")) $("gapBatch").onclick = () => gapBatchStart();
   if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true).then(loadGapItems); };
   await loadGapStats();
   await loadGapItems();
+  stopGapBatchPoll();
+  api("/api/gaps/batch/status").then(j => {
+    if (!j) return;
+    if (j.status === "running"){ GAP_BATCH_ID = j.id; renderGapBatch(j); startGapBatchPoll(j.id); }
+    else if (j.finished_at && Date.now() / 1000 - j.finished_at < 300){ renderGapBatch(j); }
+  }).catch(() => {});
 }
 
 async function renderMdc(){

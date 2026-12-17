@@ -1,10 +1,10 @@
-# MMA 媒体库工作台 v1.01.7
+# MMA 媒体库工作台 v1.01.8
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.7`
+- 版本：`1.01.8`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或 Linux 二进制（Go 后端，CGO_ENABLED=0）
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -46,7 +46,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.7
+  whp9049/mma-workbench:1.01.8
 ```
 
 启动后：
@@ -77,6 +77,8 @@ MMA_PORT=9212 MMA_DATA_DIR=./data ./mma-go
 | `MMA_EMBY_MEDIA_HOST` | `/media/115/`（Docker） | Emby 路径 `/Media/115/...` 对应的实际目录 |
 | `MMA_MDC_DB` / `MMA_MDC_API` | 未配置 | MDCNG 可选集成，探测不到自动隐藏 MDC 菜单 |
 | `MMA_CATALOG` | `1` | 启用本地索引库（独立平台模式）；`0` 走旧 Emby/本地补丁路径 |
+| `MMA_CATALOG_SKIP_SCAN` | `0` | `1` 时任何情况下都不在启动时扫描（完全交给 watcher/手动重扫） |
+| `MMA_CATALOG_SCAN_ON_START` | `0` | 默认仅首次启动全量扫描；设为 `1` 可在每次启动强制重扫（索引已建好时无需开启） |
 | `MMA_AUTH_USER` / `MMA_AUTH_PASS` | 未设置（关闭鉴权） | 服务端登录用户名/密码；两项同时设置后 `/api/*` 与 `/admin` 需要登录，Cookie `mma_session` 30 天 |
 | `MMA_PROXY_ALLOW` | 空 | `/api/emby/media` 额外允许的上游主机（逗号分隔）；默认只放行 115/CDN、PS 同主机、本机/回环地址 |
 
@@ -135,6 +137,13 @@ npm run dist:mac   # dmg
 - 看板对 MDCNG 数据库、Emby 数据库只读（SQLite `mode=ro`）。
 
 ## 七、更新日志
+
+### v1.01.8
+
+- **启动性能**：本地索引库建好后，重启不再重复全盘扫描；仅首次启动扫描一次，运行期由 watcher 增量处理。需要强制重扫时设置 `MMA_CATALOG_SCAN_ON_START=1` 或调用 `/api/catalog/rescan?full=1`。
+- **查缺补漏批量重刮**：新增批量重刮任务（最多 2 并发、支持 dry-run、同条件防重复、任务结束自动重扫条目）；未关联 MDCNG 的条目始终跳过。
+- **性能**：gaps 查询改走 `idx_status`，`/api/gaps/stats`、`/api/gaps/items`、首页 Hero 恢复秒级；`/api/stats` 合并 task 表扫描并增加 5 分钟缓存/磁盘快照/单飞刷新。
+- **修复**：P2 批量状态判断中 `mdc_status=-1` 被误判为“处理中”的问题（`intval` 增加 `int`/`int32` 支持）；`/api/overview` 磁盘配置支持 `MMA_DISKS`。
 
 ### v1.01.7
 

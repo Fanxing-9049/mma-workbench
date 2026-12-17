@@ -34,10 +34,12 @@ var (
 	missingKeys = []string{"invalid", "no_poster", "no_meta", "error"}
 	statsCache  = struct {
 		sync.Mutex
-		at time.Time
-		v  map[string]any
+		at     time.Time
+		v      map[string]any
+		loaded bool
 	}{}
-	mdcDirsCache = struct {
+	statsRefreshMu sync.Mutex
+	mdcDirsCache   = struct {
 		sync.Mutex
 		at time.Time
 		v  map[string][2]any
@@ -113,40 +115,113 @@ func computeStats() map[string]any {
 		"no_meta":   "(metadata is null or metadata = '' or metadata = '{}')",
 		"error":     "(error_message is not null and error_message != '')",
 	}
+	today := time.Now().Format("2006-01-02")
 	cols := []string{"count(*) as n"}
 	for _, k := range missingKeys {
 		cols = append(cols, fmt.Sprintf("sum(case when %s then 1 else 0 end) as m_%s", filters[k], k))
 	}
+	cols = append(cols,
+		"sum(case when substr(coalesce(started_at, created_at),1,10) = ? then 1 else 0 end) as t_total",
+		"sum(case when substr(coalesce(started_at, created_at),1,10) = ? and status = 2 then 1 else 0 end) as t_done",
+		"sum(case when substr(coalesce(started_at, created_at),1,10) = ? and status = -1 then 1 else 0 end) as t_fail")
 	missing := map[string]any{}
 	total := int64(0)
-	if r, err := queryOne(DBFile, "select "+strings.Join(cols, ", ")+" from task"); err == nil && r != nil {
+	totalT, doneT, failT := int64(0), int64(0), int64(0)
+	if r, err := queryOne(DBFile, "select "+strings.Join(cols, ", ")+" from task", today, today, today); err == nil && r != nil {
 		total = intval(r["n"])
 		for _, k := range missingKeys {
 			missing[k] = intval(r["m_"+k])
 		}
-	}
-	today := time.Now().Format("2006-01-02")
-	totalT, doneT, failT := int64(0), int64(0), int64(0)
-	if r, err := queryOne(DBFile, "select count(*) as n, sum(case when status=2 then 1 else 0 end) as d, sum(case when status=-1 then 1 else 0 end) as f from task where substr(coalesce(started_at, created_at),1,10) = ?", today); err == nil && r != nil {
-		totalT, doneT, failT = intval(r["n"]), intval(r["d"]), intval(r["f"])
+		totalT, doneT, failT = intval(r["t_total"]), intval(r["t_done"]), intval(r["t_fail"])
 	}
 	return map[string]any{"total": total, "status": groups, "missing": missing,
 		"today": map[string]any{"total": totalT, "done": doneT, "failed": failT}}
 }
 
-func getStats() map[string]any {
+const statsTTL = 5 * time.Minute
+
+func statsCachePath() string {
+	if DataDir == "" {
+		return ""
+	}
+	return filepath.Join(DataDir, "mma_stats_cache.json")
+}
+
+func statsCacheLoad() {
 	statsCache.Lock()
-	if statsCache.v != nil && time.Since(statsCache.at) < time.Minute {
-		v := statsCache.v
+	if statsCache.loaded || statsCache.v != nil {
+		statsCache.loaded = true
 		statsCache.Unlock()
-		return v
+		return
+	}
+	statsCache.loaded = true
+	statsCache.Unlock()
+	p := statsCachePath()
+	if p == "" {
+		return
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var cf struct {
+		At    int64          `json:"at"`
+		Stats map[string]any `json:"stats"`
+	}
+	if json.Unmarshal(b, &cf) != nil || cf.Stats == nil {
+		return
+	}
+	statsCache.Lock()
+	if statsCache.v == nil {
+		statsCache.v = cf.Stats
+		statsCache.at = time.Unix(cf.At, 0)
 	}
 	statsCache.Unlock()
-	v := computeStats()
+}
+
+func statsCacheSave(v map[string]any) {
+	p := statsCachePath()
+	if p == "" {
+		return
+	}
+	b, err := json.Marshal(map[string]any{"at": time.Now().Unix(), "stats": v})
+	if err != nil {
+		return
+	}
+	_ = writeAtomic(p, b)
+}
+
+func statsRefresh(force bool) map[string]any {
+	statsRefreshMu.Lock()
+	defer statsRefreshMu.Unlock()
+	statsCacheLoad()
 	statsCache.Lock()
-	statsCache.v = v
-	statsCache.at = time.Now()
+	v, at := statsCache.v, statsCache.at
 	statsCache.Unlock()
+	if !force && v != nil && time.Since(at) < statsTTL {
+		return v
+	}
+	nv := computeStats()
+	statsCache.Lock()
+	statsCache.v = nv
+	statsCache.at = time.Now()
+	statsCache.loaded = true
+	statsCache.Unlock()
+	statsCacheSave(nv)
+	return nv
+}
+
+func getStats() map[string]any {
+	statsCacheLoad()
+	statsCache.Lock()
+	v, at := statsCache.v, statsCache.at
+	statsCache.Unlock()
+	if v == nil {
+		return statsRefresh(false)
+	}
+	if time.Since(at) > statsTTL {
+		go statsRefresh(false)
+	}
 	return v
 }
 

@@ -395,6 +395,16 @@ func startCatalog() {
 	go catalogWatcher()
 }
 
+func catalogShouldStartupScan(done bool) bool {
+	if envOr("MMA_CATALOG_SKIP_SCAN", "0") == "1" {
+		return false
+	}
+	if !done {
+		return true
+	}
+	return envOr("MMA_CATALOG_SCAN_ON_START", "0") == "1"
+}
+
 func catalogBootstrap() {
 	start := time.Now()
 	defer func() {
@@ -407,11 +417,18 @@ func catalogBootstrap() {
 			log.Printf("[catalog] emby import failed: %v", err)
 		}
 	}
-	// 独立平台：无论首次还是重启，所有库都按本地根扫描；Emby 仅可选种子。
-	if envOr("MMA_CATALOG_SKIP_SCAN", "0") != "1" {
+	// 首次启动做一次全量扫描建索引；之后重启默认不再全盘扫（watcher 负责运行期增量），
+	// 需要强制重扫时设置 MMA_CATALOG_SCAN_ON_START=1 或调用 /api/catalog/rescan?full=1。
+	if catalogShouldStartupScan(done) {
 		for _, l := range getLibraries() {
 			catalogScanLibrary(l, false, false)
 		}
+	} else {
+		reason := "index already built"
+		if envOr("MMA_CATALOG_SKIP_SCAN", "0") == "1" {
+			reason = "MMA_CATALOG_SKIP_SCAN=1"
+		}
+		log.Printf("[catalog] startup full scan skipped (%s; set MMA_CATALOG_SCAN_ON_START=1 to force)", reason)
 	}
 	catalogRecomputeStats()
 	atomic.StoreInt32(&catalogBulkDirty, 0)
