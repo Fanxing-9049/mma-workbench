@@ -34,6 +34,11 @@ func authCreds() (string, string) {
 	return strings.TrimSpace(os.Getenv("MMA_AUTH_USER")), os.Getenv("MMA_AUTH_PASS")
 }
 
+func authEnabled() bool {
+	u, p := authCreds()
+	return u != "" && p != ""
+}
+
 func newSessionToken() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
@@ -105,12 +110,16 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleMe(w http.ResponseWriter, r *http.Request) {
+	if !authEnabled() {
+		sendJSON(w, 200, map[string]any{"ok": true, "user": "", "auth": false})
+		return
+	}
 	if !authSessionValid(r) {
 		sendJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 		return
 	}
 	u, _ := authCreds()
-	sendJSON(w, 200, map[string]any{"ok": true, "user": u})
+	sendJSON(w, 200, map[string]any{"ok": true, "user": u, "auth": true})
 }
 
 func handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +141,10 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !authEnabled() {
+			next.ServeHTTP(w, r)
+			return
+		}
 		p := r.URL.Path
 		switch {
 		case p == "/api/login":

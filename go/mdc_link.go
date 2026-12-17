@@ -394,7 +394,7 @@ func catalogRescanItem(pub string) bool {
 	}
 	folder := ""
 	if hostRoot != "" && str(r["rel_dir"]) != "" {
-		folder = filepath.Join(hostRoot, str(r["rel_dir"]))
+		folder = filepath.Join(hostRoot, itemFolderRel(str(r["rel_dir"])))
 	}
 	if folder == "" {
 		if hp := str(r["host_path"]); hp != "" {

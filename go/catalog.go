@@ -430,6 +430,12 @@ func catalogBootstrap() {
 		}
 		log.Printf("[catalog] startup full scan skipped (%s; set MMA_CATALOG_SCAN_ON_START=1 to force)", reason)
 	}
+	if catalogMeta("split_numbers_v1") != "1" {
+		if n := catalogMigrateSplitFolders(); n > 0 {
+			log.Printf("[catalog] split migration reindexed %d multi-number folders", n)
+		}
+		catalogSetMeta("split_numbers_v1", "1")
+	}
 	catalogRecomputeStats()
 	atomic.StoreInt32(&catalogBulkDirty, 0)
 	catalogFtsEnsure()
@@ -821,7 +827,7 @@ func catalogIndexFolder(lib Library, folder string, force, emit bool) (bool, err
 			if relDir == "." {
 				relDir = "."
 			}
-			_ = catalogDB.QueryRow(`select count(*) from media_file where item_id=(select id from item where library_id=? and rel_dir=? and deleted_at=0 limit 1)`, libID, relDir).Scan(&oldFileCount)
+			_ = catalogDB.QueryRow(`select count(*) from media_file where item_id in (select id from item where library_id=? and deleted_at=0 and (rel_dir=? or instr(rel_dir,?)=1))`, libID, relDir, relDir+"#").Scan(&oldFileCount)
 		}
 	}
 	catalogWriteMu.Lock()
@@ -861,28 +867,36 @@ func catalogAfterFolderIndex(lib Library, folder string, isNew bool, oldFileCoun
 	libID := catalogLibraryID(lib.Name)
 	rows := catalogQueryMaps(`select i.id, i.public_id, i.title, i.num, i.overview, i.poster_ver,
 		(select count(*) from media_file mf where mf.item_id=i.id) as files
-		from item i where i.library_id=? and i.rel_dir=? and i.deleted_at=0 limit 1`, libID, rel)
+		from item i where i.library_id=? and i.deleted_at=0 and (i.rel_dir=? or instr(i.rel_dir,?)=1)`, libID, rel, rel+"#")
 	if len(rows) == 0 {
 		return
 	}
-	r := rows[0]
-	pub := str(r["public_id"])
-	title := str(r["title"])
-	num := str(r["num"])
-	posterURL := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(r["poster_ver"]))
-	action := "updated"
-	if isNew {
-		action = "added"
+	totalFiles := 0
+	for _, r := range rows {
+		totalFiles += int(intval(r["files"]))
 	}
-	sseBroadcast("item", map[string]any{
-		"action": action, "id": pub, "lib": lib.Name, "num": num, "name": title, "poster": posterURL, "ts": time.Now().Unix(),
-	})
-	if isNew {
+	for _, r := range rows {
+		pub := str(r["public_id"])
+		title := str(r["title"])
+		num := str(r["num"])
+		posterURL := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(r["poster_ver"]))
+		action := "updated"
+		if isNew && oldFileCount == 0 {
+			action = "added"
+		}
+		sseBroadcast("item", map[string]any{
+			"action": action, "id": pub, "lib": lib.Name, "num": num, "name": title, "poster": posterURL, "ts": time.Now().Unix(),
+		})
+		if isNew && oldFileCount == 0 {
+			posterPath := catalogArtworkPath(pub, "poster")
+			go notifyItemEvent(intval(r["id"]), pub, "new_item", title, lib.Name, num, posterPath, str(r["overview"]))
+		}
+	}
+	if oldFileCount > 0 && totalFiles > oldFileCount && len(rows) > 0 {
+		r := rows[0]
+		pub := str(r["public_id"])
 		posterPath := catalogArtworkPath(pub, "poster")
-		go notifyItemEvent(intval(r["id"]), pub, "new_item", title, lib.Name, num, posterPath, str(r["overview"]))
-	} else if oldFileCount > 0 && int(intval(r["files"])) > oldFileCount {
-		posterPath := catalogArtworkPath(pub, "poster")
-		go notifyItemEvent(intval(r["id"]), pub, "new_episode", title, lib.Name, num, posterPath, str(r["overview"]))
+		go notifyItemEvent(intval(r["id"]), pub, "new_episode", str(r["title"]), lib.Name, str(r["num"]), posterPath, str(r["overview"]))
 	}
 	homeCacheInvalidatePrefix("hero:")
 	homeCacheInvalidatePrefix("latest:")
@@ -898,13 +912,13 @@ func catalogSoftDeleteFolder(lib *Library, folder string) {
 		return
 	}
 	libID := catalogSyncLibraryRow(*lib)
-	rows := catalogQueryMaps(`select public_id,title,num from item where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ?)`, libID, rel, rel+"/%")
+	rows := catalogQueryMaps(`select public_id,title,num from item where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ? or rel_dir like ?)`, libID, rel, rel+"/%", rel+"#%")
 	if len(rows) == 0 {
 		return
 	}
 	catalogWriteMu.Lock()
-	_, _ = catalogDB.Exec("update item set deleted_at=? where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ?)", time.Now().Unix(), libID, rel, rel+"/%")
-	_, _ = catalogDB.Exec("delete from item_fts where rowid in (select id from item where library_id=? and (rel_dir=? or rel_dir like ?))", libID, rel, rel+"/%")
+	_, _ = catalogDB.Exec("update item set deleted_at=? where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ? or rel_dir like ?)", time.Now().Unix(), libID, rel, rel+"/%", rel+"#%")
+	_, _ = catalogDB.Exec("delete from item_fts where rowid in (select id from item where library_id=? and (rel_dir=? or rel_dir like ? or rel_dir like ?))", libID, rel, rel+"/%", rel+"#%")
 	catalogWriteMu.Unlock()
 	catalogUpdateLibStat(libID)
 	for _, r := range rows {
@@ -1036,245 +1050,6 @@ func stripYearSuffix(s string) string {
 	return s
 }
 
-func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, force, emit bool, bulk bool) (bool, error) {
-	root := libraryHostRoot(lib)
-	relDir, err := filepath.Rel(root, folder)
-	if err != nil || relDir == "." {
-		relDir = "."
-	}
-	if strings.HasPrefix(relDir, "..") {
-		return false, nil
-	}
-	ents, err := os.ReadDir(folder)
-	if err != nil {
-		return false, nil
-	}
-	names := []string{}
-	videos := []string{}
-	for _, e := range ents {
-		if e.IsDir() {
-			continue
-		}
-		names = append(names, e.Name())
-		if isVideo(e.Name()) {
-			videos = append(videos, e.Name())
-		}
-	}
-	if len(videos) == 0 {
-		return false, nil
-	}
-	sort.Strings(videos)
-	base := filepath.Base(folder)
-	metaDir := folder
-	metaNames := names
-	if isSeasonFolderName(base) {
-		parent := filepath.Dir(folder)
-		if parent != folder && dirExists(parent) {
-			if pents, e := os.ReadDir(parent); e == nil {
-				pn := []string{}
-				for _, pe := range pents {
-					if !pe.IsDir() {
-						pn = append(pn, pe.Name())
-					}
-				}
-				metaDir = parent
-				metaNames = pn
-			}
-		}
-	}
-	primary := videos[0]
-	for _, v := range videos {
-		stem := strings.TrimSuffix(v, filepath.Ext(v))
-		if strings.EqualFold(stem, base) {
-			primary = v
-			break
-		}
-	}
-	if strings.Contains(strings.ToUpper(primary), "LTX") {
-		for _, v := range videos {
-			if !strings.Contains(strings.ToUpper(v), "LTX") {
-				primary = v
-				break
-			}
-		}
-	}
-	var dirMtime int64
-	if st, err := os.Stat(folder); err == nil {
-		dirMtime = st.ModTime().Unix()
-	}
-	var existingID int64
-	var existingPub string
-	var existingCreated int64
-	var existingDeleted int64
-	err = tx.QueryRow("select id,public_id,date_created,deleted_at from item where library_id=? and rel_dir=?", libID, relDir).Scan(&existingID, &existingPub, &existingCreated, &existingDeleted)
-	isNew := err == sql.ErrNoRows
-	if !isNew && !force {
-		var m int64
-		if e := tx.QueryRow("select dir_mtime from scan_dir where library_id=? and rel_dir=?", libID, relDir).Scan(&m); e == nil && m == dirMtime && existingDeleted == 0 {
-			return false, nil
-		}
-	}
-	nfo := nfoFull(metaDir)
-	title := str(nfo["title"])
-	if title == "" {
-		if metaDir != folder {
-			title = stripYearSuffix(filepath.Base(metaDir))
-		} else {
-			title = base
-		}
-	}
-	ov := strings.TrimSpace(catFirst(str(nfo["plot"]), str(nfo["outline"])))
-	ov = cleanPlot(ov)
-	num := str(nfo["num"])
-	if num == "" {
-		num = numOf(title)
-	}
-	if num == "" {
-		num = numOf(base)
-	}
-	if num == "" && metaDir != folder {
-		num = numOf(filepath.Base(metaDir))
-	}
-	date := int64(0)
-	for _, n := range names {
-		if st, err := os.Stat(filepath.Join(folder, n)); err == nil {
-			if mt := st.ModTime().Unix(); mt > date {
-				date = mt
-			}
-		}
-	}
-	if date == 0 {
-		date = time.Now().Unix()
-	}
-	if !isNew && existingCreated > 0 {
-		date = existingCreated
-	}
-	posterPath := findPoster(metaDir, metaNames)
-	backdropPath := findArt(metaDir, []string{"fanart", "backdrop", "thumb"})
-	hasPoster := 0
-	if posterPath != "" {
-		hasPoster = 1
-	}
-	hasOv := 0
-	if ov != "" {
-		hasOv = 1
-	}
-	tags, _ := json.Marshal(nfoArr(nfo, "tags"))
-	genres, _ := json.Marshal(nfoArr(nfo, "genres"))
-	actors, _ := json.Marshal(nfoArr(nfo, "actors"))
-	year := int64(0)
-	if y := str(nfo["year"]); isDigits(y) {
-		year, _ = strconv.ParseInt(y, 10, 64)
-	}
-	now := time.Now().Unix()
-	var nfoMtime int64
-	if np := findNfoFile(metaDir); np != "" {
-		if st, err := os.Stat(np); err == nil {
-			nfoMtime = st.ModTime().Unix()
-		}
-	}
-	pubID := existingPub
-	if isNew || pubID == "" {
-		pubID = catalogHashID(lib.Name, relDir)
-	}
-	var itemID int64
-	var oldFileCount int
-	if isNew {
-		err = tx.QueryRow(`insert into item(public_id,library_id,rel_dir,title,sort_title,num,year,premiere_date,studio,runtime,overview,tags,genres,actors,original,series,label,publisher,date_created,updated_at,nfo_mtime,has_poster,has_overview,deleted_at)
-			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) returning id`,
-			pubID, libID, relDir, title, title, num, year, str(nfo["premiered"]), str(nfo["studio"]), str(nfo["runtime"]), ov,
-			string(tags), string(genres), string(actors), str(nfo["original"]), str(nfo["series"]), str(nfo["label"]), str(nfo["publisher"]),
-			date, now, nfoMtime, hasPoster, hasOv).Scan(&itemID)
-	} else {
-		itemID = existingID
-		_, err = tx.Exec(`update item set title=?,sort_title=?,num=?,year=?,premiere_date=?,studio=?,runtime=?,overview=?,tags=?,genres=?,actors=?,original=?,series=?,label=?,publisher=?,updated_at=?,nfo_mtime=?,has_poster=?,has_overview=?,poster_ver=poster_ver+1,deleted_at=0 where id=?`,
-			title, title, num, year, str(nfo["premiered"]), str(nfo["studio"]), str(nfo["runtime"]), ov,
-			string(tags), string(genres), string(actors), str(nfo["original"]), str(nfo["series"]), str(nfo["label"]), str(nfo["publisher"]),
-			now, nfoMtime, hasPoster, hasOv, itemID)
-	}
-	if err == nil {
-		if !isNew {
-			_ = tx.QueryRow("select count(*) from media_file where item_id=?", itemID).Scan(&oldFileCount)
-			_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", itemID)
-			_, _ = tx.Exec("delete from media_file where item_id=?", itemID)
-		}
-		for i, v := range videos {
-			vh := filepath.Join(folder, v)
-			st, _ := os.Stat(vh)
-			var sz, mt int64
-			if st != nil {
-				sz = st.Size()
-				mt = st.ModTime().Unix()
-			}
-			kind := "local"
-			if strings.HasSuffix(strings.ToLower(v), ".strm") {
-				kind = "strm"
-			}
-			isPrimary := 0
-			if v == primary {
-				isPrimary = 1
-			}
-			subs := listSubFiles(vh)
-			hasSub := 0
-			if len(subs) > 0 {
-				hasSub = 1
-			}
-			var mid int64
-			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,is_primary,has_sub)
-				values(?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, vh, kind, sz, mt, strings.TrimPrefix(filepath.Ext(v), "."), verLabel(v, 0, 0), isPrimary, hasSub).Scan(&mid); e == nil {
-				for _, sf := range subs {
-					_, _ = tx.Exec(`insert into subtitle(media_file_id,rel_path,lang,label,format,mtime) values(?,?,?,?,?,?)
-						on conflict(media_file_id,rel_path) do update set lang=excluded.lang,label=excluded.label,format=excluded.format,mtime=excluded.mtime`,
-						mid, sf.Name, sf.Lang, sf.Label, strings.TrimPrefix(strings.ToLower(filepath.Ext(sf.Name)), "."), mt)
-				}
-			}
-			_ = i
-		}
-		if !isNew {
-			_, _ = tx.Exec("delete from artwork where item_id=?", itemID)
-		}
-		if posterPath != "" {
-			rel := filepath.Base(posterPath)
-			if r, e := filepath.Rel(folder, posterPath); e == nil {
-				rel = r
-			}
-			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "poster", rel, now)
-		}
-		if backdropPath != "" {
-			rel := filepath.Base(backdropPath)
-			if r, e := filepath.Rel(folder, backdropPath); e == nil {
-				rel = r
-			}
-			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "backdrop", rel, now)
-		}
-		if !isNew {
-			_, _ = tx.Exec("delete from item_fts where rowid=?", itemID)
-		}
-		if !bulk {
-			_, _ = tx.Exec("insert into item_fts(rowid,title,num) values(?,?,?)", itemID, title, num)
-		}
-		_, _ = tx.Exec("insert into scan_dir(library_id,rel_dir,dir_mtime,last_scan_at) values(?,?,?,?) on conflict(library_id,rel_dir) do update set dir_mtime=excluded.dir_mtime,last_scan_at=excluded.last_scan_at", libID, relDir, dirMtime, now)
-	}
-	if err != nil {
-		return false, err
-	}
-	if isNew && emit {
-		posterURL := fmt.Sprintf("/api/emby/poster?id=%s&v=2", pubID)
-		payload := map[string]any{"action": "added", "id": pubID, "lib": lib.Name, "num": num, "name": title, "poster": posterURL, "ts": now}
-		sseBroadcast("item", payload)
-		go notifyItemEvent(itemID, pubID, "new_item", title, lib.Name, num, posterPath, ov)
-	} else if !isNew && emit && oldFileCount > 0 && len(videos) > oldFileCount {
-		posterURL := fmt.Sprintf("/api/emby/poster?id=%s&v=2", pubID)
-		payload := map[string]any{"action": "updated", "id": pubID, "lib": lib.Name, "num": num, "name": title, "poster": posterURL, "ts": now}
-		sseBroadcast("item", payload)
-		go notifyItemEvent(itemID, pubID, "new_episode", title, lib.Name, num, posterPath, ov)
-	}
-	if isNew {
-		log.Printf("[catalog] added %s %s (%s)", pubID, title, lib.Name)
-	}
-	return isNew, nil
-}
-
 func catalogInsertNotification(itemID int64, pubID, title, lib, num, poster string) {
 	if catalogDB == nil {
 		return
@@ -1286,16 +1061,26 @@ func catalogInsertNotification(itemID int64, pubID, title, lib, num, poster stri
 }
 
 func catalogScanDirUnchanged(tx *sql.Tx, libID int64, relDir string, dirMtime int64) bool {
-	q := `select s.dir_mtime, i.deleted_at from scan_dir s join item i on i.library_id=s.library_id and i.rel_dir=s.rel_dir where s.library_id=? and s.rel_dir=?`
+	q := `select dir_mtime from scan_dir where library_id=? and rel_dir=?`
 	var m int64
-	var del int
 	var err error
 	if tx != nil {
-		err = tx.QueryRow(q, libID, relDir).Scan(&m, &del)
+		err = tx.QueryRow(q, libID, relDir).Scan(&m)
 	} else {
-		err = catalogDB.QueryRow(q, libID, relDir).Scan(&m, &del)
+		err = catalogDB.QueryRow(q, libID, relDir).Scan(&m)
 	}
-	return err == nil && m == dirMtime && del == 0
+	if err != nil || m != dirMtime {
+		return false
+	}
+	// 同一文件夹可能拆成多个 item（rel_dir = folder 或 folder#number）
+	var n int
+	q2 := `select count(*) from item where library_id=? and deleted_at=0 and (rel_dir=? or instr(rel_dir,?)=1)`
+	if tx != nil {
+		err = tx.QueryRow(q2, libID, relDir, relDir+"#").Scan(&n)
+	} else {
+		err = catalogDB.QueryRow(q2, libID, relDir, relDir+"#").Scan(&n)
+	}
+	return err == nil && n > 0
 }
 
 func catalogScanLibrary(lib Library, force, emit bool) {
@@ -1605,41 +1390,35 @@ func catalogWatchRefresh() {
 		}
 		want[filepath.Clean(root)] = true
 	}
+	// 只给新增的库根目录补 watch，避免每次保存媒体库都把 30 个库、
+	// 18 万个子目录重新 walk 一遍（/api/libs 会卡 8 秒以上）。
 	for root := range want {
-		catalogWatchAddRoot(w, root)
-	}
-	if len(old) == 0 {
-		return
-	}
-	paths := w.WatchList()
-	for _, p := range paths {
-		p = filepath.Clean(p)
-		inWant := false
-		for r := range want {
-			if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
-				inWant = true
-				break
-			}
-		}
-		if inWant {
+		if old[root] {
 			continue
 		}
-		inOld := false
-		for r := range old {
-			if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
-				inOld = true
-				break
-			}
+		catalogWatchAddRoot(w, root)
+	}
+	removed := map[string]bool{}
+	for r := range old {
+		if !want[r] {
+			removed[r] = true
 		}
-		if inOld {
-			_ = w.Remove(p)
+	}
+	if len(removed) > 0 {
+		paths := w.WatchList()
+		for _, p := range paths {
+			p = filepath.Clean(p)
+			for r := range removed {
+				if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+					_ = w.Remove(p)
+					break
+				}
+			}
 		}
 	}
 	catWatch.mu.Lock()
-	for r := range old {
-		if !want[r] {
-			delete(catWatch.roots, r)
-		}
+	for r := range removed {
+		delete(catWatch.roots, r)
 	}
 	for r := range want {
 		catWatch.roots[r] = true
