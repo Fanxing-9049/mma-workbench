@@ -606,13 +606,14 @@ func handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 	}
 	act := str(req["action"])
 	iid := str(req["id"])
+	fileID := intval(req["file_id"])
 	if !idRe.MatchString(iid) {
 		sendErr(w, 400, "bad id")
 		return
 	}
 	if catalogUsableNow() && catalogItemByPublic(iid) != nil && (act == "favorite" || act == "unfavorite" || act == "played" || act == "unplayed") {
-		if catalogAction(iid, act) {
-			sendJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
+		if catalogAction(iid, act, fileID) {
+			sendJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true, "file_id": fileID})
 			return
 		}
 	}

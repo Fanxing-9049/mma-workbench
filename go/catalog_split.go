@@ -139,7 +139,59 @@ func catalogFindGroupImage(folder string, names []string, g *catalogVideoGroup, 
 	return ""
 }
 
+func catalogSeriesFolder(base, metaDir string, videos []string) bool {
+	if len(videos) == 0 {
+		return false
+	}
+	if isSeasonFolderName(base) {
+		return true
+	}
+	if !fileExists(filepath.Join(metaDir, "tvshow.nfo")) {
+		return false
+	}
+	for _, v := range videos {
+		if _, _, ok := catalogEpisodeInfo(v); !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func catalogBuildGroups(folder string, names, videos []string, base, metaDir string, metaNames []string) []catalogVideoGroup {
+	if catalogSeriesFolder(base, metaDir, videos) {
+		nfo := map[string]any{}
+		nfoPath := ""
+		if metaDir != "" {
+			if m, ok := parseNfoFile(filepath.Join(metaDir, "tvshow.nfo")); ok {
+				nfo = m
+				nfoPath = filepath.Join(metaDir, "tvshow.nfo")
+			} else if m := nfoFull(metaDir); len(m) > 0 {
+				nfo = m
+				if f := str(m["file"]); f != "" {
+					nfoPath = filepath.Join(metaDir, f)
+				}
+			}
+		}
+		g := catalogVideoGroup{key: "series", videos: append([]string(nil), videos...), nfo: nfo, nfoPath: nfoPath}
+		g.primary = videos[0]
+		g.title = str(nfo["title"])
+		if g.title == "" && metaDir != folder {
+			g.title = stripYearSuffix(filepath.Base(metaDir))
+		}
+		if g.title == "" {
+			g.title = base
+		}
+		g.num = str(nfo["num"])
+		if g.num == "" {
+			g.num = numOf(base)
+			if g.num == "" && metaDir != folder {
+				g.num = numOf(filepath.Base(metaDir))
+			}
+		}
+		g.posterPath = findPoster(metaDir, metaNames)
+		g.backdropPath = findArt(metaDir, []string{"fanart", "backdrop", "thumb"})
+		return []catalogVideoGroup{g}
+	}
 	byKey := map[string]*catalogVideoGroup{}
 	order := []string{}
 	for _, v := range videos {
@@ -239,6 +291,122 @@ func catalogBuildGroups(folder string, names, videos []string, base, metaDir str
 	return groups
 }
 
+func catalogShowRootVideos(folder string) ([]string, int64, bool) {
+	if !fileExists(filepath.Join(folder, "tvshow.nfo")) {
+		return nil, 0, false
+	}
+	videos := []string{}
+	hasSeason := false
+	var mtime int64
+	baseDepth := strings.Count(filepath.Clean(folder), string(os.PathSeparator))
+	_ = filepath.Walk(folder, func(p string, info os.FileInfo, err error) error {
+		if err != nil || info == nil {
+			return nil
+		}
+		if p != folder {
+			if info.IsDir() {
+				name := filepath.Base(p)
+				if strings.HasPrefix(name, ".") || isCatalogExtraDir(name) {
+					return filepath.SkipDir
+				}
+				depth := strings.Count(filepath.Clean(p), string(os.PathSeparator)) - baseDepth
+				if depth > 2 {
+					return filepath.SkipDir
+				}
+				if isSeasonFolderName(name) {
+					hasSeason = true
+				}
+			} else if isVideo(info.Name()) {
+				if rel, e := filepath.Rel(folder, p); e == nil {
+					videos = append(videos, filepath.ToSlash(rel))
+				}
+			}
+		}
+		if mt := info.ModTime().Unix(); mt > mtime {
+			mtime = mt
+		}
+		return nil
+	})
+	if len(videos) == 0 || (!hasSeason && len(videos) < 2) {
+		return nil, 0, false
+	}
+	sort.Strings(videos)
+	return videos, mtime, true
+}
+
+func catalogIndexShowFolderTx(tx *sql.Tx, libID int64, lib Library, folder, relDir string, videos []string, dirMtime int64, force, emit, bulk bool) (bool, error) {
+	if !force && catalogScanDirUnchanged(tx, libID, relDir, dirMtime) {
+		return false, nil
+	}
+	ents, err := os.ReadDir(folder)
+	if err != nil {
+		return false, nil
+	}
+	names := []string{}
+	for _, e := range ents {
+		if !e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	nfo := map[string]any{}
+	nfoPath := ""
+	if m, ok := parseNfoFile(filepath.Join(folder, "tvshow.nfo")); ok {
+		nfo = m
+		nfoPath = filepath.Join(folder, "tvshow.nfo")
+	}
+	base := filepath.Base(folder)
+	title := str(nfo["title"])
+	if title == "" {
+		title = stripYearSuffix(base)
+	}
+	if title == "" {
+		title = base
+	}
+	num := str(nfo["num"])
+	if num == "" {
+		num = numOf(base)
+	}
+	g := catalogVideoGroup{
+		key: relDir, videos: videos, primary: videos[0], nfo: nfo, nfoPath: nfoPath,
+		title: title, num: num,
+		posterPath: findPoster(folder, names), backdropPath: findArt(folder, []string{"fanart", "backdrop", "thumb"}),
+	}
+	now := time.Now().Unix()
+	rows, e := tx.Query("select id,rel_dir,deleted_at from item where library_id=? and (rel_dir=? or rel_dir like ? or rel_dir like ?)", libID, relDir, relDir+"/%", relDir+"#%")
+	if e == nil {
+		type oldRow struct {
+			id      int64
+			rel     string
+			deleted int64
+		}
+		old := []oldRow{}
+		for rows.Next() {
+			var r oldRow
+			if rows.Scan(&r.id, &r.rel, &r.deleted) == nil {
+				old = append(old, r)
+			}
+		}
+		rows.Close()
+		for _, r := range old {
+			if r.rel == relDir {
+				continue
+			}
+			_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", r.id)
+			_, _ = tx.Exec("delete from media_file where item_id=?", r.id)
+			if r.deleted == 0 {
+				_, _ = tx.Exec("update item set deleted_at=? where id=?", now, r.id)
+				_, _ = tx.Exec("delete from item_fts where rowid=?", r.id)
+			}
+		}
+	}
+	isNew, err := catalogIndexGroupTx(tx, libID, lib, folder, relDir, g, force, emit, bulk, dirMtime, now)
+	if err != nil {
+		return false, err
+	}
+	_, _ = tx.Exec("insert into scan_dir(library_id,rel_dir,dir_mtime,last_scan_at) values(?,?,?,?) on conflict(library_id,rel_dir) do update set dir_mtime=excluded.dir_mtime,last_scan_at=excluded.last_scan_at", libID, relDir, dirMtime, now)
+	return isNew, nil
+}
+
 func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, force, emit bool, bulk bool) (bool, error) {
 	root := libraryHostRoot(lib)
 	relDir, err := filepath.Rel(root, folder)
@@ -247,6 +415,9 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 	}
 	if strings.HasPrefix(relDir, "..") {
 		return false, nil
+	}
+	if videos, mtime, ok := catalogShowRootVideos(folder); ok {
+		return catalogIndexShowFolderTx(tx, libID, lib, folder, relDir, videos, mtime, force, emit, bulk)
 	}
 	ents, err := os.ReadDir(folder)
 	if err != nil {
@@ -352,6 +523,33 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 			}
 		}
 	}
+	keep := map[string]bool{}
+	for _, g := range groups {
+		keep[g.key] = true
+	}
+	// 先清理不属于当前 groups 的旧 item（包括之前已软删但仍占用 host_path 的旧拆分条目），
+	// 否则 media_file 的 host_path 唯一索引会让新分集写入静默失败。
+	if rows, e := tx.Query("select id,rel_dir,deleted_at from item where library_id=? and (rel_dir=? or instr(rel_dir,?)=1)", libID, relDir, relDir+"#"); e == nil {
+		old := []exRow{}
+		for rows.Next() {
+			var r exRow
+			if rows.Scan(&r.id, &r.rel, &r.deleted) == nil {
+				old = append(old, r)
+			}
+		}
+		rows.Close()
+		for _, r := range old {
+			if keep[r.rel] && r.deleted == 0 {
+				continue
+			}
+			_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", r.id)
+			_, _ = tx.Exec("delete from media_file where item_id=?", r.id)
+			if r.deleted == 0 {
+				_, _ = tx.Exec("update item set deleted_at=? where id=?", now, r.id)
+				_, _ = tx.Exec("delete from item_fts where rowid=?", r.id)
+			}
+		}
+	}
 	anyNew := false
 	for _, g := range groups {
 		isNew, err := catalogIndexGroupTx(tx, libID, lib, folder, relDir, g, force, emit, bulk, dirMtime, now)
@@ -360,25 +558,6 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 		}
 		if isNew {
 			anyNew = true
-		}
-	}
-	keep := map[string]bool{}
-	for _, g := range groups {
-		keep[g.key] = true
-	}
-	if rows, e := tx.Query("select id,rel_dir from item where library_id=? and (rel_dir=? or instr(rel_dir,?)=1) and deleted_at=0", libID, relDir, relDir+"#"); e == nil {
-		drop := []int64{}
-		for rows.Next() {
-			var id int64
-			var rel string
-			if rows.Scan(&id, &rel) == nil && !keep[rel] {
-				drop = append(drop, id)
-			}
-		}
-		rows.Close()
-		for _, id := range drop {
-			_, _ = tx.Exec("update item set deleted_at=? where id=?", now, id)
-			_, _ = tx.Exec("delete from item_fts where rowid=?", id)
 		}
 	}
 	_, _ = tx.Exec("insert into scan_dir(library_id,rel_dir,dir_mtime,last_scan_at) values(?,?,?,?) on conflict(library_id,rel_dir) do update set dir_mtime=excluded.dir_mtime,last_scan_at=excluded.last_scan_at", libID, relDir, dirMtime, now)

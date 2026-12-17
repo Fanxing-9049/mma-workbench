@@ -183,6 +183,16 @@ CREATE TABLE IF NOT EXISTS item_user(
   updated_at INTEGER DEFAULT 0,
   PRIMARY KEY(item_id, user_key)
 );
+CREATE TABLE IF NOT EXISTS media_user(
+  item_id INTEGER NOT NULL,
+  media_file_id INTEGER NOT NULL,
+  user_key TEXT NOT NULL DEFAULT 'default',
+  favorite INTEGER DEFAULT 0,
+  played INTEGER DEFAULT 0,
+  updated_at INTEGER DEFAULT 0,
+  PRIMARY KEY(item_id, media_file_id, user_key)
+);
+CREATE INDEX IF NOT EXISTS idx_cat_media_user_file ON media_user(media_file_id, user_key);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 CREATE VIRTUAL TABLE IF NOT EXISTS item_fts USING fts5(title, num, tokenize='trigram');
 `
@@ -940,12 +950,36 @@ func catalogSoftDeleteFolder(lib *Library, folder string) {
 	homeCacheInvalidatePrefix("continue:")
 }
 
+func catalogShowRootAncestor(lib *Library, folder string) string {
+	if lib == nil {
+		return ""
+	}
+	root := libraryHostRoot(*lib)
+	p := filepath.Clean(folder)
+	for p != "" && p != root && strings.HasPrefix(p, root+string(filepath.Separator)) {
+		if _, _, ok := catalogShowRootVideos(p); ok {
+			return p
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			break
+		}
+		p = parent
+	}
+	return ""
+}
+
 func catalogReindexOrDelete(lib *Library, folder string) {
 	if lib == nil {
 		return
 	}
 	if !dirExists(folder) {
 		catalogSoftDeleteFolder(lib, folder)
+		return
+	}
+	if sr := catalogShowRootAncestor(lib, folder); sr != "" {
+		_, _ = catalogIndexFolder(*lib, sr, true, true)
+		catalogUpdateLibStat(catalogLibraryID(lib.Name))
 		return
 	}
 	if dirHasVideo(folder) {
@@ -974,7 +1008,11 @@ func isSeasonFolderName(s string) bool {
 	}
 	if strings.HasPrefix(l, "season") {
 		rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
-		if rest != "" && isDigits(rest) {
+		i := 0
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i > 0 {
 			return true
 		}
 	}
@@ -988,6 +1026,7 @@ var (
 	catEpisodeRe   = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]*e(\d{1,4})(?:[^0-9]|$)`)
 	catEpisodeOnly = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ep?[ ._-]*(\d{1,4})(?:[^0-9]|$)`)
 	catEpisodeCnRe = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
+	catEpisodeBare = regexp.MustCompile(`^(\d{1,4})(?:[^0-9]|$)`)
 )
 
 // catalogEpisodeInfo 从文件名识别 S01E02 / E02 / 第2集 等分集编号。
@@ -1009,39 +1048,132 @@ func catalogEpisodeInfo(p string) (season, episode int, ok bool) {
 	return 0, 0, false
 }
 
+func catalogFolderSeason(p string) (int, bool) {
+	dir := filepath.Dir(filepath.ToSlash(p))
+	parts := strings.Split(dir, "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := strings.TrimSpace(parts[i])
+		l := strings.ToLower(part)
+		if l == "specials" || l == "special" {
+			return 0, true
+		}
+		if strings.HasPrefix(l, "season") {
+			rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
+			j := 0
+			for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
+				j++
+			}
+			if j > 0 {
+				if n, err := strconv.Atoi(rest[:j]); err == nil {
+					return n, true
+				}
+			}
+		}
+		if len(l) >= 2 && l[0] == 's' && isDigits(l[1:]) {
+			if n, err := strconv.Atoi(l[1:]); err == nil {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// catalogEpisodeInfoLoose 在严格识别之外，兼容剧集目录里“63 4K.strm / 58.strm”
+// 这种纯数字开头的文件名。只应在已确认是剧集条目的上下文里使用。
+// 季号优先取所在季目录（Season 1 / Season 2 / Specials），避免文件名里写错季号导致顺序乱。
+func catalogEpisodeInfoLoose(p string) (season, episode int, ok bool) {
+	if s, e, ok := catalogEpisodeInfo(p); ok {
+		if fs, ok2 := catalogFolderSeason(p); ok2 {
+			s = fs
+		}
+		return s, e, true
+	}
+	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+	if m := catEpisodeBare.FindStringSubmatch(base); len(m) > 1 {
+		e, _ := strconv.Atoi(m[1])
+		if e > 0 {
+			s := 1
+			if fs, ok2 := catalogFolderSeason(p); ok2 {
+				s = fs
+			}
+			return s, e, true
+		}
+	}
+	return 0, 0, false
+}
+
 func catalogFileLabel(f map[string]any, episodeMode bool) string {
 	if episodeMode {
-		if s, e, ok := catalogEpisodeInfo(str(f["rel_path"])); ok {
+		if s, e, ok := catalogEpisodeInfoLoose(str(f["rel_path"])); ok {
+			if s == 0 {
+				return fmt.Sprintf("特别篇%d", e)
+			}
 			if s > 1 {
 				return fmt.Sprintf("S%02dE%02d", s, e)
 			}
 			return fmt.Sprintf("第%d集", e)
 		}
+		if stem := strings.TrimSpace(catalogVideoStem(filepath.Base(str(f["rel_path"])))); stem != "" {
+			return stem
+		}
 	}
 	return catFirst(str(f["version_label"]), "默认")
+}
+
+func catalogIsShowItem(it map[string]any) bool {
+	hr := strings.TrimRight(str(it["host_root"]), "/")
+	rel := itemFolderRel(str(it["rel_dir"]))
+	if hr == "" || rel == "" || rel == "." {
+		return false
+	}
+	return fileExists(filepath.Join(hr, rel, "tvshow.nfo"))
 }
 
 func catalogSortEpisodeFiles(files []map[string]any) bool {
 	if len(files) == 0 {
 		return false
 	}
-	epCount := 0
+	strict, loose := 0, 0
+	eps := map[int]bool{}
 	for _, f := range files {
-		if _, _, ok := catalogEpisodeInfo(str(f["rel_path"])); ok {
-			epCount++
+		if _, e, ok := catalogEpisodeInfo(str(f["rel_path"])); ok {
+			strict++
+			loose++
+			eps[e] = true
+		} else if _, e, ok := catalogEpisodeInfoLoose(str(f["rel_path"])); ok {
+			loose++
+			eps[e] = true
 		}
 	}
-	if epCount == 0 || epCount != len(files) {
+	okMode := strict == len(files)
+	if !okMode && len(files) > 1 {
+		// 剧集目录里常混有番外、导演剪辑版、116(洗) 等特殊文件：
+		// 只要大部分文件能识别出至少 2 个不同集号，就按剧集处理，未识别的放最后。
+		okMode = loose >= 2 && loose*2 >= len(files) && len(eps) >= 2
+	}
+	if !okMode {
 		return false
 	}
 	sort.SliceStable(files, func(i, j int) bool {
-		si, ei, _ := catalogEpisodeInfo(str(files[i]["rel_path"]))
-		sj, ej, _ := catalogEpisodeInfo(str(files[j]["rel_path"]))
-		if si != sj {
-			return si < sj
+		si, ei, oki := catalogEpisodeInfoLoose(str(files[i]["rel_path"]))
+		sj, ej, okj := catalogEpisodeInfoLoose(str(files[j]["rel_path"]))
+		if oki != okj {
+			return oki
 		}
-		if ei != ej {
-			return ei < ej
+		if oki && okj {
+			ki, kj := si, sj
+			if ki == 0 {
+				ki = 1 << 30
+			}
+			if kj == 0 {
+				kj = 1 << 30
+			}
+			if ki != kj {
+				return ki < kj
+			}
+			if ei != ej {
+				return ei < ej
+			}
 		}
 		return str(files[i]["rel_path"]) < str(files[j]["rel_path"])
 	})
@@ -1139,6 +1271,30 @@ func catalogScanLibrary(lib Library, force, emit bool) {
 		relDir, rerr := filepath.Rel(root, dirpath)
 		if rerr != nil || relDir == "." {
 			relDir = "."
+		}
+		if dirpath != root {
+			if _, mtime, ok := catalogShowRootVideos(dirpath); ok {
+				if !force && catalogScanDirUnchanged(tx, libID, relDir, mtime) {
+					return filepath.SkipDir
+				}
+				if tx == nil {
+					tx, _ = catalogDB.Begin()
+				}
+				if tx == nil {
+					return nil
+				}
+				if _, e := catalogIndexFolderTx(tx, libID, lib, dirpath, force, emit, true); e != nil {
+					log.Printf("[catalog] scan show %s: %v", dirpath, e)
+				} else {
+					pending++
+					changed = true
+					atomic.StoreInt32(&catalogBulkDirty, 1)
+				}
+				if pending >= 100 {
+					flush()
+				}
+				return filepath.SkipDir
+			}
 		}
 		if !force && catalogScanDirUnchanged(tx, libID, relDir, info.ModTime().Unix()) {
 			return nil
@@ -2028,6 +2184,35 @@ func catalogVersionPoster(pub string, fid int64, fallback string) (string, strin
 	return fallback, "item"
 }
 
+func catalogVersionUserState(v map[string]any, fid int64, mu, pr map[string]any) {
+	v["file_id"] = fid
+	fav, played := false, false
+	if mu != nil {
+		fav = intval(mu["favorite"]) == 1
+		played = intval(mu["played"]) == 1
+	}
+	v["favorite"] = fav
+	v["played"] = played
+	var pos, dur int64
+	if pr != nil {
+		pos = intval(pr["position_ms"])
+		dur = intval(pr["duration_ms"])
+	}
+	v["progress_ms"] = pos
+	v["duration_ms"] = dur
+	pct := int64(0)
+	if dur > 0 {
+		pct = pos * 100 / dur
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+	}
+	v["progress_pct"] = pct
+}
+
 func catalogDetail(pub string) map[string]any {
 	it := catalogItemByPublic(pub)
 	if it == nil {
@@ -2036,6 +2221,17 @@ func catalogDetail(pub string) map[string]any {
 	itemID := intval(it["id"])
 	files := catalogQueryMaps(`select * from media_file where item_id=? order by is_primary desc, id`, itemID)
 	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	mediaState := map[int64]map[string]any{}
+	for _, r := range catalogQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key='default'", itemID) {
+		mediaState[intval(r["media_file_id"])] = r
+	}
+	progressState := map[int64]map[string]any{}
+	for _, r := range catalogQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key='default'", itemID) {
+		progressState[intval(r["media_file_id"])] = r
+	}
 	itemNum := catFirst(str(it["num"]), numOf(str(it["title"])))
 	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(it["poster_ver"]))
 	versions := []map[string]any{}
@@ -2065,8 +2261,9 @@ func catalogDetail(pub string) map[string]any {
 		v["has_overview"] = intval(it["has_overview"]) > 0
 		v["path"] = host
 		v["folder"] = filepath.Dir(host)
+		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
-			s, e, _ := catalogEpisodeInfo(str(f["rel_path"]))
+			s, e, _ := catalogEpisodeInfoLoose(str(f["rel_path"]))
 			v["season"] = s
 			v["episode"] = e
 			v["episode_code"] = fmt.Sprintf("S%02dE%02d", s, e)
@@ -2081,6 +2278,20 @@ func catalogDetail(pub string) map[string]any {
 	lib := str(it["lib"])
 	var fav, played int64
 	_ = catalogDB.QueryRow("select favorite, played from item_user where item_id=? and user_key='default'", itemID).Scan(&fav, &played)
+	if episodeMode && len(versions) > 0 {
+		all := true
+		for _, v := range versions {
+			if p, _ := v["played"].(bool); !p {
+				all = false
+				break
+			}
+		}
+		if all {
+			played = 1
+		} else {
+			played = 0
+		}
+	}
 	prem := ""
 	if pd := intval(it["premiere_date"]); pd > 0 {
 		prem = time.Unix(pd, 0).Format("2006-01-02")
@@ -2121,6 +2332,17 @@ func catalogPlay(pub, ver string) (map[string]any, error) {
 		return nil, fmt.Errorf("no media file")
 	}
 	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	mediaState := map[int64]map[string]any{}
+	for _, r := range catalogQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key='default'", itemID) {
+		mediaState[intval(r["media_file_id"])] = r
+	}
+	progressState := map[int64]map[string]any{}
+	for _, r := range catalogQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key='default'", itemID) {
+		progressState[intval(r["media_file_id"])] = r
+	}
 	itemNum := catFirst(str(it["num"]), numOf(str(it["title"])))
 	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(it["poster_ver"]))
 	chosen := files[0]
@@ -2161,8 +2383,9 @@ func catalogPlay(pub, ver string) (map[string]any, error) {
 		v["has_overview"] = intval(it["has_overview"]) > 0
 		v["path"] = str(f["host_path"])
 		v["folder"] = filepath.Dir(str(f["host_path"]))
+		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
-			s, e, _ := catalogEpisodeInfo(str(f["rel_path"]))
+			s, e, _ := catalogEpisodeInfoLoose(str(f["rel_path"]))
 			v["season"] = s
 			v["episode"] = e
 			v["episode_code"] = fmt.Sprintf("S%02dE%02d", s, e)
@@ -2203,6 +2426,11 @@ func catalogArtworkPath(pub, kind string) string {
 		return ""
 	}
 	folder := filepath.Dir(str(files[0]["host_path"]))
+	if hr := strings.TrimRight(str(it["host_root"]), "/"); hr != "" {
+		if rel := itemFolderRel(str(it["rel_dir"])); rel != "" && rel != "." {
+			folder = filepath.Join(hr, rel)
+		}
+	}
 	rows := catalogQueryMaps("select rel_path from artwork where item_id=? and kind=? limit 1", itemID, kind)
 	if len(rows) > 0 {
 		if p := filepath.Join(folder, str(rows[0]["rel_path"])); fileExists(p) {
@@ -2460,15 +2688,31 @@ func catalogShotFiles(pub string) []string {
 	return names
 }
 
+func catalogRecomputeEpisodeItemPlayed(itemID, now int64) {
+	var total, playedCnt int64
+	_ = catalogDB.QueryRow("select count(*) from media_file where item_id=?", itemID).Scan(&total)
+	_ = catalogDB.QueryRow("select count(*) from media_user where item_id=? and user_key='default' and played=1", itemID).Scan(&playedCnt)
+	if total > 0 && playedCnt >= total {
+		_, _ = catalogDB.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
+			on conflict(item_id,user_key) do update set played=1`, itemID, now)
+	} else {
+		_, _ = catalogDB.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
+	}
+}
+
 func catalogProgressSave(pub, ver string, ticks, durTicks int64, stopped bool) bool {
 	it := catalogItemByPublic(pub)
 	if it == nil {
 		return false
 	}
 	itemID := intval(it["id"])
-	files := catalogQueryMaps("select id, host_path from media_file where item_id=? order by is_primary desc, id", itemID)
+	files := catalogQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
 	if len(files) == 0 {
 		return false
+	}
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
 	}
 	fid := intval(files[0]["id"])
 	if ver != "" {
@@ -2502,7 +2746,11 @@ func catalogProgressSave(pub, ver string, ticks, durTicks int64, stopped bool) b
 	defer catalogWriteMu.Unlock()
 	if ms <= 0 || finished {
 		if finished {
-			_, _ = catalogDB.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+			if episodeMode {
+				_, _ = catalogDB.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
+			} else {
+				_, _ = catalogDB.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+			}
 		} else {
 			_, _ = catalogDB.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
 		}
@@ -2522,11 +2770,21 @@ func catalogProgressSave(pub, ver string, ticks, durTicks int64, stopped bool) b
 				play_count=play_history.play_count + case when play_history.last_event='stop' and excluded.last_event!='stop' then 1 else 0 end`,
 			itemID, fid, ms, event, now)
 	}
-	if finished {
-		_, _ = catalogDB.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
-			on conflict(item_id,user_key) do update set played=1`, itemID, now)
-	} else if ms > 0 {
-		_, _ = catalogDB.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
+	if episodeMode {
+		if finished {
+			_, _ = catalogDB.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', 0, 1, ?)
+				on conflict(item_id,media_file_id,user_key) do update set played=1, updated_at=excluded.updated_at`, itemID, fid, now)
+		} else if ms > 0 {
+			_, _ = catalogDB.Exec("update media_user set played=0 where item_id=? and media_file_id=? and user_key='default' and played=1", itemID, fid)
+		}
+		catalogRecomputeEpisodeItemPlayed(itemID, now)
+	} else {
+		if finished {
+			_, _ = catalogDB.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
+				on conflict(item_id,user_key) do update set played=1`, itemID, now)
+		} else if ms > 0 {
+			_, _ = catalogDB.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
+		}
 	}
 	homeCacheInvalidatePrefix("continue:")
 	return true
@@ -2584,12 +2842,17 @@ func handlePlayHistory(w http.ResponseWriter, r *http.Request) {
 	sendJSON(w, 200, catalogPlayHistory(limit))
 }
 
-func catalogAction(pub, act string) bool {
+func catalogAction(pub, act string, fileID int64) bool {
 	it := catalogItemByPublic(pub)
 	if it == nil {
 		return false
 	}
 	itemID := intval(it["id"])
+	files := catalogQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
 	fav, played := -1, -1
 	switch act {
 	case "favorite":
@@ -2603,12 +2866,45 @@ func catalogAction(pub, act string) bool {
 	default:
 		return false
 	}
+	now := time.Now().Unix()
 	catalogWriteMu.Lock()
 	defer catalogWriteMu.Unlock()
+	if fileID > 0 {
+		found := false
+		for _, f := range files {
+			if intval(f["id"]) == fileID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+		_, _ = catalogDB.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', ?, ?, ?)
+			on conflict(item_id,media_file_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
+			played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
+			itemID, fileID, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
+		if act == "played" {
+			_, _ = catalogDB.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fileID)
+			homeCacheInvalidatePrefix("continue:")
+		}
+		if episodeMode && (act == "played" || act == "unplayed") {
+			catalogRecomputeEpisodeItemPlayed(itemID, now)
+		}
+		return true
+	}
 	_, _ = catalogDB.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', ?, ?, ?)
 		on conflict(item_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
 		played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
-		itemID, maxInt(fav, 0), maxInt(played, 0), time.Now().Unix(), fav, fav, played, played)
+		itemID, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
+	if episodeMode && (act == "played" || act == "unplayed") {
+		for _, f := range files {
+			fid := intval(f["id"])
+			_, _ = catalogDB.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', 0, ?, ?)
+				on conflict(item_id,media_file_id,user_key) do update set played=excluded.played, updated_at=excluded.updated_at`,
+				itemID, fid, maxInt(played, 0), now)
+		}
+	}
 	if act == "played" {
 		_, _ = catalogDB.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
 		homeCacheInvalidatePrefix("continue:")
