@@ -1,10 +1,10 @@
-# MMA 媒体库工作台 v1.01.10
+# MMA 媒体库工作台 v1.01.11
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.10`
+- 版本：`1.01.11`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或 Linux 二进制（Go 后端，CGO_ENABLED=0）
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -46,7 +46,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.10
+  whp9049/mma-workbench:1.01.11
 ```
 
 启动后：
@@ -137,6 +137,13 @@ npm run dist:mac   # dmg
 - 看板对 MDCNG 数据库、Emby 数据库只读（SQLite `mode=ro`）。
 
 ## 七、更新日志
+
+### v1.01.11
+
+- **库详情页统一 Emby 卡片**：库页只用 Emby 风格（海报 + 下方文字），移除首页卡片样式切换条。
+- **卡片信息重排**：第一行番号 + 标题固定单行，番号加粗放大；第二行居中显示发行日期（`YYYY-MM-DD`，缺失回退年份，再缺显示 `—`）。
+- **后台可配置显示字段**：`/admin` → 设置 → 库页卡片显示，可勾选番号 / 标题 / 发行日期，保存后刷新前台生效。
+- **接口补充日期字段**：`/api/emby/items` 增加 `premiere` 与 `year`，`/api/capabilities` 增加 `lib_card_fields`。
 
 ### v1.01.10
 

@@ -20,9 +20,9 @@ import (
 // 未在 URL 里写账号时，从 mma_system.json 的 smb_user/smb_pass/smb_domain 或环境变量读取。
 
 type smbSpec struct {
-	host, share, rest string
+	host, share, rest  string
 	user, pass, domain string
-	port string
+	port               string
 }
 
 var (

@@ -1577,6 +1577,30 @@ func catalogOverview() map[string]any {
 	return map[string]any{"total": total, "no_poster": np, "no_overview": no, "libs": libsOut, "ts": float64(time.Now().Unix())}
 }
 
+func catalogPremiereText(v any) string {
+	switch x := v.(type) {
+	case int64:
+		if x > 0 {
+			return time.Unix(x, 0).Format("2006-01-02")
+		}
+	case float64:
+		if x > 0 {
+			return time.Unix(int64(x), 0).Format("2006-01-02")
+		}
+	case string:
+		s := strings.TrimSpace(x)
+		if s != "" && s != "0000-00-00" {
+			return s
+		}
+	case []byte:
+		s := strings.TrimSpace(string(x))
+		if s != "" && s != "0000-00-00" {
+			return s
+		}
+	}
+	return ""
+}
+
 func catalogItemMap(r map[string]any) map[string]any {
 	id := str(r["public_id"])
 	hostPath := str(r["host_path"])
@@ -1585,6 +1609,7 @@ func catalogItemMap(r map[string]any) map[string]any {
 	return map[string]any{
 		"id": id, "name": str(r["title"]), "path": hostPath, "folder": folder,
 		"lib": str(r["lib"]), "num": str(r["num"]),
+		"year": intval(r["year"]), "premiere": catalogPremiereText(r["premiere_date"]),
 		"has_poster": intval(r["has_poster"]) > 0, "has_overview": intval(r["has_overview"]) > 0,
 		"has_nfo": intval(r["has_overview"]) > 0, "has_poster_file": intval(r["has_poster"]) > 0,
 		"mdc_id": mdc["mdc_id"], "mdc_number": mdc["mdc_number"], "mdc_lib": mdc["mdc_lib"],

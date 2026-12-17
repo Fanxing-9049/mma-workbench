@@ -211,6 +211,42 @@
   .watchedcard .watchedbtn{opacity:1}
   .lcard .rimg .rprog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(238,231,218,.2);z-index:3}
   .lcard .rimg .rprog i{display:block;height:100%;background:var(--accent)}
+  /* 库详情页卡片样式 A：复刻首页 rpost 封面（底部渐变 + 番号 + 标题） */
+  .lgrid.style-home{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px 14px}
+  .lcard.lcard-home{background:none;border:0;border-radius:4px;overflow:visible;padding:0}
+  .lcard-home .rimg{aspect-ratio:2/3;border-radius:4px;overflow:hidden;background:var(--thumbbg);position:relative}
+  .lcard-home .rimg:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 55%,rgba(15,14,12,.88));pointer-events:none;z-index:1}
+  .lcard-home .rimg img{width:100%;height:100%;object-fit:cover;display:block}
+  .lcard-home .rimg .rcap{position:absolute;left:10px;right:10px;bottom:10px;z-index:2;display:block}
+  .lcard-home .rimg .rnum{display:block;font-family:"DIN Condensed","Avenir Next Condensed","Arial Narrow","Roboto Condensed",sans-serif;font-weight:700;letter-spacing:.04em;font-size:15px;line-height:1.1;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px;text-shadow:0 1px 4px rgba(0,0,0,.8)}
+  .lcard-home .rimg .rtitle{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;margin:0;padding:0;font-family:Georgia,"Songti SC","Noto Serif SC",serif;font-size:13px;line-height:1.35;color:#eee7da;font-weight:700;white-space:normal;text-shadow:0 1px 4px rgba(0,0,0,.75)}
+  .lcard-home:hover{transform:translateY(-3px);box-shadow:none}
+  .lcard-home .libnoimg{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--dim2);font-size:12px}
+  /* 库详情页卡片样式 B：Emby 库布局（海报 + 下方标题） */
+  .lgrid.style-emby{grid-template-columns:repeat(auto-fill,minmax(164px,1fr));gap:20px 16px}
+  .lcard.lcard-emby{background:none;border:0;border-radius:6px;overflow:visible;padding:0}
+  .lcard-emby .rimg{aspect-ratio:2/3;border-radius:6px;overflow:hidden;background:var(--thumbbg);box-shadow:0 2px 8px rgba(0,0,0,.28);transition:transform .18s ease,box-shadow .18s ease}
+  .lcard-emby .rimg img{width:100%;height:100%;object-fit:cover;display:block}
+  .lcard-emby .rbody{margin:8px 2px 0}
+  .lcard-emby .rline1{display:flex;align-items:baseline;gap:6px;white-space:nowrap;overflow:hidden;font-size:13px;line-height:1.4}
+  .lcard-emby .rline1 .rnum{flex:none;font-family:"DIN Condensed","Avenir Next Condensed","Arial Narrow","Roboto Condensed",sans-serif;font-weight:800;letter-spacing:.04em;font-size:14px;line-height:1.35;color:var(--accent)}
+  .lcard-emby .rline1 .rtitle{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0;padding:0;font-size:13px;line-height:1.4;color:#e8e2d6;font-weight:500}
+  .lcard-emby .rdate{margin-top:3px;font-size:11.5px;line-height:1.35;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+  .lcard-emby:hover{transform:none;box-shadow:none}
+  .lcard-emby:hover .rimg{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.45)}
+  .lcard-emby .libnoimg{width:100%;height:100%;display:flex;align-items:center;justify-content:center;color:var(--dim2);font-size:12px}
+  .libstylebar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--dim)}
+  .libstylebar .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--fill)}
+  .libstylebar .seg button{background:none;border:0;color:var(--dim);font-family:inherit;font-size:12px;padding:5px 11px;cursor:pointer;line-height:1.4}
+  .libstylebar .seg button+button{border-left:1px solid var(--line)}
+  .libstylebar .seg button.on{background:var(--accent);color:#fff;font-weight:600}
+  @media(max-width:720px){
+    .lgrid.style-home,.lgrid.style-emby{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 8px}
+    .lcard-home .rimg .rnum{font-size:12px}
+    .lcard-home .rimg .rtitle{font-size:12px}
+    .lcard-emby .rline1 .rtitle{font-size:12px}
+    .lcard-emby .rline1 .rnum{font-size:13px}
+  }
   .libdrag{display:inline-flex;align-items:center;justify-content:center;width:26px;height:28px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;color:var(--dim);font-size:15px;line-height:1;letter-spacing:-2px;border:1px solid var(--line);border-radius:6px;background:var(--fill)}
   .libdrag:hover{color:var(--accent);border-color:var(--accent)}
   tr.libdragging td{background:var(--rowhover);box-shadow:inset 0 0 0 1px var(--accent)}
@@ -1416,6 +1452,80 @@ function wireLibManager(){
 
 let LIBSTATE = null;
 const LIBCACHE = new Map();
+let LIBCARD_STYLE = "emby";
+function libCardTitle(it){
+  const raw = String(it.name || "(无名称)");
+  const num = String(it.num || "");
+  if (num && raw.toUpperCase().startsWith(num.toUpperCase())){
+    const rest = raw.slice(num.length).replace(/^[\s\-_:：·]+/, "");
+    if (rest) return rest;
+  }
+  return raw;
+}
+function libCardAttrs(it, st){
+  if (!it.id && it.rel !== undefined){
+    return `href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}"`;
+  }
+  if (it.id){
+    return `href="#/movie/${encodeURIComponent(it.id)}" data-id="${esc(it.id)}"`;
+  }
+  return `href="${esc(it.poster || "#")}" target="_blank" rel="noopener"`;
+}
+function libCardFields(){
+  const raw = CAP && CAP.lib_card_fields != null ? String(CAP.lib_card_fields) : "num,title,date";
+  return new Set(raw.split(",").map(x => x.trim()).filter(Boolean));
+}
+function libCardDate(it){
+  const p = String(it.premiere || "").trim();
+  if (p && p !== "0000-00-00") return p;
+  const y = Number(it.year || 0);
+  return y > 0 ? String(y) : "";
+}
+function libCardHome(it, st){
+  const p = it.poster || "";
+  const img = p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : '<div class="libnoimg">无海报</div>';
+  const num = String(it.num || "");
+  const title = libCardTitle(it);
+  return `<a class="lcard lcard-home" ${libCardAttrs(it, st)} title="${esc(it.name || "(无名称)")}"><div class="rimg">${img}<span class="rcap">${num ? `<span class="rnum">${esc(num)}</span>` : ""}<span class="rtitle">${esc(title)}</span></span></div></a>`;
+}
+function libCardEmby(it, st){
+  const p = it.poster || "";
+  const img = p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : '<div class="libnoimg">无海报</div>';
+  const f = libCardFields();
+  const num = String(it.num || "").trim();
+  const title = libCardTitle(it);
+  const parts = [];
+  if (f.has("num") && num) parts.push(`<span class="rnum">${esc(num)}</span>`);
+  if (f.has("title")) parts.push(`<span class="rtitle">${esc(title)}</span>`);
+  const line1 = parts.length ? `<div class="rline1">${parts.join("")}</div>` : "";
+  const line2 = f.has("date") ? `<div class="rdate">${esc(libCardDate(it) || "—")}</div>` : "";
+  return `<a class="lcard lcard-emby" ${libCardAttrs(it, st)} title="${esc(it.name || "(无名称)")}"><div class="rimg">${img}</div><div class="rbody">${line1}${line2}</div></a>`;
+}
+function libCardForLib(it, st){
+  return libCardEmby(it, st);
+}
+function libStyleSync(){
+  const bar = $("libStyleBar"); if (!bar) return;
+  bar.querySelectorAll("[data-cardstyle]").forEach(b => {
+    const on = b.dataset.cardstyle === LIBCARD_STYLE;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const grid = $("libGrid");
+  if (grid){
+    grid.classList.toggle("style-home", LIBCARD_STYLE === "home");
+    grid.classList.toggle("style-emby", LIBCARD_STYLE === "emby");
+  }
+}
+function libStyleSet(style){
+  LIBCARD_STYLE = style === "emby" ? "emby" : "home";
+  try { localStorage.setItem("mma_libcard_style", LIBCARD_STYLE); } catch(e){}
+  libStyleSync();
+  const grid = $("libGrid");
+  if (grid && LIBSTATE && LIBSTATE.items){
+    grid.innerHTML = LIBSTATE.items.map(it => libCardForLib(it, LIBSTATE)).join("");
+  }
+}
 function libCard(it, st){
   if (!it.id && it.rel !== undefined){
     const p = it.poster || "";
@@ -1451,7 +1561,7 @@ async function libLoadNext(reset){
     const wrap = $("libGrid"); if (!wrap) return;
     if (reset) wrap.innerHTML = "";
     if (!items.length && reset) wrap.innerHTML = '<div class="empty" style="grid-column:1/-1">这个库没有内容</div>';
-    else if (items.length) wrap.insertAdjacentHTML("beforeend", items.map(it => libCard(it, st)).join(""));
+    else if (items.length) wrap.insertAdjacentHTML("beforeend", items.map(it => libCardForLib(it, st)).join(""));
     st.items = (st.items || []).concat(items);
     st.page = page;
     st.total = d.total || 0;
@@ -1623,8 +1733,9 @@ async function renderSearch(){
 async function renderLib(){
   const lib = currentLib();
   const c = $("content");
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">${esc(lib)}</div><div class="sub" id="libSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid" id="libGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div><div id="libMore" style="text-align:center;padding:14px 0 24px"></div>`;
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">${esc(lib)}</div><div class="sub" id="libSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid style-emby" id="libGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div><div id="libMore" style="text-align:center;padding:14px 0 24px"></div>`;
   const st = await ensureLibs();
+  try { const cap = await api("/api/capabilities"); if (cap && cap.lib_card_fields !== undefined) CAP.lib_card_fields = cap.lib_card_fields; } catch(e){}
   const l = ((st && st.libraries) || []).find(x => x.name === lib);
   if (!l){ c.innerHTML = `<div class="empty">没有找到这个库：${esc(lib)}</div>`; return; }
   const grid = $("libGrid");
@@ -1644,7 +1755,7 @@ async function renderLib(){
   const hit = LIBCACHE.get(lib);
   if (hit && Date.now() - hit.t < 300000 && hit.items && hit.items.length){
     LIBSTATE = { lib, page: hit.page, size: 60, total: hit.total, loaded: hit.items.length, loading: false, done: hit.done, sid: hit.sid, folder: hit.folder, items: hit.items.slice() };
-    if (grid) grid.innerHTML = LIBSTATE.items.map(it => libCard(it, LIBSTATE)).join("");
+    if (grid) grid.innerHTML = LIBSTATE.items.map(it => libCardForLib(it, LIBSTATE)).join("");
     libRenderChrome(LIBSTATE);
   } else {
     LIBSTATE = { lib, page: 0, size: 60, total: 0, loaded: 0, loading: false, done: false, sid: "", folder: (l.source === "folder"), items: [] };

@@ -2011,6 +2011,18 @@ function mdcPanelHtml(n){
   </div>`;
 }
 
+function libCardPanelHtml(n){
+  const fields = String(n.lib_card_fields == null ? "num,title,date" : n.lib_card_fields).split(",").map(x => x.trim()).filter(Boolean);
+  const has = k => fields.includes(k);
+  return `<div class="panel" id="libCardPanel">
+    <h3>库页卡片显示</h3>
+    <div class="sub" style="margin-bottom:10px">前台媒体库详情页（Emby 卡片风格）显示的字段；修改后刷新前台页面生效。</div>
+    <div class="kv">
+      <div class="k"><label><input type="checkbox" id="lcNum" ${has("num")?"checked":""}> 番号</label> &nbsp; <label><input type="checkbox" id="lcTitle" ${has("title")?"checked":""}> 标题</label> &nbsp; <label><input type="checkbox" id="lcDate" ${has("date")?"checked":""}> 发行日期</label></div>
+    </div>
+    <div style="margin-top:10px"><button class="btn primary" id="lcSave">保存卡片显示</button></div>
+  </div>`;
+}
 function notifyPanelHtml(n){
   const en = ["1","true","on"].includes(String(n.notify_enabled||"").toLowerCase());
   const poster = String(n.notify_send_poster||"1").toLowerCase() !== "0";
@@ -2123,9 +2135,20 @@ async function renderSettings(){
       } catch(e){ toast("保存失败：" + e.message, true); }
     };
   };
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · MDCNG 连接 · 媒体库管理 · 通知设置</div></div>` +
-    featPanelHtml(f) + mdcPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
-  wireFeat(); wireMdc(); wireNotify(); wireLibManager();
+  const wireLibCard = () => {
+    if (!$("lcSave")) return;
+    $("lcSave").onclick = async () => {
+      const fields = [["num","lcNum"],["title","lcTitle"],["date","lcDate"]].filter(([k,id]) => $(id) && $(id).checked).map(([k]) => k).join(",");
+      try {
+        await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ lib_card_fields: fields }) });
+        toast("卡片显示设置已保存");
+        renderSettings();
+      } catch(e){ toast("保存失败：" + e.message, true); }
+    };
+  };
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
+    featPanelHtml(f) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
+  wireFeat(); wireMdc(); wireLibCard(); wireNotify(); wireLibManager();
 }
 
 /* ================= 浏览记录 ================= */

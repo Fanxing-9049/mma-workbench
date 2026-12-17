@@ -108,6 +108,36 @@ func sysCfgFeatureMDC() (bool, bool) {
 	return false, false
 }
 
+var libCardFieldOrder = []string{"num", "title", "date"}
+
+func normalizeLibCardFields(s string) string {
+	seen := map[string]bool{}
+	for _, p := range strings.Split(s, ",") {
+		p = strings.ToLower(strings.TrimSpace(p))
+		if p == "num" || p == "title" || p == "date" {
+			seen[p] = true
+		}
+	}
+	out := []string{}
+	for _, k := range libCardFieldOrder {
+		if seen[k] {
+			out = append(out, k)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// libCardFieldsString 返回前台媒体库卡片显示的字段；未配置时默认全开。
+func libCardFieldsString() string {
+	sysCfgMu.Lock()
+	defer sysCfgMu.Unlock()
+	v, ok := sysCfg["lib_card_fields"]
+	if !ok {
+		return "num,title,date"
+	}
+	return normalizeLibCardFields(str(v))
+}
+
 func setSysCfgFeatureMDC(v any) error {
 	sysCfgMu.Lock()
 	defer sysCfgMu.Unlock()
@@ -163,6 +193,7 @@ func systemConfigPayload() map[string]any {
 		"notify_send_poster": str(m["notify_send_poster"]),
 		"notify_new_item":    str(m["notify_new_item"]),
 		"notify_new_episode": str(m["notify_new_episode"]),
+		"lib_card_fields":    libCardFieldsString(),
 	}
 	pm := []string{}
 	for _, x := range PathMap {
@@ -198,11 +229,14 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	sysCfgMu.Lock()
 	for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
 		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain",
-		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode"} {
+		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields"} {
 		if v, ok := req[k]; ok {
 			val := strings.TrimSpace(str(v))
 			if k == "tg_token" && val == "" {
 				continue // 留空表示不修改已保存的 Token
+			}
+			if k == "lib_card_fields" {
+				val = normalizeLibCardFields(val)
 			}
 			sysCfg[k] = val
 		}

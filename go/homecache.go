@@ -15,10 +15,10 @@ type homeCacheEntry struct {
 }
 
 var (
-	homeCacheMu       sync.Mutex
-	homeCacheMap      = map[string]homeCacheEntry{}
+	homeCacheMu         sync.Mutex
+	homeCacheMap        = map[string]homeCacheEntry{}
 	homeCacheRefreshing = map[string]bool{}
-	homeCacheLoaded   bool
+	homeCacheLoaded     bool
 )
 
 func homeCacheFile() string { return filepath.Join(DataDir, "mma_home_cache.json") }

@@ -375,6 +375,7 @@ func featuresInfo() map[string]any {
 		"progress_file": ProgressFile, "data_dir": DataDir, "libraries": len(libs),
 		"libraries_folder": nFolder, "libraries_emby": nEmby, "libraries_local": nLocal, "first_run": len(libs) == 0,
 		"media_roots": mediaRoots, "path_map": pm,
+		"lib_card_fields": libCardFieldsString(),
 	}
 }
 
