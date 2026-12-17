@@ -787,9 +787,13 @@ func embyPlay(iid, ver string) (map[string]any, error) {
 		}
 	}
 	lib := embyLibName(str(row["Path"]))
+	codecTag := ""
+	if codec == "" {
+		codec, acodec, codecTag = probeMediaCodec(hostFile)
+	}
 	return map[string]any{
 		"ok": true, "id": iid, "name": str(row["Name"]), "lib": lib, "src": outSrc,
-		"codec": codec, "acodec": acodec, "width": width, "height": height,
+		"codec": codec, "acodec": acodec, "codec_tag": codecTag, "width": width, "height": height,
 		"container": container, "session": session, "msid": msid,
 		"duration_ticks": dur, "position_ticks": pos, "file": filepath.Base(hostFile),
 		"versions": versions, "offline": !up,
@@ -1539,6 +1543,12 @@ func handleEmbyPoster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if catalogUsableNow() {
+		if fid := intval(queryParam(r, "fid", "")); fid > 0 {
+			if p := catalogArtworkPathFile(iid, "poster", fid); p != "" {
+				serveFile(w, r, p)
+				return
+			}
+		}
 		if p := catalogArtworkPath(iid, "poster"); p != "" {
 			serveFile(w, r, p)
 			return

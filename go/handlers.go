@@ -19,7 +19,7 @@ var (
 		"all": nil, "waiting": {0, 3}, "processing": {1, 4}, "done": {2},
 		"failed": {-1}, "aborted": {-2}, "skipped": {5},
 	}
-	statusText = map[int]string{-2: "已终止", -1: "失败", 0: "等待中", 1: "处理中", 2: "已完成", 3: "整理等待", 4: "整理中", 5: "已跳过"}
+	statusText  = map[int]string{-2: "已终止", -1: "失败", 0: "等待中", 1: "处理中", 2: "已完成", 3: "整理等待", 4: "整理中", 5: "已跳过"}
 	triggerText = map[int]string{0: "手动", 1: "监控"}
 	linkText    = map[int]string{0: "硬链", 1: "复制", 2: "移动", 3: "原地", 4: "软链"}
 	taskFilters = map[string]string{
@@ -34,8 +34,8 @@ var (
 	missingKeys = []string{"invalid", "no_poster", "no_meta", "error"}
 	statsCache  = struct {
 		sync.Mutex
-		at  time.Time
-		v   map[string]any
+		at time.Time
+		v  map[string]any
 	}{}
 	mdcDirsCache = struct {
 		sync.Mutex
@@ -553,6 +553,21 @@ func handleMdcTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = text
+	sendJSON(w, 200, d)
+}
+
+func handleMdcJob(w http.ResponseWriter, r *http.Request) {
+	jid := queryParam(r, "id", "")
+	if !tidRe.MatchString(jid) {
+		sendErr(w, 400, "bad id")
+		return
+	}
+	code, text := mdcCall("GET", "/api/manual-jobs/"+jid, nil)
+	var d map[string]any
+	if json.Unmarshal([]byte(text), &d) != nil {
+		sendJSON(w, 502, map[string]any{"error": fmt.Sprintf("MDC 返回 %d", code)})
+		return
+	}
 	sendJSON(w, 200, d)
 }
 

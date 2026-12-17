@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type codecInfo struct {
+	vcodec string
+	acodec string
+	tag    string
+	at     time.Time
+}
+
+var codecCache = struct {
+	sync.Mutex
+	m map[string]codecInfo
+}{m: map[string]codecInfo{}}
+
+func ffprobeBin() string {
+	if v := strings.TrimSpace(os.Getenv("MMA_FFPROBE")); v != "" {
+		return v
+	}
+	return "ffprobe"
+}
+
+func ffmpegBin() string {
+	if v := strings.TrimSpace(os.Getenv("MMA_FFMPEG")); v != "" {
+		return v
+	}
+	return "ffmpeg"
+}
+
+// probeMediaCodec 读取视频/音频编码。.strm 远程源不做探测，避免拖慢打开播放器。
+func probeMediaCodec(hostFile string) (vcodec, acodec, tag string) {
+	if hostFile == "" || strings.HasSuffix(strings.ToLower(hostFile), ".strm") {
+		return "", "", ""
+	}
+	key := hostFile
+	if st, err := os.Stat(hostFile); err == nil {
+		key = fmt.Sprintf("%s|%d|%d", hostFile, st.Size(), st.ModTime().Unix())
+	}
+	codecCache.Lock()
+	if c, ok := codecCache.m[key]; ok && time.Since(c.at) < 10*time.Minute {
+		codecCache.Unlock()
+		return c.vcodec, c.acodec, c.tag
+	}
+	codecCache.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, ffprobeBin(), "-v", "error", "-show_entries", "stream=codec_type,codec_name,codec_tag_string", "-of", "json", hostFile)
+	out, err := cmd.Output()
+	info := codecInfo{at: time.Now()}
+	if err == nil {
+		var res struct {
+			Streams []struct {
+				CodecType      string `json:"codec_type"`
+				CodecName      string `json:"codec_name"`
+				CodecTagString string `json:"codec_tag_string"`
+			} `json:"streams"`
+		}
+		if json.Unmarshal(out, &res) == nil {
+			for _, s := range res.Streams {
+				if s.CodecType == "video" && info.vcodec == "" {
+					info.vcodec = s.CodecName
+					info.tag = s.CodecTagString
+				}
+				if s.CodecType == "audio" && info.acodec == "" {
+					info.acodec = s.CodecName
+				}
+			}
+		}
+	}
+	codecCache.Lock()
+	if len(codecCache.m) > 500 {
+		codecCache.m = map[string]codecInfo{}
+	}
+	codecCache.m[key] = info
+	codecCache.Unlock()
+	return info.vcodec, info.acodec, info.tag
+}
+
+func transcodeSource(r *http.Request) (input string, isURL bool, err error) {
+	if lib := strings.TrimSpace(queryParam(r, "lib", "")); lib != "" {
+		_, _, _, _, it := folderLookup(lib, queryParam(r, "rel", ""))
+		if it == nil {
+			return "", false, errors.New("未找到该条目")
+		}
+		hp := str(it["path"])
+		folder := str(it["folder"])
+		if vf := queryParam(r, "ver", ""); vf != "" {
+			cand := filepath.Join(folder, filepath.Base(vf))
+			if fileExists(cand) {
+				hp = cand
+			}
+		}
+		if hp == "" || !fileExists(hp) {
+			return "", false, errors.New("文件不存在")
+		}
+		if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+			u := readStrm(hp)
+			if u == "" {
+				return "", false, errors.New("strm 为空")
+			}
+			return u, true, nil
+		}
+		return hp, false, nil
+	}
+	pub := queryParam(r, "id", "")
+	ver := queryParam(r, "ver", "")
+	hp := ""
+	if catalogUsableNow() {
+		hp = catalogHostFile(pub, ver)
+	}
+	if hp == "" {
+		row := itemRow(pub)
+		if row == nil {
+			return "", false, errors.New("item not found")
+		}
+		hp = mediaHostFile(str(row["Path"]))
+		if ver != "" {
+			cand := filepath.Join(filepath.Dir(hp), filepath.Base(ver))
+			if fileExists(cand) {
+				hp = cand
+			}
+		}
+	}
+	if hp == "" {
+		return "", false, errors.New("no file")
+	}
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		u := readStrm(hp)
+		if u == "" {
+			return "", false, errors.New("strm 为空")
+		}
+		return u, true, nil
+	}
+	if !fileExists(hp) {
+		return "", false, errors.New("文件不存在")
+	}
+	return hp, false, nil
+}
+
+// handleTranscode 用 ffmpeg 把任意编码转成 H.264/AAC 的 fragmented MP4，作为浏览器不支持的兜底。
+func handleTranscode(w http.ResponseWriter, r *http.Request) {
+	input, isURL, err := transcodeSource(r)
+	if err != nil {
+		sendErr(w, 404, err.Error())
+		return
+	}
+	start, _ := strconv.ParseFloat(queryParam(r, "start", "0"), 64)
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if start > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", start))
+	}
+	if isURL {
+		if ua := r.Header.Get("User-Agent"); ua != "" {
+			args = append(args, "-user_agent", ua)
+		}
+		args = append(args, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
+	}
+	args = append(args, "-i", input,
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+		"-vf", "scale='min(1920,iw)':-2",
+		"-c:a", "aac", "-b:a", "128k", "-ac", "2",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+		"-f", "mp4", "pipe:1")
+	ctx := r.Context()
+	cmd := exec.CommandContext(ctx, ffmpegBin(), args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		sendErr(w, 500, err.Error())
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		sendErr(w, 500, "ffmpeg: "+err.Error())
+		return
+	}
+	defer func() {
+		_ = cmd.Wait()
+	}()
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-MMA-Transcode", "1")
+	w.WriteHeader(200)
+	_, _ = io.Copy(w, stdout)
+}

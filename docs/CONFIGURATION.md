@@ -34,6 +34,8 @@
 | `MMA_PROGRESS` | `<DATA_DIR>/progress.json` | 本地播放进度文件 |
 | `MMA_MDC` | 自动 | `1/0` 强制开/关 MDCNG 集成，覆盖配置文件与自动探测 |
 | `MMA_NO_EMBY` | 未设置 | `1` 强制按「Emby 服务端离线」处理（调试离线播放用） |
+| `MMA_AUTH_USER` | 未设置 | 服务端登录用户名；与 `MMA_AUTH_PASS` 同时设置才启用鉴权 |
+| `MMA_AUTH_PASS` | 未设置 | 服务端登录密码；启用后 `/api/*` 与 `/admin` 需登录，Cookie `mma_session` 有效期 30 天 |
 
 ### 2.2 媒体目录与路径映射
 
@@ -43,7 +45,7 @@
 | `MMA_EMBY_MEDIA_PREFIX` | `/Media/115/` | Emby `library.db` 里 `Path` 字段的前缀（通常不改） |
 | `MMA_EMBY_MEDIA_HOST` | `/media/115/` | 上面这个前缀对应的实际目录（Emby 路径 → 本机文件） |
 | `MMA_DISKS` | `媒体库=/media/115` | 首页/顶栏「存储空间」显示的目录，`名称=路径;名称=路径` |
-| `MMA_PROXY_ALLOW` | 空（不限制） | `/api/emby/media` 代理允许访问的上游主机，逗号分隔；空=任意 |
+| `MMA_PROXY_ALLOW` | 空 | `/api/emby/media` 额外允许的上游主机，逗号分隔；默认只放行 115/CDN、PS 同主机、本机/回环地址，空=不额外放行 |
 
 **路径三态**（理解这个就不会配错）：
 
@@ -210,7 +212,7 @@ services:
 
 ### 5.6 健康检查
 
-镜像自带 `HEALTHCHECK`：每 30 秒请求 `/api/capabilities`。
+镜像自带 `HEALTHCHECK`：每 30 秒请求 `/api/capabilities`。默认镜像未启用鉴权（未设置 `MMA_AUTH_USER`/`MMA_AUTH_PASS`）；如果自行在镜像里启用鉴权，健康检查请求会返回 401，请改用带 Cookie 的检查或去掉该 HEALTHCHECK。
 
 ---
 
@@ -226,7 +228,7 @@ location / {
 }
 ```
 
-服务无登录鉴权，公网暴露请加 Basic Auth 或只走内网/VPN。
+设置 `MMA_AUTH_USER` / `MMA_AUTH_PASS` 可启用服务端登录（`/api/*` 与 `/admin` 未登录返回 401/登录页）；未设置时保持旧行为，公网暴露建议开启鉴权或额外套 Basic Auth / 只走内网/VPN。
 
 ---
 
@@ -244,7 +246,7 @@ location / {
 |---|---|
 | 首页提示「还没有配置媒体库」 | 设置页添加文件夹库；确认挂载路径与 `MMA_PATH_MAP` 对得上 |
 | 库有了但显示没有内容 | 容器内目录里是否真有视频文件；`docker exec mma ls /media/115`；改配置后等 60 秒缓存或重启 |
-| 文件夹库点开不能播 | 视频编码浏览器不支持（如 HEVC/AC3）时浏览器无法解码，换 mp4(H.264/AAC) 或客户端 |
+| 文件夹库点开不能播 | 视频编码浏览器不支持（如 HEVC/AC3）时自动走 ffmpeg 转码兜底；仍失败可换外部播放器或 mp4(H.264/AAC) |
 | `.strm` 播不了 | 确认 strm 里的 URL 本机可访问；115 链接需要走 `/api/emby/media`（程序自动做）；必要时设置 `MMA_PROXY_ALLOW` |
 | Emby 库看不到 | `MMA_EMBY_DB` 路径是否存在；配置里的 `path` 是否 `/Media/115/...` 且与库对应 |
 | Emby 服务端关了 | 正常，自动离线直读；状态在「设置 → 运行信息」查看 |

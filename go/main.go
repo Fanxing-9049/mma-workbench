@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-var Version = "1.01.6"
+var Version = "1.01.7"
 
 //go:embed admin.html
 var adminHTML []byte
@@ -256,6 +256,7 @@ func writeAtomic(path string, data []byte) error {
 
 func main() {
 	initConfig()
+	initAuth()
 	_ = os.MkdirAll(DataDir, 0755)
 	features = resolveFeatures()
 	startCatalog()
@@ -280,12 +281,16 @@ func main() {
 	mux.HandleFunc("/static/artplayer.js", serveAsset("artplayer.js", "application/javascript; charset=utf-8"))
 	mux.HandleFunc("/static/dplayer.js", serveAsset("dplayer.js", "application/javascript; charset=utf-8"))
 
+	mux.HandleFunc("/api/login", handleLogin)
+	mux.HandleFunc("/api/me", handleMe)
+	mux.HandleFunc("/api/logout", handleLogout)
 	mux.HandleFunc("/api/capabilities", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, featuresInfo()) })
 	mux.HandleFunc("/api/events", handleEvents)
 	mux.HandleFunc("/api/system-config", handleSystemConfig)
 	mux.HandleFunc("/api/notify/test", handleNotifyTest)
 	mux.HandleFunc("/api/notify/log", handleNotifyLog)
 	mux.HandleFunc("/api/notify/import-emby", handleNotifyImportEmby)
+	mux.HandleFunc("/api/libs/reorder", handleLibsReorder)
 	mux.HandleFunc("/api/libs", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			handleLibsPost(w, r)
@@ -300,6 +305,7 @@ func main() {
 	mux.HandleFunc("/api/home/lib_latest", handleHomeLibLatest)
 	mux.HandleFunc("/api/home/continue", handleHomeContinue)
 	mux.HandleFunc("/api/play/history", handlePlayHistory)
+	mux.HandleFunc("/api/favorites", handleFavorites)
 	mux.HandleFunc("/api/features", handleFeaturesPost)
 	mux.HandleFunc("/api/config", handleConfig)
 	mux.HandleFunc("/api/disks", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, map[string]any{"disks": disksInfo()}) })
@@ -315,8 +321,10 @@ func main() {
 	mux.HandleFunc("/api/home/latest", handleHomeLatest)
 	mux.HandleFunc("/api/home/hero", handleHomeHero)
 	mux.HandleFunc("/api/mdc/task", handleMdcTask)
+	mux.HandleFunc("/api/mdc/job", handleMdcJob)
 	mux.HandleFunc("/api/emby/playlist", handleEmbyPlaylist)
 	mux.HandleFunc("/api/stream", handleStream)
+	mux.HandleFunc("/api/transcode", handleTranscode)
 	mux.HandleFunc("/api/emby/play", handleEmbyPlay)
 	mux.HandleFunc("/api/emby/detail", handleEmbyDetail)
 	mux.HandleFunc("/api/emby/image", handleEmbyImage)
@@ -338,14 +346,22 @@ func main() {
 	mux.HandleFunc("/api/emby/action", handleEmbyAction)
 	mux.HandleFunc("/api/emby/progress", handleEmbyProgress)
 	mux.HandleFunc("/api/catalog/status", handleCatalogStatus)
+	mux.HandleFunc("/api/catalog/watch/status", handleCatalogWatchStatus)
 	mux.HandleFunc("/api/catalog/rescan", handleCatalogRescan)
 	mux.HandleFunc("/api/catalog/items", handleCatalogItems)
 	mux.HandleFunc("/api/catalog/subtitle", handleCatalogSubtitle)
+	mux.HandleFunc("/api/gaps/stats", handleGapStats)
+	mux.HandleFunc("/api/gaps/items", handleGapItems)
 	mux.HandleFunc("/api/notifications", handleNotifications)
 
 	addr := Host + ":" + Port
 	log.Printf("listening on %s", addr)
-	srv := &http.Server{Addr: addr, Handler: logMiddleware(mux)}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           logMiddleware(authMiddleware(mux)),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	if err := srv.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

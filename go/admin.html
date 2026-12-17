@@ -103,6 +103,10 @@
   .vt.cen{background:#f3f4f6;border-color:#e5e7eb;color:#4b5563}
   .vt.sub{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
   .vt.ltx{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+  .vt.mdc-ok{background:#ecfdf5;border-color:#a7f3d0;color:#047857}
+  .vt.mdc-run{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+  .vt.mdc-bad{background:#fef2f2;border-color:#fecaca;color:#b91c1c}
+  .vt.mdc-none{background:#f9fafb;border-color:#e5e7eb;color:#6b7280}
   .pl{display:inline-block;min-width:44px;color:var(--dim2);font-size:10.5px}
   .dcell div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
   .line{color:var(--dim);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -136,6 +140,10 @@
   table.tbl tr:hover td{background:var(--rowhover)}
   table.tbl td.cut{max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   table.tbl td.numc{font-weight:700;white-space:nowrap}
+  .libdrag{display:inline-flex;align-items:center;justify-content:center;width:26px;height:28px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;color:var(--dim);font-size:15px;line-height:1;letter-spacing:-2px;border:1px solid var(--line);border-radius:6px;background:var(--fill)}
+  .libdrag:hover{color:var(--accent);border-color:var(--accent)}
+  tr.libdragging td{background:var(--rowhover);box-shadow:inset 0 0 0 1px var(--accent)}
+  tr.libdragging .libdrag{cursor:grabbing;color:var(--accent);border-color:var(--accent)}
   .tacts{display:flex;gap:4px;white-space:nowrap}
   /* ---------- tiles ---------- */
   .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
@@ -218,6 +226,34 @@
   /* ---------- ArtPlayer ---------- */
   .pvid #pvideo{width:100%;height:min(74vh,calc(94vw*0.5625));min-height:240px}
   .pvid #pvideo .art-video-player{background:#000}
+  /* ---------- MMA library detail drawer ---------- */
+  .adbox{width:min(1320px,97vw)}
+  .adbody{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(320px,.95fr);min-height:420px;overflow:hidden}
+  .adleft{background:#000;display:flex;flex-direction:column;min-width:0}
+  #adPlayer{width:100%;height:min(68vh,calc(72vw*0.5625));min-height:320px;background:#000}
+  #adPlayer .art-video-player{background:#000}
+  .adfoot{padding:7px 12px;font-size:12px;color:var(--dim);background:var(--card);min-height:30px;border-top:1px solid var(--line)}
+  .adright{padding:14px 16px;overflow:auto;max-height:min(78vh,calc(100vh - 120px));display:flex;flex-direction:column;gap:9px}
+  .adposter{width:100%;max-width:180px;aspect-ratio:2/3;object-fit:contain;background:var(--fill);border-radius:8px;border:1px solid var(--line);flex:none}
+  .admeta{display:grid;grid-template-columns:1fr;gap:3px;font-size:12.5px;color:var(--dim)}
+  .admeta b{color:var(--text);font-weight:500}
+  .adplot{font-size:12.5px;line-height:1.6;color:var(--dim);white-space:pre-wrap;max-height:120px;overflow:auto;border:1px solid var(--line2);border-radius:8px;padding:8px;background:var(--fill3)}
+  .admdc{border:1px solid var(--line2);border-radius:8px;padding:8px;background:var(--fill3);display:flex;flex-direction:column;gap:5px}
+  .admdc-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .admdc-head b{font-size:12.5px}
+  .admdc-head .btn{padding:2px 8px;font-size:11px;line-height:1.5}
+  .admdc-meta{font-size:11px;color:var(--dim)}
+  .admdc-err{font-size:11px;color:#b91c1c}
+  .advers{display:flex;flex-wrap:wrap;gap:5px}
+  .adver{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:1px solid var(--line);background:var(--fill);color:var(--text);border-radius:7px;padding:4px 9px;font-size:12px;cursor:pointer}
+  .adver small{font-size:10px;color:var(--dim2)}
+  .adver.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:700}
+  .adnow{font-size:12px;font-weight:700;color:var(--accent);background:var(--accent-soft);border-radius:999px;padding:2px 9px;white-space:nowrap}
+  @media(max-width:860px){
+    .adbody{grid-template-columns:1fr;overflow:auto}
+    .adright{max-height:none}
+    #adPlayer{height:min(46vh,calc(100vw*0.5625));min-height:220px}
+  }
   /* ---------- MDC detail modal ---------- */
   .pbox.mdb{width:min(1120px,96vw)}
   .mdbd{padding:14px 16px;overflow:auto;max-height:78vh}
@@ -252,8 +288,9 @@
   <aside class="side">
     <div class="brand"><div class="logo">m</div><div><div class="bt">MMA</div><div class="bs">后台管理 <span id="ver" style="opacity:.55"></span></div></div></div>
     <div class="sgroup">工作空间</div>
-    <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>Emby 媒体库</span></div>
+    <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>MMA 媒体库</span></div>
     <div class="sitem" data-page="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg><span>浏览记录</span></div>
+    <div class="sitem" data-page="gaps"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21M8 10.5h5M10.5 8v5"/></svg><span>查缺补漏</span></div>
     <div class="sgroup mdcgrp">MDCNG</div>
     <div class="sitem mdcgrp" data-page="mdc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><path d="M7 9h10M7 13h6"/></svg><span>MDCNG 总览</span></div>
     <div class="sitem mdcgrp" data-page="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>刮削记录</span></div>
@@ -282,6 +319,45 @@
     </div>
     <div class="pvid"><div id="pvideo"></div></div>
     <div class="pfoot" id="pfoot"></div>
+  </div>
+</div>
+<div class="pmodal" id="admodal" style="z-index:85">
+  <div class="pbox adbox">
+    <div class="phead">
+      <div class="pt" id="adTitle"></div>
+      <div class="pacts"><span class="adnow" id="adNow" style="display:none"></span><button id="adClose" title="关闭 (Esc)">✕</button></div>
+    </div>
+    <div class="adbody">
+      <div class="adleft">
+        <div id="adPlayer"></div>
+        <div class="adfoot" id="adFoot">选择分集开始播放</div>
+      </div>
+      <div class="adright">
+        <div style="display:flex;gap:12px;align-items:flex-start">
+          <img class="adposter" id="adPoster" alt="">
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+            <div id="adBadges" class="chips"></div>
+            <div class="admeta" id="adMeta"></div>
+          </div>
+        </div>
+        <div id="adPlot" class="adplot"></div>
+        <div class="admdc" id="adMdc" style="display:none">
+          <div class="admdc-head">
+            <b>MDCNG</b><span id="adMdcState" class="vt"></span>
+            <button class="btn primary" id="adMdcAdd" style="display:none">加入 MDCNG 刮削</button>
+            <button class="btn" id="adMdcOpen" style="display:none">查看任务</button>
+            <button class="btn primary" id="adMdcRestart" style="display:none">重新刮削</button>
+          </div>
+          <div class="admdc-meta" id="adMdcMeta"></div>
+          <div class="admdc-err" id="adMdcErr"></div>
+        </div>
+        <div>
+          <div style="font-size:12.5px;font-weight:700;margin-bottom:6px" id="adVersHead"></div>
+          <div class="advers" id="adVers"></div>
+        </div>
+        <div class="line wrap" id="adPath" style="font-size:11px"></div>
+      </div>
+    </div>
   </div>
 </div>
 <div class="pmodal" id="mdmodal">
@@ -341,10 +417,13 @@ let LIBS = null;
 const T = { status:"all", filter:"all", q:"", page:1, size:30, view:"card", selected:new Set(), items:[], total:0 };
 const A = { q:"", page:1, size:48 };
 const L = { level:"all", tid:"", page:1, size:50 };
+const G = { filter:"any", lib:"", q:"", page:1, size:30, stats:null, items:[], total:0 };
+let GAP_REQ = 0;
 
 const PAGES = {
-  emby:     ["工作空间", "Emby 媒体库", renderEmby],
+  emby:     ["工作空间", "MMA 媒体库", renderEmby],
   history:  ["工作空间", "浏览记录", renderHistory],
+  gaps:     ["工作空间", "查缺补漏", renderGaps],
   mdc:      ["MDCNG", "总览", renderMdc],
   tasks:    ["MDCNG", "刮削记录", renderTasks],
   actresses:["MDCNG", "演员管理", renderActresses],
@@ -377,6 +456,7 @@ function route(){
   const pg = currentPage();
   if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)){ location.hash = "#/emby"; return; }
   document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
+  if (pg !== "emby") stopWatchPoll();
   const meta = PAGES[pg];
   $("crumb").innerHTML = meta[0] ? `${meta[0]} / <b>${meta[1]}</b>` : `<b>${meta[1]}</b>`;
   window.scrollTo(0, 0);
@@ -436,7 +516,8 @@ async function saveLibraries(libs, msg){
 }
 function libManagerHtml(){
   const libs = (LIBS && LIBS.libraries) || [];
-  const rows = libs.map((l, i) => `<tr>
+  const rows = libs.map((l, i) => `<tr data-librow="${i}" data-libname="${esc(l.name)}">
+    <td style="width:34px"><span class="libdrag" data-libdrag="${i}" title="拖动排序" aria-label="拖动排序">⋮⋮</span></td>
     <td><b>${esc(l.name)}</b></td>
     <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : (String(l.path || "").toLowerCase().startsWith("smb://") || String(l.path || "").startsWith("\\\\") ? '<span class="tag">SMB</span>' : '<span class="tag">文件夹</span>')}</td>
     <td style="word-break:break-all">${esc(l.path)}</td>
@@ -444,9 +525,9 @@ function libManagerHtml(){
     <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
     <td style="white-space:nowrap"><button class="btn" data-libpath="${i}">改路径</button> <button class="btn" data-libdel="${i}" style="color:var(--bad)">删除</button></td></tr>`).join("");
   return `<div class="panel" id="mediaLibPanel">
-    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 本地库直接扫本地目录 · Emby 库仅兼容旧配置</span></h3>
-    <div class="tblwrap"><table class="tbl"><thead><tr><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="sub">还没有媒体库</td></tr>'}</tbody></table></div>
+    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 拖动左侧 ⋮⋮ 调整库顺序</span></h3>
+    <div class="tblwrap"><table class="tbl"><thead><tr><th style="width:34px"></th><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="sub">还没有媒体库</td></tr>'}</tbody></table></div>
     <h3 style="margin-top:16px">添加媒体库</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
@@ -489,6 +570,83 @@ function wireFolderPicker(){
     const cb = FM.onPick; $("fmodal").classList.remove("show");
     if (cb) cb(FM.path);
   };
+}
+
+function wireLibDrag(panel){
+  if (!panel) return;
+  const tbody = panel.querySelector("tbody");
+  if (!tbody) return;
+  let drag = null;
+  function cleanup(){
+    if (!drag) return;
+    document.removeEventListener("pointermove", onMove, true);
+    document.removeEventListener("pointerup", onUp, true);
+    document.removeEventListener("pointercancel", onCancel, true);
+    try { drag.handle.releasePointerCapture(drag.pointerId); } catch(_){}
+    drag.tr.classList.remove("libdragging");
+    drag = null;
+  }
+  async function finish(commit){
+    if (!drag) return;
+    const names = [...tbody.querySelectorAll("tr[data-libname]")].map(r => r.dataset.libname);
+    cleanup();
+    if (!commit){ renderSettings(); return; }
+    const oldLibs = (LIBS && LIBS.libraries) || [];
+    const oldNames = oldLibs.map(x => x.name);
+    if (names.join("\u0001") === oldNames.join("\u0001")) return;
+    const byName = {};
+    oldLibs.forEach(l => { byName[l.name] = l; });
+    const nextLibs = names.map(n => byName[n]).filter(Boolean);
+    if (nextLibs.length !== oldLibs.length){ renderSettings(); return; }
+    LIBS = Object.assign({}, LIBS, { libraries: nextLibs });
+    try {
+      const r = await api("/api/libs/reorder", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ names }) });
+      LIBS = r;
+      toast("已保存媒体库顺序");
+      renderSettings();
+    } catch(e){
+      LIBS = Object.assign({}, LIBS, { libraries: oldLibs });
+      toast("保存库顺序失败：" + (e.message || e), true);
+      renderSettings();
+    }
+  }
+  function onMove(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const over = el && el.closest && el.closest("tr[data-libname]");
+    if (!over || over === drag.tr || over.parentNode !== tbody) return;
+    const rect = over.getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) tbody.insertBefore(drag.tr, over);
+    else tbody.insertBefore(drag.tr, over.nextSibling);
+  }
+  function onUp(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    finish(true);
+  }
+  function onCancel(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    finish(false);
+  }
+  panel.querySelectorAll("[data-libdrag]").forEach(handle => {
+    handle.addEventListener("pointerdown", e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      const tr = handle.closest("tr[data-libname]");
+      if (!tr) return;
+      if (drag) cleanup();
+      e.preventDefault();
+      e.stopPropagation();
+      drag = { handle, tr, pointerId: e.pointerId };
+      tr.classList.add("libdragging");
+      document.addEventListener("pointermove", onMove, true);
+      document.addEventListener("pointerup", onUp, true);
+      document.addEventListener("pointercancel", onCancel, true);
+      try { handle.setPointerCapture(e.pointerId); } catch(_){}
+    });
+  });
 }
 
 function wireLibManager(){
@@ -538,6 +696,179 @@ function wireLibManager(){
     arr.push({ name, source: src === "smb" ? "folder" : src, path, home_rail: $("libNewHome").checked, emby_page: src === "emby" && $("libNewEmby").checked });
     if (await saveLibraries(arr, "已添加 " + name)) renderSettings();
   };
+  wireLibDrag(panel);
+}
+
+/* ================= 查缺补漏工作台 ================= */
+function gapTag(text, color){
+  return `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(text)}</span>`;
+}
+function gapTabsHtml(){
+  return [["all","全部"],["poster","缺海报"],["overview","缺简介"],["any","缺任一"],["mdc_unlinked","未关联 MDC"],["mdc_linked","已关联 MDC"],["mdc_failed","任务失败"]]
+    .map(([k,n]) => `<div class="stab ${G.filter===k?"active":""}" data-gapk="${k}">${n}</div>`).join("");
+}
+function syncGapTabs(){
+  const el = $("gapTabs"); if (!el) return;
+  el.innerHTML = gapTabsHtml();
+  el.querySelectorAll(".stab").forEach(t => t.onclick = () => setGapFilter(t.dataset.gapk));
+}
+function setGapFilter(f){
+  G.filter = f; G.page = 1;
+  syncGapTabs();
+  loadGapItems();
+}
+function renderGapStats(){
+  const el = $("gapTiles"); if (!el || !G.stats) return;
+  const s = G.stats;
+  const tile = (k, v, l, cls, title) => `<div class="tile click ${cls || ""}" data-gapfilter="${k}"${title ? ` title="${esc(title)}"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
+  el.innerHTML =
+    tile("all", s.total, "总条目", "blue") +
+    tile("poster", s.no_poster, "缺海报", "warn") +
+    tile("overview", s.no_overview, "缺简介", "warn") +
+    tile("mdc_linked", s.mdc_linked, "MDC 已关联", "ok") +
+    tile("mdc_unlinked", s.mdc_unlinked, "未关联 MDC", "") +
+    tile("mdc_failed", s.mdc_failed, "任务失败", "bad", `MDC 任务失败 ${s.mdc_task_failed || 0} 条`);
+  el.querySelectorAll("[data-gapfilter]").forEach(x => x.onclick = () => setGapFilter(x.dataset.gapfilter));
+  syncGapTabs();
+}
+async function loadGapStats(force){
+  try {
+    const d = await api("/api/gaps/stats" + (force ? "?refresh=1" : ""));
+    G.stats = d;
+    renderGapStats();
+  } catch(e){
+    const el = $("gapTiles");
+    if (el) el.innerHTML = `<div class="empty" style="grid-column:1/-1">统计加载失败：${esc(e.message)}</div>`;
+  }
+}
+function gapRowHtml(it){
+  const tags = [];
+  if (!it.has_poster) tags.push(gapTag("缺海报", "warn"));
+  if (!it.has_overview) tags.push(gapTag("缺简介", "warn"));
+  if (it.mdc_state === "linked"){
+    const st = it.mdc_status;
+    const failed = st === -1 || st === -2;
+    const running = st === 0 || st === 1 || st === 3 || st === 4;
+    tags.push(gapTag(failed ? "MDC 失败" : (running ? "MDC 处理中" : "MDC 已刮削"), failed ? "bad" : (running ? "warn" : "ok")));
+    if (it.mdc_id) tags.push(gapTag("#" + it.mdc_id));
+  } else if (it.mdc_state === "unlinked"){
+    tags.push(gapTag("未关联 MDC", "dim"));
+  } else {
+    tags.push(gapTag("非 MDC 库", "dim"));
+  }
+  let acts = `<button class="btn" data-gapact="detail" data-id="${esc(it.id)}">详情</button>`;
+  if (it.mdc_state === "linked"){
+    acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
+    if (it.mdc_id) acts += ` <button class="btn${(it.mdc_status === -1 || it.mdc_status === -2) ? " primary" : ""}" data-gapact="restart" data-id="${esc(it.id)}">重刮</button>`;
+  } else if (it.mdc_state === "unlinked"){
+    acts += ` <button class="btn primary" data-gapact="add" data-id="${esc(it.id)}">加入刮削</button>`;
+  } else {
+    acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
+  }
+  const err = it.mdc_error ? `<div class="sub" style="color:var(--bad);margin-top:3px" title="${esc(it.mdc_error)}">${esc(String(it.mdc_error).slice(0, 80))}</div>` : "";
+  return `<tr data-gaprow="${esc(it.id)}">
+    <td><img src="${esc(it.poster)}" alt="" loading="lazy" style="width:44px;height:62px;object-fit:cover;border-radius:5px;background:var(--fill)"></td>
+    <td style="min-width:240px"><div><b>${esc(it.num || "")}</b> ${esc(it.name || "")}</div><div class="sub" style="word-break:break-all">${esc(it.path || "")}</div>${err}</td>
+    <td>${esc(it.lib || "")}</td>
+    <td><div style="display:flex;gap:5px;flex-wrap:wrap">${tags.join("")}</div></td>
+    <td style="white-space:nowrap">${acts}</td>
+  </tr>`;
+}
+function renderGapPager(){
+  const el = $("gapPager"); if (!el) return;
+  const totalPages = Math.max(1, Math.ceil((G.total || 0) / G.size));
+  el.innerHTML = `<button class="btn" id="gapPrev" ${G.page <= 1 ? "disabled" : ""}>上一页</button>
+    <span style="color:var(--dim);font-size:12.5px;margin:0 8px">第 ${G.page} / ${totalPages} 页 · 共 ${fmtNum(G.total)} 条</span>
+    <button class="btn" id="gapNext" ${G.page >= totalPages ? "disabled" : ""}>下一页</button>`;
+  if ($("gapPrev")) $("gapPrev").onclick = () => { if (G.page > 1){ G.page--; loadGapItems(); } };
+  if ($("gapNext")) $("gapNext").onclick = () => { if (G.page < totalPages){ G.page++; loadGapItems(); } };
+}
+function renderGapItems(){
+  const wrap = $("gapListWrap"); if (!wrap) return;
+  if (!G.items.length){
+    wrap.innerHTML = '<div class="panel"><div class="empty">没有符合条件的条目</div></div>';
+    renderGapPager();
+    return;
+  }
+  wrap.innerHTML = `<div class="panel" style="padding:0;overflow:hidden"><div class="tblwrap"><table class="tbl">
+    <thead><tr><th style="width:58px">封面</th><th>影片</th><th>媒体库</th><th>状态</th><th style="width:220px">处理</th></tr></thead>
+    <tbody>${G.items.map(gapRowHtml).join("")}</tbody>
+  </table></div></div>`;
+  wrap.querySelectorAll("[data-gapact]").forEach(b => b.onclick = () => gapAction(b.dataset.gapact, b.dataset.id, b));
+  renderGapPager();
+}
+async function loadGapItems(){
+  const wrap = $("gapListWrap"); if (!wrap) return;
+  const seq = ++GAP_REQ;
+  wrap.innerHTML = '<div class="loading">加载中…</div>';
+  const qs = new URLSearchParams({ filter:G.filter, page:String(G.page), size:String(G.size) });
+  if (G.lib) qs.set("lib", G.lib);
+  if (G.q) qs.set("q", G.q);
+  try {
+    const d = await api("/api/gaps/items?" + qs.toString());
+    if (seq !== GAP_REQ) return;
+    G.items = d.items || []; G.total = d.total || 0;
+    renderGapItems();
+  } catch(e){
+    if (seq !== GAP_REQ) return;
+    wrap.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+  }
+}
+async function gapAction(act, id, btn){
+  if (act === "detail"){ openAdminDetail(id); return; }
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = "处理中…";
+  try {
+    if (act === "rescan"){
+      await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+      toast("已重扫当前条目");
+    } else if (act === "add"){
+      const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_add" }) });
+      toast("已提交 MDCNG 刮削" + (r.job_id ? ` #${r.job_id}` : ""));
+    } else if (act === "restart"){
+      const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_restart" }) });
+      toast("已提交 MDC 重刮" + (r.mdc_id ? ` #${r.mdc_id}` : ""));
+    }
+    await loadGapStats(true);
+    await loadGapItems();
+    if (act === "add" || act === "restart"){
+      setTimeout(() => { if (currentPage() === "gaps"){ loadGapStats(true).then(loadGapItems); } }, 2500);
+    }
+  } catch(e){
+    toast("操作失败：" + e.message, true);
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+async function renderGaps(){
+  const c = $("content");
+  c.innerHTML = `
+    <div class="pagehead"><div class="eyebrow">GAP WORKBENCH</div><div class="h1">查缺补漏工作台</div><div class="sub">索引库 + MDC 任务只读统计 · 未关联 MDC 的 JAV 只有手动点击才会加入刮削 · 非 MDC 库走 MMA 重扫</div></div>
+    <div class="tiles" id="gapTiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
+    <div class="panel filterbar">
+      <div class="statusTabs" id="gapTabs">${gapTabsHtml()}</div>
+      <div class="fright">
+        <select class="sel" id="gapLib"></select>
+        <input id="gapQ" class="search" placeholder="搜索番号 / 名称…" value="${esc(G.q)}">
+        <button class="btn" id="gapRefresh">刷新统计</button>
+      </div>
+    </div>
+    <div id="gapListWrap"><div class="loading">加载中…</div></div>
+    <div class="pager" id="gapPager"></div>`;
+  syncGapTabs();
+  await ensureLibs();
+  const libSel = $("gapLib");
+  if (libSel){
+    libSel.innerHTML = `<option value="">全部库</option>` + ((LIBS && LIBS.libraries) || []).map(l => `<option value="${esc(l.name)}" ${G.lib === l.name ? "selected" : ""}>${esc(l.name)}</option>`).join("");
+    libSel.onchange = e => { G.lib = e.target.value; G.page = 1; loadGapItems(); };
+  }
+  let timer;
+  if ($("gapQ")) $("gapQ").addEventListener("input", e => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { G.q = e.target.value.trim(); G.page = 1; loadGapItems(); }, 300);
+  });
+  if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true).then(loadGapItems); };
+  await loadGapStats();
+  await loadGapItems();
 }
 
 async function renderMdc(){
@@ -725,6 +1056,422 @@ async function openPlayer(id, detailUrl){
     ART.on("video:ended", () => sendProgress(true));
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
 }
+/* ================= MMA 媒体库内嵌详情 + 播放 ================= */
+let ADETAIL = null, AD_ART = null, AD_PLAY = null, AD_VER = null;
+let AD_DETAIL_SEQ = 0, AD_PLAY_SEQ = 0;
+function adBase(f){ return String(f || "").split("/").pop(); }
+function adFmtSize(n){
+  n = Number(n) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+  return (n / 1073741824).toFixed(2) + " GB";
+}
+function destroyAdArt(){
+  if (AD_ART){ try { AD_ART.destroy(); } catch(_){} AD_ART = null; }
+  const c = $("adPlayer"); if (c) c.innerHTML = "";
+}
+function adVersions(){
+  if (AD_PLAY && Array.isArray(AD_PLAY.versions) && AD_PLAY.versions.length) return AD_PLAY.versions;
+  return (ADETAIL && ADETAIL.versions) || [];
+}
+function adCurIdx(){
+  const vs = adVersions(); if (!vs.length) return -1;
+  const p = AD_PLAY || {};
+  if (AD_VER){
+    const vi = vs.findIndex(v => adBase(v.file) === adBase(AD_VER.file));
+    if (vi >= 0) return vi;
+  }
+  let i = vs.findIndex(v => v.current && (!p.id || String(v.id) === String(p.id)));
+  if (i < 0) i = vs.findIndex(v => adBase(v.file) === adBase(p.file));
+  return i >= 0 ? i : 0;
+}
+function adPosterSet(src){
+  const img = $("adPoster"); if (!img) return;
+  const fallback = (ADETAIL && ADETAIL.poster) || "";
+  img.onerror = () => {
+    if (fallback && img.getAttribute("src") !== fallback) {
+      img.onerror = () => { img.removeAttribute("src"); img.alt = "无海报"; };
+      img.src = fallback;
+      return;
+    }
+    img.removeAttribute("src"); img.alt = "无海报";
+  };
+  if (src) { img.alt = "海报"; img.src = src; }
+  else { img.removeAttribute("src"); img.alt = "无海报"; }
+}
+function adUpdateVersionPanel(v){
+  const d = ADETAIL; if (!d) return;
+  const vs = adVersions();
+  const cur = v || (vs.length ? vs[Math.max(0, adCurIdx())] : null);
+  const ep = !!(d.episode_mode || (AD_PLAY && AD_PLAY.episode_mode));
+  const num = (cur && cur.num) || d.num || "";
+  const tag = cur ? (cur.version_tag || cur.label || "默认") : "默认";
+  adPosterSet((cur && cur.poster) || d.poster || "");
+  const hasPoster = cur && cur.has_poster != null ? !!cur.has_poster : !!d.has_poster;
+  const badges = [
+    num ? "番号 · " + num : "番号未识别",
+    "版本 · " + tag,
+    d.lib,
+    ep ? "剧集 · " + vs.length + " 集" : "影片",
+    hasPoster ? "有海报" : "无海报",
+    d.has_overview ? "有简介" : "无简介",
+  ];
+  if (cur && cur.poster_scope === "version") badges.push("版本海报");
+  $("adBadges").innerHTML = badges.filter(Boolean).map(x => `<span class="tag">${esc(x)}</span>`).join("");
+  const meta = [];
+  if (num) meta.push(["番号", num]);
+  if (tag) meta.push(["版本", tag]);
+  if (d.year) meta.push(["年份", d.year]);
+  if (d.studio) meta.push(["片商", d.studio]);
+  if (d.runtime) meta.push(["时长", d.runtime + " 分钟"]);
+  const sz = cur && cur.size ? cur.size : d.size;
+  if (sz) meta.push(["大小", adFmtSize(sz)]);
+  const w = cur && cur.width ? cur.width : d.width;
+  const h = cur && cur.height ? cur.height : d.height;
+  if (w && h) meta.push(["分辨率", w + "×" + h]);
+  if (d.actors && d.actors.length) meta.push(["演员", d.actors.join(" / ")]);
+  $("adMeta").innerHTML = meta.map(([k, val]) => `<div><b>${esc(k)}：</b>${esc(String(val))}</div>`).join("");
+  if (cur && (cur.path || cur.file)){
+    const full = cur.path || ((cur.folder || d.folder || "") + "/" + cur.file);
+    $("adPath").innerHTML = `<span class="pl">文件：</span><span>${esc(full)}</span>`;
+  } else {
+    $("adPath").innerHTML = `<span class="pl">目录：</span><span>${esc(d.folder || d.path || "")}</span>`;
+  }
+}
+function adUpdateHeader(){
+  const d = ADETAIL; if (!d) return;
+  const vs = adVersions(), idx = adCurIdx(), v = idx >= 0 ? vs[idx] : null;
+  const ep = !!(d.episode_mode || (AD_PLAY && AD_PLAY.episode_mode));
+  const label = v ? (v.label || "") : "";
+  $("adTitle").textContent = (d.name || d.id || "") + (ep && label ? " · " + label : "");
+  const now = $("adNow");
+  if (ep && vs.length){
+    now.style.display = ""; now.textContent = (label || "剧集") + " / 共" + vs.length + "集";
+  } else if (vs.length > 1){
+    now.style.display = ""; now.textContent = "版本 " + (idx + 1) + "/" + vs.length;
+  } else { now.style.display = "none"; now.textContent = ""; }
+  const head = $("adVersHead"); if (head) head.textContent = ep ? "剧集 · " + vs.length + " 集" : "版本 · " + vs.length + " 个";
+  const box = $("adVers");
+  if (box){
+    box.innerHTML = vs.map((x, i) => {
+      const small = ep ? [x.episode_code, x.version_tag && x.version_tag !== "默认" ? x.version_tag : ""].filter(Boolean).join(" · ") : [x.num, x.version_tag || x.kind].filter(Boolean).join(" · ");
+      return `<button class="adver ${i === idx ? "on" : ""}" data-i="${i}"><span>${esc(x.label || (ep ? "第" + (i + 1) + "集" : "版本"))}</span><small>${esc(small || adBase(x.file))}</small></button>`;
+    }).join("");
+    box.querySelectorAll(".adver").forEach(b => b.onclick = () => { const nv = vs[+b.dataset.i]; if (nv) adPlayVersion(nv); });
+  }
+  adUpdateVersionPanel(v);
+  adRenderMdc();
+}
+function adOnEnded(){
+  const p = AD_PLAY; if (!p) return;
+  const ep = p.episode_mode || (ADETAIL && ADETAIL.episode_mode);
+  if (!ep) return;
+  const vs = p.versions || [];
+  if (vs.length < 2) return;
+  let i = vs.findIndex(v => v.current || adBase(v.file) === adBase(p.file));
+  if (i < 0) i = 0;
+  if (i + 1 < vs.length){
+    const nv = vs[i + 1];
+    toast("自动播放下一集：" + (nv.label || ""));
+    adPlayVersion(nv);
+  } else {
+    toast("已是最后一集");
+  }
+}
+function adMount(p){
+  destroyAdArt();
+  const box = $("adPlayer"); if (!box) return;
+  if (typeof Artplayer === "undefined"){
+    box.innerHTML = `<video controls autoplay playsinline src="${esc(p.src)}" style="width:100%;height:100%;background:#000"></video>`;
+    const v = box.querySelector("video");
+    if (v) v.addEventListener("ended", adOnEnded);
+    return;
+  }
+  AD_ART = new Artplayer({
+    container: box,
+    url: p.src,
+    autoplay: true,
+    volume: 0.7,
+    pip: true,
+    fullscreen: true,
+    fullscreenWeb: true,
+    setting: true,
+    playbackRate: true,
+    aspectRatio: true,
+    hotkey: true,
+    fastForward: true,
+    autoMini: true,
+    backdrop: true,
+    airplay: false,
+    theme: "#4c8dff",
+    lang: "zh-cn",
+    moreVideoAttr: { preload: "auto", playsinline: true },
+    customType: { mp4: function(video, url){ video.src = url; } },
+  });
+  AD_ART.on("ready", () => {
+    const pos = (p.position_ticks || 0) / 1e7;
+    if (pos > 1 && (!AD_ART.duration || pos < AD_ART.duration - 5)){
+      try { AD_ART.currentTime = pos; } catch(_){}
+    }
+  });
+  AD_ART.on("error", () => {
+    $("adFoot").textContent = "浏览器无法直接播放（编码 " + (p.codec || "未知") + "）";
+  });
+  AD_ART.on("video:ended", adOnEnded);
+}
+async function adPlayVersion(v){
+  const d = ADETAIL; if (!d) return;
+  if (!v){
+    const vs = d.versions || [];
+    v = vs[adCurIdx() >= 0 ? adCurIdx() : 0];
+  }
+  if (!v) return;
+  const seq = ++AD_PLAY_SEQ;
+  AD_VER = v;
+  adUpdateHeader();
+  $("adFoot").textContent = "加载中…";
+  try {
+    const baseId = d.id;
+    const useBase = String(v.id) === String(baseId);
+    const id = useBase ? baseId : v.id;
+    const vf = (useBase && !v.current) ? v.file : "";
+    const p = await api("/api/emby/play?id=" + encodeURIComponent(id) + (vf ? "&ver=" + encodeURIComponent(vf) : ""));
+    if (seq !== AD_PLAY_SEQ || !ADETAIL || ADETAIL.id !== d.id) return;
+    AD_PLAY = p;
+    adUpdateHeader();
+    $("adFoot").textContent = ([p.container, p.codec && p.acodec ? p.codec + "/" + p.acodec : p.codec, p.width ? p.width + "×" + p.height : ""].filter(Boolean).join(" · ") || "后台预览") + " · 后台预览不写入播放记录";
+    adMount(p);
+  } catch(e){ if (seq === AD_PLAY_SEQ) $("adFoot").textContent = "播放失败：" + e.message; }
+}
+let AD_MDC_TIMER = null;
+let AD_MDC_JOB = null;
+function adMdcLabel(st){
+  st = Number(st);
+  if (st === 2) return "已刮削";
+  if (st === 0 || st === 1 || st === 3 || st === 4) return "进行中";
+  if (st === -1 || st === -2) return "失败";
+  return MDC_ST[st] || ("状态 " + st);
+}
+function adMdcClass(st){
+  st = Number(st);
+  if (st === 2) return "vt mdc-ok";
+  if (st === -1 || st === -2) return "vt mdc-bad";
+  if (st === 0 || st === 1 || st === 3 || st === 4) return "vt mdc-run";
+  return "vt mdc-none";
+}
+function adRenderMdc(){
+  const d = ADETAIL, box = $("adMdc"); if (!box) return;
+  if (!CAP.mdc || !d){ box.style.display = "none"; return; }
+  box.style.display = "flex";
+  const stEl = $("adMdcState"), metaEl = $("adMdcMeta"), errEl = $("adMdcErr");
+  const addBtn = $("adMdcAdd"), openBtn = $("adMdcOpen"), restartBtn = $("adMdcRestart");
+  const hideAll = () => { [addBtn, openBtn, restartBtn].forEach(b => { if (b) b.style.display = "none"; }); };
+  const state = d.mdc_lib === false ? "non_mdc" : (d.mdc_state || (d.mdc_id ? "linked" : "unlinked"));
+  if (AD_MDC_JOB && AD_MDC_JOB.itemId === d.id){
+    stEl.className = "vt mdc-run"; stEl.textContent = "MDC 进行中";
+    const meta = ["刮削任务 #" + (AD_MDC_JOB.jobId || "…")];
+    if (AD_MDC_JOB.total) meta.push("完成 " + (AD_MDC_JOB.finish || 0) + "/" + AD_MDC_JOB.total);
+    meta.push("原地整理，不移动源文件");
+    metaEl.textContent = meta.join(" · "); errEl.textContent = AD_MDC_JOB.error_message || "";
+    hideAll(); return;
+  }
+  if (state === "non_mdc"){
+    stEl.className = "vt mdc-none"; stEl.textContent = "非 MDC 库";
+    metaEl.textContent = ""; errEl.textContent = "";
+    hideAll(); return;
+  }
+  if (state !== "linked" || !d.mdc_id){
+    stEl.className = "vt mdc-none"; stEl.textContent = "未关联 MDC";
+    metaEl.textContent = "可原地加入 MDC 刮削，不移动文件"; errEl.textContent = "";
+    hideAll();
+    if (addBtn){ addBtn.style.display = ""; addBtn.disabled = false; addBtn.textContent = "加入 MDCNG 刮削"; }
+    return;
+  }
+  const st = d.mdc_status == null ? null : Number(d.mdc_status);
+  stEl.className = adMdcClass(st); stEl.textContent = "MDC " + adMdcLabel(st);
+  const meta = ["任务 #" + d.mdc_id];
+  if (d.mdc_number) meta.push("番号 " + d.mdc_number);
+  if (st != null) meta.push("状态 " + (MDC_ST[st] || st));
+  if (d.mdc_stage != null) meta.push("阶段 " + d.mdc_stage);
+  metaEl.textContent = meta.join(" · ");
+  errEl.textContent = d.mdc_error ? ("错误：" + d.mdc_error) : "";
+  hideAll();
+  if (openBtn) openBtn.style.display = "";
+  if (restartBtn){
+    restartBtn.style.display = "";
+    const busy = st === 0 || st === 1 || st === 3 || st === 4;
+    restartBtn.disabled = !!busy;
+    restartBtn.textContent = busy ? "处理中…" : (st === -1 || st === -2 ? "重试刮削" : "重新刮削");
+  }
+}
+function adStopMdcPoll(){
+  if (AD_MDC_TIMER){ clearInterval(AD_MDC_TIMER); AD_MDC_TIMER = null; }
+}
+function adStartMdcPoll(){
+  adStopMdcPoll();
+  const d = ADETAIL;
+  if (!d || !d.mdc_lib || d.mdc_state !== "linked" || !d.mdc_id) return;
+  let st = d.mdc_status == null ? null : Number(d.mdc_status);
+  if (!(st === 0 || st === 1 || st === 3 || st === 4)) return;
+  const id = d.id, tid = d.mdc_id;
+  let prev = st;
+  const tick = async () => {
+    if (!ADETAIL || ADETAIL.id !== id || !$("admodal") || !$("admodal").classList.contains("show")){ adStopMdcPoll(); return; }
+    try {
+      const t = await api("/api/mdc/task?id=" + encodeURIComponent(tid));
+      if (!ADETAIL || ADETAIL.id !== id) return;
+      ADETAIL.mdc_status = t.status;
+      ADETAIL.mdc_stage = t.stage;
+      ADETAIL.mdc_error = t.error_message || "";
+      if (t.number) ADETAIL.mdc_number = t.number;
+      ADETAIL.mdc_state = "linked";
+      adRenderMdc();
+      const ns = Number(t.status);
+      if (ns === 2 && prev !== 2){ adStopMdcPoll(); await adAfterMdcDone(id); return; }
+      if (ns === -1 || ns === -2 || ns === 5){ adStopMdcPoll(); return; }
+      prev = ns;
+    } catch(e){ /* 轮询失败等下一次 */ }
+  };
+  AD_MDC_TIMER = setInterval(tick, 2000);
+}
+async function adAfterMdcDone(id){
+  try {
+    await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+    ELIB_CACHE.clear();
+    loadEmby();
+    const d = await api("/api/emby/detail?id=" + encodeURIComponent(id));
+    if (!ADETAIL || ADETAIL.id !== id) return;
+    ADETAIL = d;
+    if (AD_PLAY){
+      AD_PLAY.versions = d.versions || AD_PLAY.versions;
+      AD_PLAY.poster = d.poster;
+    }
+    $("adPlot").textContent = d.plot || "（无简介）";
+    adUpdateHeader();
+    adRenderMdc();
+    toast("MDCNG 刮削完成，已刷新当前条目");
+  } catch(e){ toast("MDC 完成但刷新失败：" + e.message, true); }
+}
+function adStartJobPoll(jobId, id){
+  adStopMdcPoll();
+  if (!jobId){
+    // 极端情况下没拿到 job_id：轮询当前条目，等 MDC 任务出现后刷新
+    const tick = async () => {
+      if (!ADETAIL || ADETAIL.id !== id || !$("admodal") || !$("admodal").classList.contains("show")){ adStopMdcPoll(); AD_MDC_JOB = null; return; }
+      try {
+        const d = await api("/api/emby/detail?id=" + encodeURIComponent(id));
+        if (!ADETAIL || ADETAIL.id !== id) return;
+        if (d.mdc_state === "linked" && d.mdc_id){
+          adStopMdcPoll(); AD_MDC_JOB = null;
+          await adAfterMdcDone(id);
+        }
+      } catch(e){}
+    };
+    AD_MDC_TIMER = setInterval(tick, 2000);
+    return;
+  }
+  const tick = async () => {
+    if (!ADETAIL || ADETAIL.id !== id || !$("admodal") || !$("admodal").classList.contains("show")){ adStopMdcPoll(); AD_MDC_JOB = null; return; }
+    try {
+      const j = await api("/api/mdc/job?id=" + encodeURIComponent(jobId));
+      if (!ADETAIL || ADETAIL.id !== id) return;
+      if (AD_MDC_JOB && AD_MDC_JOB.jobId === jobId){
+        AD_MDC_JOB.status = Number(j.status || 0);
+        AD_MDC_JOB.finish = Number(j.finish_count || 0);
+        AD_MDC_JOB.total = Number(j.total_count || 0);
+        AD_MDC_JOB.error = Number(j.error_count || 0);
+        AD_MDC_JOB.error_message = j.error_message || "";
+        adRenderMdc();
+      }
+      const st = Number(j.status);
+      if (st === 2){
+        adStopMdcPoll();
+        const failed = Number(j.error_count || 0) > 0 || !!j.error_message;
+        const skipped = Number(j.skip_count || 0) > 0 && Number(j.finish_count || 0) === 0;
+        AD_MDC_JOB = null;
+        await adAfterMdcDone(id);
+        if (failed) toast("MDCNG 刮削有失败项，请查看任务", true);
+        else if (skipped) toast("MDCNG 已跳过（可能已有 NFO）");
+      } else if (st < 0){
+        adStopMdcPoll();
+        if (ADETAIL && ADETAIL.id === id){
+          ADETAIL.mdc_error = j.error_message || "MDC 刮削失败";
+        }
+        AD_MDC_JOB = null;
+        if (ADETAIL && ADETAIL.id === id) adRenderMdc();
+        toast("MDCNG 刮削失败：" + (j.error_message || ("状态 " + st)), true);
+      }
+    } catch(e){ /* 轮询失败等下一次 */ }
+  };
+  AD_MDC_TIMER = setInterval(tick, 2000);
+  tick();
+}
+async function adMdcAdd(){
+  const d = ADETAIL; if (!d || d.mdc_lib === false) return;
+  const btn = $("adMdcAdd"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: d.id, action: "mdc_add" }) });
+    AD_MDC_JOB = { jobId: r.job_id || 0, itemId: d.id, status: 0, finish: 0, total: 0, error: 0, error_message: "" };
+    adRenderMdc();
+    toast(r.job_id ? `已加入 MDCNG 刮削 #${r.job_id}` : "已提交 MDCNG 刮削");
+    adStartJobPoll(r.job_id || 0, d.id);
+  } catch(e){
+    toast("加入 MDCNG 失败：" + e.message, true);
+    if (btn){ btn.disabled = false; btn.textContent = "加入 MDCNG 刮削"; }
+  }
+}
+async function adMdcRestart(){
+  const d = ADETAIL; if (!d || !d.mdc_id) return;
+  const btn = $("adMdcRestart"); const old = btn.textContent;
+  if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: d.id, action: "mdc_restart" }) });
+    d.mdc_state = "linked"; d.mdc_status = 1; if (r.mdc_id) d.mdc_id = r.mdc_id;
+    adRenderMdc(); adStartMdcPoll();
+    toast(`已提交 MDC 重刮 #${d.mdc_id}`);
+  } catch(e){
+    toast("重刮失败：" + e.message, true);
+    if (btn){ btn.disabled = false; btn.textContent = old; }
+  }
+}
+async function openAdminDetail(id){
+  const m = $("admodal"); if (!m) return;
+  const seq = ++AD_DETAIL_SEQ;
+  AD_PLAY_SEQ++;
+  m.classList.add("show");
+  ADETAIL = null; AD_PLAY = null; AD_VER = null; AD_MDC_JOB = null; destroyAdArt(); adStopMdcPoll();
+  $("adTitle").textContent = "加载中…"; $("adNow").style.display = "none"; $("adNow").textContent = "";
+  $("adBadges").innerHTML = ""; $("adMeta").innerHTML = ""; $("adPlot").textContent = "";
+  $("adVersHead").textContent = ""; $("adVers").innerHTML = ""; $("adPath").textContent = "";
+  if ($("adMdc")) $("adMdc").style.display = "none";
+  $("adFoot").textContent = "加载中…";
+  $("adPoster").removeAttribute("src");
+  try {
+    const d = await api("/api/emby/detail?id=" + encodeURIComponent(id));
+    if (seq !== AD_DETAIL_SEQ || !m.classList.contains("show")) return;
+    ADETAIL = d;
+    const vs = d.versions || [];
+    $("adPlot").textContent = d.plot || "（无简介）";
+    adUpdateHeader();
+    adStartMdcPoll();
+    const cur = vs.findIndex(v => v.current);
+    const first = vs[cur >= 0 ? cur : 0];
+    if (first) adPlayVersion(first);
+    else $("adFoot").textContent = "没有可播放的文件";
+  } catch(e){
+    if (seq !== AD_DETAIL_SEQ) return;
+    $("adTitle").textContent = "加载失败";
+    $("adFoot").textContent = e.message;
+  }
+}
+function closeAdminDetail(){
+  const m = $("admodal"); if (!m || !m.classList.contains("show")) return;
+  AD_DETAIL_SEQ++; AD_PLAY_SEQ++;
+  AD_MDC_JOB = null; destroyAdArt(); adStopMdcPoll();
+  m.classList.remove("show");
+  ADETAIL = null; AD_PLAY = null; AD_VER = null;
+}
 function closePlayer(){
   const m = $("pmodal"); if (!m || !m.classList.contains("show")) return;
   if (PLAYER) sendProgress(true);
@@ -735,7 +1482,13 @@ function bindPlayer(){
   const m = $("pmodal");
   if (m) m.addEventListener("click", e => { if (e.target === m) closePlayer(); });
   if ($("pclose")) $("pclose").onclick = closePlayer;
-  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closePlayer(); closeMdcDetail(); } });
+  const adm = $("admodal");
+  if (adm) adm.addEventListener("click", e => { if (e.target === adm) closeAdminDetail(); });
+  if ($("adClose")) $("adClose").onclick = closeAdminDetail;
+  if ($("adMdcOpen")) $("adMdcOpen").onclick = () => { if (ADETAIL && ADETAIL.mdc_id) openMdcDetail(ADETAIL.mdc_id); };
+  if ($("adMdcRestart")) $("adMdcRestart").onclick = adMdcRestart;
+  if ($("adMdcAdd")) $("adMdcAdd").onclick = adMdcAdd;
+  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closePlayer(); closeMdcDetail(); closeAdminDetail(); } });
 }
 
 /* ================= MDCNG detail modal ================= */
@@ -1306,15 +2059,18 @@ async function loadLogs(){
 }
 
 /* ================= Emby 媒体库（仅 JAV 27 库） ================= */
-const E = { lib:"", filter:"any", q:"", page:1, size:24, items:[], total:0 };
-const ETABS = [["any","全部缺失"],["overview","无源数据"],["poster","无海报"],["all","全部"]];
+const E = { lib:"", filter:"all", q:"", page:1, size:24, items:[], total:0 };
+const ETABS = [["all","全部"],["any","全部缺失"],["overview","无源数据"],["poster","无海报"]];
 let EOV = null;
+const ELIB_CACHE = new Map();
+let ELIB_REQ = 0, ELIB_CTL = null;
 
 async function renderEmby(){
   const c = $("content");
   c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">Emby 媒体库</div><div class="sub">对接 <b id="elibcnt">—</b> 个库（设置 → 媒体库管理里自定义）· 直读 Emby library.db · 手动补刮</div></div>
+    <div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">MMA 媒体库</div><div class="sub">对接 <b id="elibcnt">—</b> 个库（设置 → 媒体库管理里自定义）· 读取 MMA 自己的索引库 mma_catalog.db · 不依赖 Emby</div></div>
     <div class="tiles" id="embyTiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
+    <div class="panel" id="watchPanel" style="margin-bottom:14px"><div class="loading">监控状态加载中…</div></div>
     <div class="panel filterbar">
       <div class="statusTabs" id="etabs"></div>
       <div class="fright">
@@ -1330,10 +2086,10 @@ async function renderEmby(){
     <div class="pager" id="epager"></div>`;
   $("etabs").innerHTML = ETABS.map(([k, n]) => `<div class="stab ${E.filter===k?"active":""}" data-k="${k}">${n}</div>`).join("");
   $("etabs").querySelectorAll(".stab").forEach(t => t.onclick = () => { E.filter = t.dataset.k; E.page = 1; $("etabs").querySelectorAll(".stab").forEach(x => x.classList.toggle("active", x.dataset.k === E.filter)); loadEmby(); });
-  $("elib").onchange = e => { E.lib = e.target.value; E.page = 1; loadEmby(); };
+  $("elib").onchange = e => { E.lib = e.target.value; E.page = 1; syncEmbyLibActive(); loadEmby(); };
   let timer;
   $("eq").addEventListener("input", e => { clearTimeout(timer); timer = setTimeout(() => { E.q = e.target.value.trim(); E.page = 1; loadEmby(); }, 300); });
-  $("erefresh").onclick = () => { EOV = null; loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); };
+  $("erefresh").onclick = () => { EOV = null; ELIB_CACHE.clear(); loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); loadWatchStatus(); };
   await ensureLibs();
   if ($("elibcnt")) $("elibcnt").textContent = (LIBS.libraries || []).length;
   if ($("elibmgr")) $("elibmgr").onclick = () => {
@@ -1365,57 +2121,146 @@ async function renderEmby(){
   renderEmbyTiles();
   renderEmbyLibSelect();
   loadEmby();
+  startWatchPoll();
+}
+let WATCH_TIMER = null;
+function stopWatchPoll(){
+  if (WATCH_TIMER){ clearInterval(WATCH_TIMER); WATCH_TIMER = null; }
+}
+function startWatchPoll(){
+  stopWatchPoll();
+  loadWatchStatus();
+  WATCH_TIMER = setInterval(() => {
+    if (currentPage() !== "emby"){ stopWatchPoll(); return; }
+    loadWatchStatus();
+  }, 10000);
+}
+async function loadWatchStatus(){
+  const p = $("watchPanel"); if (!p) return;
+  try {
+    const d = await api("/api/catalog/watch/status");
+    renderWatchPanel(d);
+  } catch(e){
+    p.innerHTML = `<div class="empty">监控状态加载失败：${esc(e.message)}</div>`;
+  }
+}
+function renderWatchPanel(d){
+  const p = $("watchPanel"); if (!p) return;
+  const max = Number(d.max_user_watches) || 0;
+  const watches = Number(d.watches) || 0;
+  const pct = max ? Math.round(watches / max * 100) : 0;
+  const failed = d.failed || [];
+  const roots = d.roots || [];
+  const state = d.enabled ? `<span class="pill" style="margin-left:8px">运行中</span>` : `<span class="pill" style="margin-left:8px;color:var(--bad)">未运行</span>`;
+  const failHtml = failed.length
+    ? `<div style="margin-top:8px;font-size:12px;color:var(--bad);word-break:break-all">失败 watch：${failed.slice(0,5).map(f => `<code>${esc(f.path)}</code> (${f.attempts} 次)`).join(" · ")}${failed.length > 5 ? ` 等 ${failed.length} 个` : ""}</div>`
+    : "";
+  const errHtml = d.last_error ? `<div style="margin-top:6px;font-size:12px;color:var(--bad);word-break:break-all">最近错误：${esc(d.last_error)}${d.last_error_at ? " · " + esc(d.last_error_at) : ""}</div>` : "";
+  const rootsHtml = roots.length
+    ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim2);font-size:12px">媒体库根目录（${roots.length}）</summary><div style="margin-top:6px;font-size:12px;color:var(--dim2);word-break:break-all;line-height:1.7">${roots.map(r => `<code>${esc(r)}</code>`).join(" · ")}</div></details>`
+    : "";
+  p.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div><b>实时监控</b>${state}</div>
+      <div style="font-size:12px;color:var(--dim2)">inotify watch ${fmtNum(watches)} / ${fmtNum(max)}（${pct}%） · 重试 ${fmtNum(d.retries || 0)} · 事件 ${fmtNum(d.events || 0)}</div>
+    </div>
+    <div style="margin-top:6px;font-size:12px;color:var(--dim2)">媒体库根目录 ${fmtNum(roots.length)} 个 · 失败 ${fmtNum(d.failed_count || 0)} 个${d.started_at ? " · 启动 " + esc(d.started_at) : ""}${d.last_event ? " · 最近事件 " + esc(d.last_event) : ""}</div>
+    ${failHtml}${errHtml}${rootsHtml}`;
 }
 async function loadEmbyOverview(force){
-  try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : "")); } catch(e){ EOV = null; toast("Emby 概览加载失败：" + e.message, true); }
+  try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : "")); } catch(e){ EOV = null; toast("MMA 媒体库概览加载失败：" + e.message, true); }
 }
 function renderEmbyTiles(){
   const t = $("embyTiles"); if (!t) return;
   const d = EOV;
-  if (!d) { t.innerHTML = '<div class="empty" style="grid-column:1/-1">无法读取 Emby library.db</div>'; return; }
+  if (!d) { t.innerHTML = '<div class="empty" style="grid-column:1/-1">无法读取 MMA 索引库 mma_catalog.db</div>'; return; }
   const tile = (v, l, cls) => `<div class="tile ${cls||""}"><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
-  t.innerHTML = tile(d.total, "JAV 电影总数", "blue") + tile(d.no_overview, "无源数据（缺简介）", "") + tile(d.no_poster, "无海报", "bad") + tile((d.libs||[]).length, "已对接库数", "");
+  t.innerHTML = tile(d.total, "媒体总数", "blue") + tile(d.no_overview, "无源数据（缺简介）", "") + tile(d.no_poster, "无海报", "bad") + tile((d.libs||[]).length, "媒体库数", "");
 }
 function renderEmbyLibSelect(){
   const s = $("elib"); if (!s || !EOV) return;
   s.innerHTML = `<option value="">全部 ${(EOV.libs||[]).length} 库</option>` + (EOV.libs||[]).map(l => `<option value="${esc(l.name)}" ${E.lib===l.name?"selected":""}>${esc(l.name)} (${fmtNum(l.total)})</option>`).join("");
   const row = $("elibrow"); if (!row) return;
   row.innerHTML = (EOV.libs||[]).map(l => `<div class="elib ${E.lib===l.name?"active":""}" data-lib="${esc(l.name)}" title="缺源数据 ${l.no_overview} · 缺海报 ${l.no_poster}">${esc(l.name.replace("小姐姐",""))}<b>${fmtNum(l.total)}</b></div>`).join("");
-  row.querySelectorAll(".elib").forEach(x => x.onclick = () => { E.lib = E.lib === x.dataset.lib ? "" : x.dataset.lib; E.page = 1; $("elib").value = E.lib; renderEmbyLibSelect(); loadEmby(); });
+  row.querySelectorAll(".elib").forEach(x => x.onclick = () => { E.lib = E.lib === x.dataset.lib ? "" : x.dataset.lib; E.page = 1; syncEmbyLibActive(); loadEmby(); });
+}
+function syncEmbyLibActive(){
+  const row = $("elibrow");
+  if (row) row.querySelectorAll(".elib").forEach(x => x.classList.toggle("active", x.dataset.lib === E.lib));
+  const s = $("elib");
+  if (s) s.value = E.lib;
+}
+function mdcCardTag(it){
+  if (!CAP.mdc) return "";
+  if (!it.local) return it.mdc_id ? `<span class="vt">MDC #${it.mdc_id}</span>` : "";
+  if (it.mdc_lib === false) return '<span class="vt mdc-none">非 MDC 库</span>';
+  if (it.mdc_state === "unlinked" || !it.mdc_id) return '<span class="vt mdc-none">未关联 MDC</span>';
+  const st = Number(it.mdc_status);
+  const label = st === 2 ? "MDC 已刮削" : ((st === -1 || st === -2) ? "MDC 失败" : ((st === 0 || st === 1 || st === 3 || st === 4) ? "MDC 进行中" : ("MDC " + (MDC_ST[st] || st))));
+  return `<span class="${adMdcClass(st)}" title="MDC #${it.mdc_id}">${esc(label)}</span>`;
 }
 function embyCard(it){
   const badges = `${!it.has_poster ? '<span class="badge errb">无海报</span>' : ""}${!it.has_overview ? '<span class="badge ltx" style="left:6px;right:auto;background:#6b7280">无源数据</span>' : ""}`;
+  const typeTag = it.is_series ? `<span class="tag">剧集 · ${fmtNum(it.episode_count || 0)} 集</span>` : '<span class="tag">影片</span>';
+  const acts = it.local
+    ? '<button data-eact="open" title="在后台内嵌查看详情并播放">查看详情</button>'
+    : `<button data-eact="refresh" title="Emby 重新刮削（走 Emby 插件 MovieDb/MetaTube/ThePornDB）">Emby 刷新</button>
+        <button data-eact="nfo_push" title="把目录 NFO 的简介/类型写回 Emby">NFO 回写</button>
+        ${(CAP.mdc && it.mdc_id) ? '<button data-eact="mdc_restart" title="让 MDC 重刮这条任务">MDC 重刮</button>' : ""}`;
   return `<div class="card" data-eid="${esc(it.id)}">
     <div class="thumb"><img src="${esc(it.poster)}" loading="lazy" onerror="this.remove()">${badges}</div>
     <div class="body">
       <div class="num" title="${esc(it.name)}">${esc(it.name || "(无名称)")}</div>
-      <div class="chips"><span class="tag">${esc(it.lib)}</span>${it.has_nfo ? '<span class="vt sub">有NFO</span>' : '<span class="vt cen">无NFO</span>'}${it.has_poster_file ? '<span class="vt res">有海报文件</span>' : '<span class="vt cen">无海报文件</span>'}${(CAP.mdc && it.mdc_id) ? `<span class="vt">MDC #${it.mdc_id}</span>` : ""}</div>
+      <div class="chips"><span class="tag">${esc(it.lib)}</span>${typeTag}${it.has_nfo ? '<span class="vt sub">有NFO</span>' : '<span class="vt cen">无NFO</span>'}${it.has_poster_file ? '<span class="vt res">有海报文件</span>' : '<span class="vt cen">无海报文件</span>'}${mdcCardTag(it)}</div>
       <div class="line wrap" title="${esc(it.folder)}"><span class="pl">目录：</span>${brk(it.folder)}</div>
       <div class="line wrap" title="${esc(it.path)}"><span class="pl">文件：</span>${brk(it.path.split("/").pop())}</div>
-      <div class="acts">
-        <button data-eact="refresh" title="Emby 重新刮削（走 Emby 插件 MovieDb/MetaTube/ThePornDB）">Emby 刷新</button>
-        <button data-eact="nfo_push" title="把目录 NFO 的简介/类型写回 Emby">NFO 回写</button>
-        ${(CAP.mdc && it.mdc_id) ? '<button data-eact="mdc_restart" title="让 MDC 重刮这条任务">MDC 重刮</button>' : ""}
-      </div>
+      <div class="acts">${acts}</div>
     </div>
   </div>`;
 }
 async function loadEmby(){
+  const seq = ++ELIB_REQ;
+  if (ELIB_CTL){ try { ELIB_CTL.abort(); } catch(_){} }
+  const ctl = new AbortController(); ELIB_CTL = ctl;
   const p = new URLSearchParams({ lib:E.lib, filter:E.filter, q:E.q, page:E.page, size:E.size });
+  const key = p.toString();
+  const wrap = $("elistWrap");
+  const hit = ELIB_CACHE.get(key);
+  if (hit && Date.now() - hit.at < 60000){ renderEmbyList(hit.data); return; }
+  if (wrap){
+    if (!wrap.querySelector(".card")) wrap.innerHTML = '<div class="loading">加载中…</div>';
+    else wrap.style.opacity = ".55";
+  }
   try {
-    const d = await api("/api/emby/items?" + p);
-    E.items = d.items; E.total = d.total;
-    const wrap = $("elistWrap");
-    wrap.innerHTML = d.items.length ? `<div class="grid">${d.items.map(embyCard).join("")}</div>` : '<div class="empty">没有匹配的条目</div>';
-    wrap.querySelectorAll(".card").forEach(card => {
-      const id = card.dataset.eid;
-      card.querySelectorAll(".acts button").forEach(b => b.onclick = e => { e.stopPropagation(); embyAction(id, b.dataset.eact, b); });
+    const d = await api("/api/emby/items?" + p, { signal: ctl.signal });
+    if (seq !== ELIB_REQ) return;
+    ELIB_CACHE.set(key, { at: Date.now(), data: d });
+    if (ELIB_CACHE.size > 40) ELIB_CACHE.delete(ELIB_CACHE.keys().next().value);
+    renderEmbyList(d);
+  } catch(e){
+    if (e.name === "AbortError" || seq !== ELIB_REQ) return;
+    if (wrap) wrap.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`;
+  } finally {
+    if (seq === ELIB_REQ && wrap) wrap.style.opacity = "";
+  }
+}
+function renderEmbyList(d){
+  E.items = d.items; E.total = d.total;
+  const wrap = $("elistWrap"); if (!wrap) return;
+  wrap.innerHTML = d.items.length ? `<div class="grid">${d.items.map(embyCard).join("")}</div>` : '<div class="empty">没有匹配的条目</div>';
+  wrap.querySelectorAll(".card").forEach(card => {
+    const id = card.dataset.eid;
+    card.onclick = e => { if (e.target.closest(".acts")) return; openAdminDetail(id); };
+    card.querySelectorAll(".acts button").forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      if (b.dataset.eact === "open"){ openAdminDetail(id); return; }
+      embyAction(id, b.dataset.eact, b);
     });
-    const pages = Math.max(1, Math.ceil(E.total / E.size));
-    $("epager").innerHTML = `<button class="btn" id="eprev" ${E.page<=1?"disabled":""}>上一页</button><span>${E.page} / ${pages} · 共 ${fmtNum(E.total)} 条</span><button class="btn" id="enext" ${E.page>=pages?"disabled":""}>下一页</button>`;
-    $("eprev").onclick = () => { if (E.page > 1){ E.page--; loadEmby(); window.scrollTo(0,0); } };
-    $("enext").onclick = () => { if (E.page < pages){ E.page++; loadEmby(); window.scrollTo(0,0); } };
-  } catch(e){ $("elistWrap").innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; }
+  });
+  const pages = Math.max(1, Math.ceil(E.total / E.size));
+  $("epager").innerHTML = `<button class="btn" id="eprev" ${E.page<=1?"disabled":""}>上一页</button><span>${E.page} / ${pages} · 共 ${fmtNum(E.total)} 条</span><button class="btn" id="enext" ${E.page>=pages?"disabled":""}>下一页</button>`;
+  $("eprev").onclick = () => { if (E.page > 1){ E.page--; loadEmby(); window.scrollTo(0,0); } };
+  $("enext").onclick = () => { if (E.page < pages){ E.page++; loadEmby(); window.scrollTo(0,0); } };
 }
 async function embyAction(id, act, btn){
   const old = btn ? btn.textContent : "";
@@ -1461,6 +2306,7 @@ function initRealtime(){
     t = setTimeout(() => {
       const pg = currentPage();
       const sy = window.scrollY;
+      ELIB_CACHE.clear();
       route();
       setTimeout(() => window.scrollTo(0, sy), 400);
       if (pg === "overview" || pg === "emby") setTimeout(() => window.scrollTo(0, sy), 1200);

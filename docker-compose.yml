@@ -1,6 +1,6 @@
 services:
   mma:
-    image: whp9049/mma-workbench:1.01.6
+    image: whp9049/mma-workbench:1.01.7
     container_name: mma
     restart: unless-stopped
     # SMB 路径需要在容器内挂载 CIFS
@@ -10,6 +10,9 @@ services:
       - "9212:9212"
     environment:
       TZ: Asia/Shanghai
+      # ---- 可选：开启服务端登录（推荐，两行同时设置才启用）----
+      # MMA_AUTH_USER: admin
+      # MMA_AUTH_PASS: change-me
       # ---- 可选：接入现有 Emby 数据库（只读）----
       # MMA_EMBY_DB: /emby/library.db
       # MMA_EMBY_AUTH_DB: /emby/authentication.db

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -241,18 +242,47 @@ func handleEmbyStream(w http.ResponseWriter, r *http.Request) {
 		sendErr(w, 400, "bad id")
 		return
 	}
-	eu, _ := url.Parse(EmbyURL)
-	scheme, host := "http", "127.0.0.1:8096"
-	if eu != nil && eu.Host != "" {
-		if eu.Scheme != "" {
-			scheme = eu.Scheme
-		}
-		host = eu.Host
+	tok := embyToken()
+	if tok == "" {
+		sendErr(w, 502, "emby token unavailable")
+		return
 	}
-	loc := fmt.Sprintf("%s://%s/Videos/%s/stream?Static=true&MediaSourceId=%s&api_key=%s", scheme, host, iid, url.QueryEscape(msid), url.QueryEscape(embyToken()))
-	w.Header().Set("Location", loc)
-	w.Header().Set("Content-Length", "0")
-	w.WriteHeader(302)
+	base := strings.TrimRight(EmbyURL, "/")
+	if base == "" {
+		base = "http://127.0.0.1:8096"
+	}
+	up := fmt.Sprintf("%s/Videos/%s/stream?Static=true&MediaSourceId=%s&api_key=%s", base, iid, url.QueryEscape(msid), url.QueryEscape(tok))
+	method := http.MethodGet
+	if r.Method == http.MethodHead {
+		method = http.MethodHead
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, up, nil)
+	if err != nil {
+		sendErr(w, 502, "upstream request failed")
+		return
+	}
+	if rng := r.Header.Get("Range"); rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	req.Header.Set("Accept", "*/*")
+	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil || resp == nil {
+		sendErr(w, 502, "upstream error")
+		return
+	}
+	defer resp.Body.Close()
+	for _, h := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified", "ETag"} {
+		if v := resp.Header.Get(h); v != "" {
+			w.Header().Set(h, v)
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(resp.StatusCode)
+	if method == http.MethodHead {
+		return
+	}
+	_, _ = io.Copy(w, resp.Body)
 }
 
 // ---------------- 本地文件流（Range） ----------------
@@ -398,6 +428,30 @@ func cdnOpen(rawURL, rng string) (*http.Response, error) {
 	return cl.Do(req)
 }
 
+func localHostName(host string) bool {
+	h := strings.ToLower(strings.Trim(host, "[]"))
+	if h == "localhost" || h == "127.0.0.1" || h == "::1" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func proxyHostAllowed(pu *url.URL) bool {
 	host := strings.ToLower(pu.Hostname())
 	if len(ProxyAllow) > 0 {
@@ -410,8 +464,14 @@ func proxyHostAllowed(pu *url.URL) bool {
 	if u, err := url.Parse(PSURL); err == nil && strings.EqualFold(u.Host, pu.Host) {
 		return true
 	}
+	// 兼容 .strm 里写成本机局域网 IP 的 strm302 地址；仅允许本机地址，不再对任意 host:8080 放行。
 	if pu.Port() == "8080" && strings.Contains(pu.Path, "/api/strm302/") {
-		return true
+		if u, err := url.Parse(PSURL); err == nil && strings.EqualFold(u.Hostname(), pu.Hostname()) {
+			return true
+		}
+		if localHostName(pu.Hostname()) {
+			return true
+		}
 	}
 	return false
 }
@@ -493,6 +553,7 @@ func handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ticks := intval(req["ticks"])
+	durTicks := intval(req["duration_ticks"])
 	ver := str(req["ver"])
 	stopped, _ := req["stopped"].(bool)
 	if stopped {
@@ -501,7 +562,7 @@ func handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 		progSet(iid, ver, ticks)
 	}
 	if catalogUsableNow() && catalogItemByPublic(iid) != nil {
-		catalogProgressSave(iid, ver, ticks, stopped)
+		catalogProgressSave(iid, ver, ticks, durTicks, stopped)
 		sendJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
 		return
 	}
@@ -649,9 +710,33 @@ func handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 			embyAPI(fmt.Sprintf("/Items/%s", iid), "POST", nil, dto, 60*time.Second)
 		}
 		sendJSON(w, 200, map[string]any{"ok": true, "changed": changed, "nfo": str(nfo["file"]), "empty_plot": plot == ""})
+	case "mdc_add":
+		if !features.Mdc {
+			sendErr(w, 400, "MDCNG 未启用")
+			return
+		}
+		if !catalogUsableNow() || catalogItemByPublic(iid) == nil {
+			sendErr(w, 404, "item not found")
+			return
+		}
+		code, body, errMsg, jobID := mdcAddCatalogItem(iid)
+		if errMsg != "" {
+			sendJSON(w, code, map[string]any{"error": errMsg, "body": body})
+			return
+		}
+		sendJSON(w, 200, map[string]any{"ok": true, "job_id": jobID, "code": code, "body": body})
 	case "mdc_restart":
 		if !features.Mdc {
 			sendErr(w, 400, "MDCNG 未启用")
+			return
+		}
+		if catalogUsableNow() && catalogItemByPublic(iid) != nil {
+			code, body, errMsg, tid := mdcRestartCatalogItem(iid)
+			if errMsg != "" {
+				sendJSON(w, code, map[string]any{"error": errMsg, "body": body})
+				return
+			}
+			sendJSON(w, 200, map[string]any{"ok": true, "mdc_id": tid, "code": code, "body": body})
 			return
 		}
 		row, _ := queryOne(EmbyDB, "select Path from MediaItems where Id = ?", iid)

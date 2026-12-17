@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -30,6 +31,7 @@ var (
 	embyPathMu    sync.RWMutex
 	embyPathCache map[string]bool
 	embyPathReady bool
+	watchErrLogs  int32
 )
 
 func initLocalIndex() {
@@ -515,7 +517,11 @@ func addWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int) {
 		return
 	}
 	if dirExists(root) {
-		_ = w.Add(root)
+		if err := w.Add(root); err != nil {
+			if n := atomic.AddInt32(&watchErrLogs, 1); n <= 5 {
+				log.Printf("[catalog] watch add %s: %v", root, err)
+			}
+		}
 	}
 	if depth == maxDepth {
 		return

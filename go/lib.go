@@ -342,10 +342,11 @@ func folderPlay(libname, rel, verFile string) (map[string]any, error) {
 	if name == "" {
 		name = filepath.Base(folder)
 	}
+	vcodec, acodec, tag := probeMediaCodec(hp)
 	return map[string]any{
 		"ok": true, "id": curID, "kind": "folder", "lib": libname, "rel": rel,
-		"name": name, "src": src, "codec": "", "acodec": "", "width": 0, "height": 0,
-		"container": strings.TrimPrefix(strings.ToLower(filepath.Ext(hp)), "."),
+		"name": name, "src": src, "codec": vcodec, "acodec": acodec, "codec_tag": tag, "width": 0, "height": 0,
+		"container":      strings.TrimPrefix(strings.ToLower(filepath.Ext(hp)), "."),
 		"duration_ticks": 0, "position_ticks": pos, "file": filepath.Base(hp),
 		"versions": folderItemVersions(it), "offline": true, "playlist": playlist, "index": idx,
 		"subtitles": subtitleListForPlay(hp, "", libname, rel),

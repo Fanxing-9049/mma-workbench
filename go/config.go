@@ -468,6 +468,7 @@ func handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	catalogSyncLibrariesAsync()
+	catalogWatchRefresh()
 	for _, l := range out {
 		o, ok := oldLibs[l.Name]
 		if !ok || o.Path != l.Path || o.Source != l.Source {
@@ -487,6 +488,58 @@ func handleLibsPost(w http.ResponseWriter, r *http.Request) {
 	libScanMu.Lock()
 	libScan = map[string]libScanEntry{}
 	libScanMu.Unlock()
+	sendJSON(w, 200, map[string]any{"libraries": getLibraries()})
+}
+
+func handleLibsReorder(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		sendErr(w, 405, "method not allowed")
+		return
+	}
+	var req map[string]any
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&req); err != nil {
+		sendErr(w, 400, "bad request")
+		return
+	}
+	raw, ok := req["names"]
+	if !ok {
+		sendErr(w, 400, "missing names")
+		return
+	}
+	arr, ok := raw.([]any)
+	if !ok {
+		sendErr(w, 400, "bad names")
+		return
+	}
+	cur := getLibraries()
+	byName := map[string]Library{}
+	for _, l := range cur {
+		byName[l.Name] = l
+	}
+	if len(arr) != len(cur) {
+		sendErr(w, 400, "names 必须包含全部媒体库")
+		return
+	}
+	out := make([]Library, 0, len(cur))
+	seen := map[string]bool{}
+	for _, x := range arr {
+		nm := str(x)
+		l, ok := byName[nm]
+		if !ok {
+			sendErr(w, 400, "未知媒体库: "+nm)
+			return
+		}
+		if seen[nm] {
+			sendErr(w, 400, "重复媒体库: "+nm)
+			return
+		}
+		seen[nm] = true
+		out = append(out, l)
+	}
+	if err := saveLibraries(out); err != nil {
+		sendErr(w, 500, "write config failed")
+		return
+	}
 	sendJSON(w, 200, map[string]any{"libraries": getLibraries()})
 }
 
@@ -515,14 +568,18 @@ func displayToHost(p string) (string, string) {
 	if p == "" {
 		p = "/"
 	}
+	if strings.ContainsRune(p, '\x00') {
+		return "", ""
+	}
+	p = filepath.Clean(p)
 	if p == "/" {
 		return "/", "/"
 	}
 	if strings.HasPrefix(p, "/vol") || strings.HasPrefix(p, "/mnt") || strings.HasPrefix(p, "/srv") {
-		return strings.TrimRight(p, "/"), strings.TrimRight(p, "/")
+		return p, p
 	}
 	if hp, ok := hostPath(p + "/"); ok {
-		return strings.TrimRight(p, "/"), strings.TrimRight(hp, "/")
+		return p, strings.TrimRight(hp, "/")
 	}
 	return "", ""
 }

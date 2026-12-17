@@ -77,6 +77,9 @@ CREATE TABLE IF NOT EXISTS item(
 CREATE INDEX IF NOT EXISTS idx_cat_item_lib_date ON item(library_id, date_created DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_cat_item_num ON item(num);
 CREATE INDEX IF NOT EXISTS idx_cat_item_sort ON item(library_id, sort_title);
+CREATE INDEX IF NOT EXISTS idx_cat_item_lib_sort ON item(library_id, deleted_at, sort_title, id);
+CREATE INDEX IF NOT EXISTS idx_cat_item_del_sort ON item(deleted_at, sort_title, id);
+CREATE INDEX IF NOT EXISTS idx_cat_item_flags ON item(deleted_at, library_id, has_poster, has_overview);
 CREATE INDEX IF NOT EXISTS idx_cat_item_pub ON item(public_id);
 CREATE TABLE IF NOT EXISTS media_file(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -411,14 +414,8 @@ func catalogBootstrap() {
 		}
 	}
 	catalogRecomputeStats()
-	if atomic.LoadInt32(&catalogBulkDirty) == 1 {
-		catalogWriteMu.Lock()
-		_, _ = catalogDB.Exec("delete from item_fts")
-		_, _ = catalogDB.Exec("insert into item_fts(rowid,title,num) select id,title,num from item where deleted_at=0")
-		catalogWriteMu.Unlock()
-		atomic.StoreInt32(&catalogBulkDirty, 0)
-		log.Printf("[catalog] fts rebuilt")
-	}
+	atomic.StoreInt32(&catalogBulkDirty, 0)
+	catalogFtsEnsure()
 	if !done {
 		catalogSetMeta("bootstrap_done", "1")
 		catalogSetMeta("bootstrap_at", strconv.FormatInt(time.Now().Unix(), 10))
@@ -434,10 +431,77 @@ func catalogItemTotal() int64 {
 	return n
 }
 
+const catalogFtsVersion = "2"
+
+// catalogFtsRebuildAll 全量重建 FTS；批量扫描期间会跳过逐条写 FTS，扫描结束后必须重建。
+func catalogFtsRebuildAll() {
+	if catalogDB == nil {
+		return
+	}
+	start := time.Now()
+	catalogWriteMu.Lock()
+	tx, err := catalogDB.Begin()
+	if err == nil {
+		_, _ = tx.Exec("delete from item_fts")
+		_, _ = tx.Exec("insert into item_fts(rowid,title,num) select id,coalesce(title,''),coalesce(num,'') from item where deleted_at=0")
+		if e := tx.Commit(); e != nil {
+			err = e
+		}
+	}
+	catalogWriteMu.Unlock()
+	if err != nil {
+		log.Printf("[catalog] fts rebuild failed: %v", err)
+		return
+	}
+	catalogItemsCacheClear()
+	log.Printf("[catalog] fts rebuilt all in %s", time.Since(start).Round(time.Millisecond))
+}
+
+func catalogFtsRebuildLibrary(libID int64) {
+	if catalogDB == nil || libID == 0 {
+		return
+	}
+	catalogWriteMu.Lock()
+	tx, err := catalogDB.Begin()
+	if err == nil {
+		_, _ = tx.Exec("delete from item_fts where rowid in (select id from item where library_id=?)", libID)
+		_, _ = tx.Exec("insert into item_fts(rowid,title,num) select id,coalesce(title,''),coalesce(num,'') from item where deleted_at=0 and library_id=?", libID)
+		if e := tx.Commit(); e != nil {
+			err = e
+		}
+	}
+	catalogWriteMu.Unlock()
+	if err != nil {
+		log.Printf("[catalog] fts rebuild lib %d failed: %v", libID, err)
+		return
+	}
+	catalogItemsCacheClear()
+}
+
+// catalogFtsEnsure 启动时核对 FTS 与 item 数量，修复旧版本批量重扫留下的缺行。
+func catalogFtsEnsure() {
+	if catalogDB == nil {
+		return
+	}
+	need := catalogMeta("fts_version") != catalogFtsVersion
+	if !need {
+		var active, fts int64
+		_ = catalogDB.QueryRow("select count(*) from item where deleted_at=0").Scan(&active)
+		_ = catalogDB.QueryRow("select count(*) from item_fts").Scan(&fts)
+		need = active != fts
+	}
+	if !need {
+		return
+	}
+	catalogFtsRebuildAll()
+	catalogSetMeta("fts_version", catalogFtsVersion)
+}
+
 func catalogRecomputeStats() {
 	if catalogDB == nil {
 		return
 	}
+	catalogItemsCacheClear()
 	catalogWriteMu.Lock()
 	defer catalogWriteMu.Unlock()
 	now := time.Now().Unix()
@@ -453,6 +517,7 @@ func catalogUpdateLibStat(libID int64) {
 	if catalogDB == nil || libID == 0 {
 		return
 	}
+	catalogItemsCacheClear()
 	catalogWriteMu.Lock()
 	defer catalogWriteMu.Unlock()
 	_, _ = catalogDB.Exec(`insert into lib_stat(library_id,total,no_poster,no_overview,updated_at)
@@ -732,21 +797,226 @@ func catalogIndexFolder(lib Library, folder string, force, emit bool) (bool, err
 	if libID == 0 {
 		return false, nil
 	}
+	oldFileCount := 0
+	if emit {
+		relDir, rerr := filepath.Rel(libraryHostRoot(lib), folder)
+		if rerr == nil && !strings.HasPrefix(relDir, "..") {
+			if relDir == "." {
+				relDir = "."
+			}
+			_ = catalogDB.QueryRow(`select count(*) from media_file where item_id=(select id from item where library_id=? and rel_dir=? and deleted_at=0 limit 1)`, libID, relDir).Scan(&oldFileCount)
+		}
+	}
 	catalogWriteMu.Lock()
-	defer catalogWriteMu.Unlock()
 	tx, err := catalogDB.Begin()
 	if err != nil {
+		catalogWriteMu.Unlock()
 		return false, err
 	}
-	isNew, err := catalogIndexFolderTx(tx, libID, lib, folder, force, emit, false)
+	isNew, err := catalogIndexFolderTx(tx, libID, lib, folder, force, false, false)
 	if err != nil {
 		_ = tx.Rollback()
+		catalogWriteMu.Unlock()
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {
+		catalogWriteMu.Unlock()
 		return false, err
 	}
+	catalogWriteMu.Unlock()
+	catalogItemsCacheClear()
+	if emit {
+		catalogAfterFolderIndex(lib, folder, isNew, oldFileCount)
+	}
 	return isNew, nil
+}
+
+// catalogAfterFolderIndex 在事务提交后广播 SSE，避免前端收到事件后查到未提交的旧数据。
+func catalogAfterFolderIndex(lib Library, folder string, isNew bool, oldFileCount int) {
+	root := libraryHostRoot(lib)
+	rel, err := filepath.Rel(root, folder)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return
+	}
+	if rel == "." {
+		rel = "."
+	}
+	libID := catalogLibraryID(lib.Name)
+	rows := catalogQueryMaps(`select i.id, i.public_id, i.title, i.num, i.overview, i.poster_ver,
+		(select count(*) from media_file mf where mf.item_id=i.id) as files
+		from item i where i.library_id=? and i.rel_dir=? and i.deleted_at=0 limit 1`, libID, rel)
+	if len(rows) == 0 {
+		return
+	}
+	r := rows[0]
+	pub := str(r["public_id"])
+	title := str(r["title"])
+	num := str(r["num"])
+	posterURL := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(r["poster_ver"]))
+	action := "updated"
+	if isNew {
+		action = "added"
+	}
+	sseBroadcast("item", map[string]any{
+		"action": action, "id": pub, "lib": lib.Name, "num": num, "name": title, "poster": posterURL, "ts": time.Now().Unix(),
+	})
+	if isNew {
+		posterPath := catalogArtworkPath(pub, "poster")
+		go notifyItemEvent(intval(r["id"]), pub, "new_item", title, lib.Name, num, posterPath, str(r["overview"]))
+	} else if oldFileCount > 0 && int(intval(r["files"])) > oldFileCount {
+		posterPath := catalogArtworkPath(pub, "poster")
+		go notifyItemEvent(intval(r["id"]), pub, "new_episode", title, lib.Name, num, posterPath, str(r["overview"]))
+	}
+	homeCacheInvalidatePrefix("hero:")
+	homeCacheInvalidatePrefix("latest:")
+}
+
+func catalogSoftDeleteFolder(lib *Library, folder string) {
+	if lib == nil {
+		return
+	}
+	root := libraryHostRoot(*lib)
+	rel, err := filepath.Rel(root, folder)
+	if err != nil || strings.HasPrefix(rel, "..") || rel == "." {
+		return
+	}
+	libID := catalogSyncLibraryRow(*lib)
+	rows := catalogQueryMaps(`select public_id,title,num from item where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ?)`, libID, rel, rel+"/%")
+	if len(rows) == 0 {
+		return
+	}
+	catalogWriteMu.Lock()
+	_, _ = catalogDB.Exec("update item set deleted_at=? where library_id=? and deleted_at=0 and (rel_dir=? or rel_dir like ?)", time.Now().Unix(), libID, rel, rel+"/%")
+	_, _ = catalogDB.Exec("delete from item_fts where rowid in (select id from item where library_id=? and (rel_dir=? or rel_dir like ?))", libID, rel, rel+"/%")
+	catalogWriteMu.Unlock()
+	catalogUpdateLibStat(libID)
+	for _, r := range rows {
+		sseBroadcast("item", map[string]any{
+			"action": "removed", "id": str(r["public_id"]), "lib": lib.Name, "num": str(r["num"]), "name": str(r["title"]), "ts": time.Now().Unix(),
+		})
+	}
+	homeCacheInvalidatePrefix("hero:")
+	homeCacheInvalidatePrefix("latest:")
+	homeCacheInvalidatePrefix("continue:")
+}
+
+func catalogReindexOrDelete(lib *Library, folder string) {
+	if lib == nil {
+		return
+	}
+	if !dirExists(folder) {
+		catalogSoftDeleteFolder(lib, folder)
+		return
+	}
+	if dirHasVideo(folder) {
+		_, _ = catalogIndexFolder(*lib, folder, true, true)
+		catalogUpdateLibStat(catalogLibraryID(lib.Name))
+		return
+	}
+	found := false
+	walkDepth(folder, 0, 3, func(d string) {
+		if dirHasVideo(d) {
+			found = true
+			_, _ = catalogIndexFolder(*lib, d, true, true)
+		}
+	})
+	if !found {
+		catalogSoftDeleteFolder(lib, folder)
+	} else {
+		catalogUpdateLibStat(catalogLibraryID(lib.Name))
+	}
+}
+
+func isSeasonFolderName(s string) bool {
+	l := strings.ToLower(strings.TrimSpace(s))
+	if l == "specials" || l == "special" {
+		return true
+	}
+	if strings.HasPrefix(l, "season") {
+		rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
+		if rest != "" && isDigits(rest) {
+			return true
+		}
+	}
+	if len(l) >= 2 && l[0] == 's' && isDigits(l[1:]) {
+		return true
+	}
+	return false
+}
+
+var (
+	catEpisodeRe   = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]*e(\d{1,4})(?:[^0-9]|$)`)
+	catEpisodeOnly = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ep?[ ._-]*(\d{1,4})(?:[^0-9]|$)`)
+	catEpisodeCnRe = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
+)
+
+// catalogEpisodeInfo 从文件名识别 S01E02 / E02 / 第2集 等分集编号。
+func catalogEpisodeInfo(p string) (season, episode int, ok bool) {
+	base := strings.TrimSuffix(filepath.Base(p), filepath.Ext(p))
+	if m := catEpisodeRe.FindStringSubmatch(base); len(m) > 2 {
+		s, _ := strconv.Atoi(m[1])
+		e, _ := strconv.Atoi(m[2])
+		return s, e, e > 0
+	}
+	if m := catEpisodeCnRe.FindStringSubmatch(base); len(m) > 1 {
+		e, _ := strconv.Atoi(m[1])
+		return 1, e, e > 0
+	}
+	if m := catEpisodeOnly.FindStringSubmatch(base); len(m) > 1 {
+		e, _ := strconv.Atoi(m[1])
+		return 1, e, e > 0
+	}
+	return 0, 0, false
+}
+
+func catalogFileLabel(f map[string]any, episodeMode bool) string {
+	if episodeMode {
+		if s, e, ok := catalogEpisodeInfo(str(f["rel_path"])); ok {
+			if s > 1 {
+				return fmt.Sprintf("S%02dE%02d", s, e)
+			}
+			return fmt.Sprintf("第%d集", e)
+		}
+	}
+	return catFirst(str(f["version_label"]), "默认")
+}
+
+func catalogSortEpisodeFiles(files []map[string]any) bool {
+	if len(files) == 0 {
+		return false
+	}
+	epCount := 0
+	for _, f := range files {
+		if _, _, ok := catalogEpisodeInfo(str(f["rel_path"])); ok {
+			epCount++
+		}
+	}
+	if epCount == 0 || epCount != len(files) {
+		return false
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		si, ei, _ := catalogEpisodeInfo(str(files[i]["rel_path"]))
+		sj, ej, _ := catalogEpisodeInfo(str(files[j]["rel_path"]))
+		if si != sj {
+			return si < sj
+		}
+		if ei != ej {
+			return ei < ej
+		}
+		return str(files[i]["rel_path"]) < str(files[j]["rel_path"])
+	})
+	return true
+}
+
+func stripYearSuffix(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.LastIndex(s, " ("); i > 0 && strings.HasSuffix(s, ")") {
+		y := s[i+2 : len(s)-1]
+		if len(y) == 4 && isDigits(y) {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return s
 }
 
 func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, force, emit bool, bulk bool) (bool, error) {
@@ -778,6 +1048,23 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 	}
 	sort.Strings(videos)
 	base := filepath.Base(folder)
+	metaDir := folder
+	metaNames := names
+	if isSeasonFolderName(base) {
+		parent := filepath.Dir(folder)
+		if parent != folder && dirExists(parent) {
+			if pents, e := os.ReadDir(parent); e == nil {
+				pn := []string{}
+				for _, pe := range pents {
+					if !pe.IsDir() {
+						pn = append(pn, pe.Name())
+					}
+				}
+				metaDir = parent
+				metaNames = pn
+			}
+		}
+	}
 	primary := videos[0]
 	for _, v := range videos {
 		stem := strings.TrimSuffix(v, filepath.Ext(v))
@@ -810,10 +1097,14 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 			return false, nil
 		}
 	}
-	nfo := nfoFull(folder)
+	nfo := nfoFull(metaDir)
 	title := str(nfo["title"])
 	if title == "" {
-		title = base
+		if metaDir != folder {
+			title = stripYearSuffix(filepath.Base(metaDir))
+		} else {
+			title = base
+		}
 	}
 	ov := strings.TrimSpace(catFirst(str(nfo["plot"]), str(nfo["outline"])))
 	ov = cleanPlot(ov)
@@ -823,6 +1114,9 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 	}
 	if num == "" {
 		num = numOf(base)
+	}
+	if num == "" && metaDir != folder {
+		num = numOf(filepath.Base(metaDir))
 	}
 	date := int64(0)
 	for _, n := range names {
@@ -838,8 +1132,8 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 	if !isNew && existingCreated > 0 {
 		date = existingCreated
 	}
-	posterPath := findPoster(folder, names)
-	backdropPath := findArt(folder, []string{"fanart", "backdrop", "thumb"})
+	posterPath := findPoster(metaDir, metaNames)
+	backdropPath := findArt(metaDir, []string{"fanart", "backdrop", "thumb"})
 	hasPoster := 0
 	if posterPath != "" {
 		hasPoster = 1
@@ -857,7 +1151,7 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 	}
 	now := time.Now().Unix()
 	var nfoMtime int64
-	if np := findNfoFile(folder); np != "" {
+	if np := findNfoFile(metaDir); np != "" {
 		if st, err := os.Stat(np); err == nil {
 			nfoMtime = st.ModTime().Unix()
 		}
@@ -923,10 +1217,18 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 			_, _ = tx.Exec("delete from artwork where item_id=?", itemID)
 		}
 		if posterPath != "" {
-			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "poster", filepath.Base(posterPath), now)
+			rel := filepath.Base(posterPath)
+			if r, e := filepath.Rel(folder, posterPath); e == nil {
+				rel = r
+			}
+			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "poster", rel, now)
 		}
 		if backdropPath != "" {
-			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "backdrop", filepath.Base(backdropPath), now)
+			rel := filepath.Base(backdropPath)
+			if r, e := filepath.Rel(folder, backdropPath); e == nil {
+				rel = r
+			}
+			_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, "backdrop", rel, now)
 		}
 		if !isNew {
 			_, _ = tx.Exec("delete from item_fts where rowid=?", itemID)
@@ -996,6 +1298,7 @@ func catalogScanLibrary(lib Library, force, emit bool) {
 		return
 	}
 	pending := 0
+	changed := false
 	batchStart := time.Now()
 	flush := func() {
 		if tx != nil {
@@ -1040,6 +1343,7 @@ func catalogScanLibrary(lib Library, force, emit bool) {
 				log.Printf("[catalog] scan %s: %v", dirpath, e)
 			} else {
 				pending++
+				changed = true
 				atomic.StoreInt32(&catalogBulkDirty, 1)
 			}
 			if pending >= 100 {
@@ -1060,6 +1364,9 @@ func catalogScanLibrary(lib Library, force, emit bool) {
 	}
 	catalogWriteMu.Unlock()
 	catalogUpdateLibStat(libID)
+	if changed {
+		catalogFtsRebuildLibrary(libID)
+	}
 }
 
 func catalogWatcher() {
@@ -1068,15 +1375,33 @@ func catalogWatcher() {
 		log.Printf("[catalog] watcher init: %v", err)
 		return
 	}
-	defer w.Close()
+	defer func() {
+		catWatch.mu.Lock()
+		if catWatch.w == w {
+			catWatch.w = nil
+		}
+		catWatch.mu.Unlock()
+		_ = w.Close()
+	}()
+	catWatch.mu.Lock()
+	catWatch.w = w
+	catWatch.started = time.Now()
+	catWatch.roots = map[string]bool{}
+	catWatch.failed = map[string]catalogWatchFailure{}
+	catWatch.events = 0
+	catWatch.retries = 0
+	catWatch.lastEvent = time.Time{}
+	catWatch.lastError = ""
+	catWatch.lastErrorAt = time.Time{}
+	catWatch.mu.Unlock()
 	for _, l := range getLibraries() {
 		root := libraryHostRoot(l)
 		if root == "" || !dirExists(root) {
 			continue
 		}
-		addWatchDepth(w, root, 0, 3)
+		catalogWatchAddRoot(w, root)
 	}
-	log.Printf("[catalog] watcher started")
+	log.Printf("[catalog] watcher started (%d watches)", len(w.WatchList()))
 	timers := map[string]*time.Timer{}
 	var tmu sync.Mutex
 	schedule := func(p string) {
@@ -1093,21 +1418,33 @@ func catalogWatcher() {
 		}
 		tmu.Unlock()
 	}
+	retryTicker := time.NewTicker(20 * time.Second)
+	defer retryTicker.Stop()
 	for {
 		select {
+		case <-retryTicker.C:
+			catalogWatchRetryFailed(w)
 		case ev, ok := <-w.Events:
 			if !ok {
 				return
 			}
+			catWatch.mu.Lock()
+			catWatch.events++
+			catWatch.lastEvent = time.Now()
+			catWatch.mu.Unlock()
 			if ev.Op&(fsnotify.Create|fsnotify.Write|fsnotify.Rename|fsnotify.Remove) == 0 {
 				continue
 			}
 			if ev.Op&fsnotify.Create != 0 {
 				if st, err := os.Stat(ev.Name); err == nil && st.IsDir() {
-					addWatchDepth(w, ev.Name, 0, 3)
+					catalogAddWatchDepth(w, ev.Name, 0, 3)
 					schedule(ev.Name)
 					continue
 				}
+			}
+			if ev.Op&(fsnotify.Remove|fsnotify.Rename) != 0 {
+				schedule(ev.Name)
+				continue
 			}
 			if st, err := os.Stat(ev.Name); err == nil && st.IsDir() {
 				schedule(ev.Name)
@@ -1118,9 +1455,255 @@ func catalogWatcher() {
 			if !ok {
 				return
 			}
+			catWatch.mu.Lock()
+			catWatch.lastError = err.Error()
+			catWatch.lastErrorAt = time.Now()
+			catWatch.mu.Unlock()
 			log.Printf("[catalog] watch error: %v", err)
 		}
 	}
+}
+
+type catalogWatchFailure struct {
+	remaining int
+	attempts  int
+	last      time.Time
+}
+
+type catalogWatchState struct {
+	mu          sync.Mutex
+	w           *fsnotify.Watcher
+	started     time.Time
+	roots       map[string]bool
+	failed      map[string]catalogWatchFailure
+	events      int64
+	retries     int64
+	lastEvent   time.Time
+	lastError   string
+	lastErrorAt time.Time
+}
+
+var catWatch = &catalogWatchState{
+	roots:  map[string]bool{},
+	failed: map[string]catalogWatchFailure{},
+}
+
+func catalogAddWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int) {
+	if w == nil || depth > maxDepth {
+		return
+	}
+	root = filepath.Clean(root)
+	if !dirExists(root) {
+		return
+	}
+	if err := w.Add(root); err != nil {
+		catWatch.mu.Lock()
+		f := catWatch.failed[root]
+		f.remaining = maxDepth - depth
+		if f.remaining < 0 {
+			f.remaining = 0
+		}
+		f.attempts++
+		f.last = time.Now()
+		catWatch.failed[root] = f
+		catWatch.lastError = err.Error()
+		catWatch.lastErrorAt = time.Now()
+		catWatch.mu.Unlock()
+		if n := atomic.AddInt32(&watchErrLogs, 1); n <= 5 {
+			log.Printf("[catalog] watch add %s: %v", root, err)
+		}
+		return
+	}
+	catWatch.mu.Lock()
+	if _, wasFailed := catWatch.failed[root]; wasFailed {
+		delete(catWatch.failed, root)
+		log.Printf("[catalog] watch retry ok: %s", root)
+	}
+	catWatch.mu.Unlock()
+	if depth == maxDepth {
+		return
+	}
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			catalogAddWatchDepth(w, filepath.Join(root, e.Name()), depth+1, maxDepth)
+		}
+	}
+}
+
+func catalogWatchAddRoot(w *fsnotify.Watcher, root string) {
+	root = filepath.Clean(root)
+	if w == nil || root == "" || root == "." || !dirExists(root) {
+		return
+	}
+	catWatch.mu.Lock()
+	catWatch.roots[root] = true
+	catWatch.mu.Unlock()
+	catalogAddWatchDepth(w, root, 0, 3)
+}
+
+func catalogWatchRetryFailed(w *fsnotify.Watcher) {
+	if w == nil {
+		return
+	}
+	catWatch.mu.Lock()
+	items := make(map[string]catalogWatchFailure, len(catWatch.failed))
+	for p, f := range catWatch.failed {
+		items[p] = f
+	}
+	catWatch.mu.Unlock()
+	for p, f := range items {
+		if !dirExists(p) {
+			catWatch.mu.Lock()
+			delete(catWatch.failed, p)
+			catWatch.mu.Unlock()
+			continue
+		}
+		catWatch.mu.Lock()
+		catWatch.retries++
+		catWatch.mu.Unlock()
+		catalogAddWatchDepth(w, p, 0, f.remaining)
+	}
+}
+
+func catalogWatchRefresh() {
+	catWatch.mu.Lock()
+	w := catWatch.w
+	old := map[string]bool{}
+	for r := range catWatch.roots {
+		old[r] = true
+	}
+	catWatch.mu.Unlock()
+	if w == nil {
+		return
+	}
+	want := map[string]bool{}
+	for _, l := range getLibraries() {
+		root := libraryHostRoot(l)
+		if root == "" || !dirExists(root) {
+			continue
+		}
+		want[filepath.Clean(root)] = true
+	}
+	for root := range want {
+		catalogWatchAddRoot(w, root)
+	}
+	if len(old) == 0 {
+		return
+	}
+	paths := w.WatchList()
+	for _, p := range paths {
+		p = filepath.Clean(p)
+		inWant := false
+		for r := range want {
+			if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+				inWant = true
+				break
+			}
+		}
+		if inWant {
+			continue
+		}
+		inOld := false
+		for r := range old {
+			if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+				inOld = true
+				break
+			}
+		}
+		if inOld {
+			_ = w.Remove(p)
+		}
+	}
+	catWatch.mu.Lock()
+	for r := range old {
+		if !want[r] {
+			delete(catWatch.roots, r)
+		}
+	}
+	for r := range want {
+		catWatch.roots[r] = true
+	}
+	for p := range catWatch.failed {
+		under := false
+		for r := range want {
+			if p == r || strings.HasPrefix(p, r+string(filepath.Separator)) {
+				under = true
+				break
+			}
+		}
+		if !under {
+			delete(catWatch.failed, p)
+		}
+	}
+	catWatch.mu.Unlock()
+}
+
+func handleCatalogWatchStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		sendErr(w, 405, "method not allowed")
+		return
+	}
+	catWatch.mu.Lock()
+	ws := catWatch.w
+	started := catWatch.started
+	roots := make([]string, 0, len(catWatch.roots))
+	for p := range catWatch.roots {
+		roots = append(roots, p)
+	}
+	sort.Strings(roots)
+	failed := make([]map[string]any, 0, len(catWatch.failed))
+	for p, f := range catWatch.failed {
+		failed = append(failed, map[string]any{
+			"path":            p,
+			"attempts":        f.attempts,
+			"remaining_depth": f.remaining,
+			"last":            f.last.Format(time.RFC3339),
+		})
+	}
+	sort.Slice(failed, func(i, j int) bool {
+		return failed[i]["path"].(string) < failed[j]["path"].(string)
+	})
+	retries := catWatch.retries
+	events := catWatch.events
+	lastEvent := catWatch.lastEvent
+	lastErr := catWatch.lastError
+	lastErrAt := catWatch.lastErrorAt
+	catWatch.mu.Unlock()
+	watches := 0
+	if ws != nil {
+		watches = len(ws.WatchList())
+	}
+	maxWatches := 0
+	if b, err := os.ReadFile("/proc/sys/fs/inotify/max_user_watches"); err == nil {
+		maxWatches, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	out := map[string]any{
+		"enabled":          ws != nil,
+		"watches":          watches,
+		"max_user_watches": maxWatches,
+		"roots":            roots,
+		"failed":           failed,
+		"failed_count":     len(failed),
+		"retries":          retries,
+		"events":           events,
+	}
+	if !started.IsZero() {
+		out["started_at"] = started.Format(time.RFC3339)
+	}
+	if !lastEvent.IsZero() {
+		out["last_event"] = lastEvent.Format(time.RFC3339)
+	}
+	if lastErr != "" {
+		out["last_error"] = lastErr
+	}
+	if !lastErrAt.IsZero() {
+		out["last_error_at"] = lastErrAt.Format(time.RFC3339)
+	}
+	sendJSON(w, 200, out)
 }
 
 func catalogProcessPath(p string) {
@@ -1133,27 +1716,18 @@ func catalogProcessPath(p string) {
 		return
 	}
 	if !dirExists(p) {
-		// 目录被删：软删除该目录及子目录
-		root := libraryHostRoot(*lib)
-		if rel, err := filepath.Rel(root, p); err == nil && !strings.HasPrefix(rel, "..") {
-			catalogWriteMu.Lock()
-			_, _ = catalogDB.Exec("update item set deleted_at=? where library_id=? and (rel_dir=? or rel_dir like ?)", time.Now().Unix(), catalogSyncLibraryRow(*lib), rel, rel+"/%")
-			catalogWriteMu.Unlock()
-			catalogUpdateLibStat(catalogSyncLibraryRow(*lib))
+		// 文件被删：重新索引父目录（可能只是少了一个版本）；目录被删：软删除整棵子树。
+		if isVideo(filepath.Base(p)) {
+			parent := filepath.Dir(p)
+			if plib := catalogLibByHostFolder(parent); plib != nil {
+				catalogReindexOrDelete(plib, parent)
+			}
+			return
 		}
+		catalogSoftDeleteFolder(lib, p)
 		return
 	}
-	if dirHasVideo(p) {
-		_, _ = catalogIndexFolder(*lib, p, true, true)
-		catalogUpdateLibStat(catalogLibraryID(lib.Name))
-		return
-	}
-	walkDepth(p, 0, 3, func(d string) {
-		if dirHasVideo(d) {
-			_, _ = catalogIndexFolder(*lib, d, true, true)
-		}
-	})
-	catalogUpdateLibStat(catalogLibraryID(lib.Name))
+	catalogReindexOrDelete(lib, p)
 }
 
 // ---------------- 查询 ----------------
@@ -1208,18 +1782,46 @@ func catalogOverview() map[string]any {
 
 func catalogItemMap(r map[string]any) map[string]any {
 	id := str(r["public_id"])
+	hostPath := str(r["host_path"])
+	folder := filepath.Dir(hostPath)
+	mdc := catalogMdcFields(folder, str(r["num"]), filepath.Base(hostPath))
 	return map[string]any{
-		"id": id, "name": str(r["title"]), "path": str(r["host_path"]), "folder": filepath.Dir(str(r["host_path"])),
+		"id": id, "name": str(r["title"]), "path": hostPath, "folder": folder,
 		"lib": str(r["lib"]), "num": str(r["num"]),
 		"has_poster": intval(r["has_poster"]) > 0, "has_overview": intval(r["has_overview"]) > 0,
 		"has_nfo": intval(r["has_overview"]) > 0, "has_poster_file": intval(r["has_poster"]) > 0,
-		"mdc_id": nil, "mdc_number": "",
-		"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id),
-		"local":  true,
+		"mdc_id": mdc["mdc_id"], "mdc_number": mdc["mdc_number"], "mdc_lib": mdc["mdc_lib"],
+		"mdc_state": mdc["mdc_state"], "mdc_status": mdc["mdc_status"], "mdc_stage": mdc["mdc_stage"],
+		"mdc_error": mdc["mdc_error"],
+		"poster":    fmt.Sprintf("/api/emby/poster?id=%s&v=2", id),
+		"local":     true,
 	}
 }
 
+var catalogItemsCache = struct {
+	sync.Mutex
+	m map[string]catalogItemsCacheEntry
+}{m: map[string]catalogItemsCacheEntry{}}
+
+type catalogItemsCacheEntry struct {
+	at  time.Time
+	val map[string]any
+}
+
+func catalogItemsCacheClear() {
+	catalogItemsCache.Lock()
+	catalogItemsCache.m = map[string]catalogItemsCacheEntry{}
+	catalogItemsCache.Unlock()
+}
+
 func catalogItems(lib, filter, term string, page, size int) map[string]any {
+	ck := fmt.Sprintf("%s|%s|%s|%d|%d", lib, filter, term, page, size)
+	catalogItemsCache.Lock()
+	if hit, ok := catalogItemsCache.m[ck]; ok && time.Since(hit.at) < 30*time.Second {
+		catalogItemsCache.Unlock()
+		return hit.val
+	}
+	catalogItemsCache.Unlock()
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
 	if lib != "" {
@@ -1247,16 +1849,105 @@ func catalogItems(lib, filter, term string, page, size int) map[string]any {
 	}
 	wq := strings.Join(where, " and ")
 	var total int64
-	_ = catalogDB.QueryRow("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...).Scan(&total)
+	fastCount := false
+	if term == "" && filter == "all" {
+		if lib != "" {
+			_ = catalogDB.QueryRow(`select coalesce(s.total,0) from library l left join lib_stat s on s.library_id=l.id where l.name=? and l.enabled=1`, lib).Scan(&total)
+		} else {
+			_ = catalogDB.QueryRow(`select coalesce(sum(s.total),0) from library l join lib_stat s on s.library_id=l.id where l.enabled=1`).Scan(&total)
+		}
+		fastCount = true
+	}
+	if !fastCount {
+		_ = catalogDB.QueryRow("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...).Scan(&total)
+	}
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := catalogQueryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-		from item i join library l on l.id=i.library_id where `+wq+` order by i.title limit ? offset ?`, args2...)
+		from item i join library l on l.id=i.library_id where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
+	items := make([]map[string]any, 0, len(rows))
+	// 分集识别：一次查出当前页所有 media_file，按文件名判断剧集及集数
+	mediaCount := map[int64]int{}
+	episodeCount := map[int64]int{}
+	if len(rows) > 0 {
+		ids := make([]string, 0, len(rows))
+		idArgs := make([]any, 0, len(rows))
+		for _, r := range rows {
+			id := intval(r["id"])
+			ids = append(ids, "?")
+			idArgs = append(idArgs, id)
+		}
+		mfs := catalogQueryMaps(`select item_id, rel_path from media_file where item_id in (`+strings.Join(ids, ",")+`)`, idArgs...)
+		for _, mf := range mfs {
+			id := intval(mf["item_id"])
+			mediaCount[id]++
+			if _, _, ok := catalogEpisodeInfo(str(mf["rel_path"])); ok {
+				episodeCount[id]++
+			}
+		}
+	}
+	for _, r := range rows {
+		it := catalogItemMap(r)
+		id := intval(r["id"])
+		mc, ec := mediaCount[id], episodeCount[id]
+		it["media_count"] = mc
+		it["episode_count"] = ec
+		it["is_series"] = mc > 0 && ec > 0
+		items = append(items, it)
+	}
+	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
+	catalogItemsCache.Lock()
+	catalogItemsCache.m[ck] = catalogItemsCacheEntry{at: time.Now(), val: out}
+	if len(catalogItemsCache.m) > 80 {
+		catalogItemsCache.m = map[string]catalogItemsCacheEntry{ck: {at: time.Now(), val: out}}
+	}
+	catalogItemsCache.Unlock()
+	return out
+}
+
+func catalogFavorites(page, size int, term string) map[string]any {
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 {
+		size = 60
+	}
+	if size > 200 {
+		size = 200
+	}
+	where := []string{"i.deleted_at=0", "l.enabled=1", "u.user_key='default'", "u.favorite=1"}
+	args := []any{}
+	if term != "" {
+		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
+		where = append(where, "(i.title like ? or i.num like ?)")
+		args = append(args, like, like)
+	}
+	wq := strings.Join(where, " and ")
+	base := ` from item i join library l on l.id=i.library_id join item_user u on u.item_id=i.id where ` + wq
+	var total int64
+	_ = catalogDB.QueryRow("select count(*)"+base, args...).Scan(&total)
+	args2 := append(append([]any{}, args...), size, (page-1)*size)
+	rows := catalogQueryMaps(`select i.*, l.name as lib, u.updated_at as favorited_at,
+		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path`+
+		base+` order by u.updated_at desc, i.date_created desc limit ? offset ?`, args2...)
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
-		items = append(items, catalogItemMap(r))
+		it := catalogItemMap(r)
+		it["favorited_at"] = intval(r["favorited_at"])
+		items = append(items, it)
 	}
 	return map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
+}
+
+func handleFavorites(w http.ResponseWriter, r *http.Request) {
+	if !catalogUsableNow() {
+		sendJSON(w, 200, map[string]any{"total": 0, "page": 1, "size": 60, "items": []any{}, "sid": ""})
+		return
+	}
+	page, _ := strconv.Atoi(queryParam(r, "page", "1"))
+	size, _ := strconv.Atoi(queryParam(r, "size", "60"))
+	term := strings.TrimSpace(queryParam(r, "q", ""))
+	sendJSON(w, 200, catalogFavorites(page, size, term))
 }
 
 func catalogHomeLatest(limit int) map[string]any {
@@ -1300,9 +1991,12 @@ func catalogHomeLatest(limit int) map[string]any {
 }
 
 func catalogHomeContinue(limit int) map[string]any {
+	base := `from play_progress p join item i on i.id=p.item_id join library l on l.id=i.library_id
+		left join item_user u on u.item_id=i.id and u.user_key='default'
+		where i.deleted_at=0 and p.user_key='default' and coalesce(u.played,0)=0
+		and p.media_file_id=(select p2.media_file_id from play_progress p2 where p2.item_id=p.item_id and p2.user_key='default' order by p2.updated_at desc, p2.media_file_id desc limit 1)`
 	rows := catalogQueryMaps(`select i.public_id, i.title, i.num, l.name as lib, p.position_ms, p.duration_ms
-		from play_progress p join item i on i.id=p.item_id join library l on l.id=i.library_id
-		where i.deleted_at=0 and p.user_key='default' order by p.updated_at desc limit ?`, limit)
+		`+base+` order by p.updated_at desc limit ?`, limit)
 	items := []map[string]any{}
 	for _, r := range rows {
 		pos, dur := intval(r["position_ms"]), intval(r["duration_ms"])
@@ -1323,7 +2017,11 @@ func catalogHomeContinue(limit int) map[string]any {
 			"position_ticks": pos * 10000, "duration_ticks": dur * 10000,
 		})
 	}
-	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": ""}
+	total := len(items)
+	if q := catalogQueryMaps(`select count(*) as n ` + base); len(q) > 0 {
+		total = int(intval(q[0]["n"]))
+	}
+	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": "", "total": total}
 }
 
 func catalogHomeHero(limit int) map[string]any {
@@ -1365,10 +2063,20 @@ func catalogHomeHero(limit int) map[string]any {
 }
 
 func catalogHomeLibLatest(libname string, limit int) map[string]any {
-	rows := catalogQueryMaps(`select i.public_id, i.title, i.num, i.date_created,
-		exists(select 1 from artwork a where a.item_id=i.id and a.kind='backdrop') as has_backdrop
-		from item i join library l on l.id=i.library_id
-		where i.deleted_at=0 and i.has_poster=1 and l.name=? order by i.date_created desc limit 120`, libname)
+	query := func(requirePoster bool) []map[string]any {
+		posterCond := ""
+		if requirePoster {
+			posterCond = " and i.has_poster=1"
+		}
+		return catalogQueryMaps(`select i.public_id, i.title, i.num, i.date_created, i.has_poster,
+			exists(select 1 from artwork a where a.item_id=i.id and a.kind='backdrop') as has_backdrop
+			from item i join library l on l.id=i.library_id
+			where i.deleted_at=0`+posterCond+` and l.name=? order by i.date_created desc limit 120`, libname)
+	}
+	rows := query(true)
+	if len(rows) == 0 {
+		rows = query(false)
+	}
 	seen := map[string]bool{}
 	items := []map[string]any{}
 	for _, r := range rows {
@@ -1383,7 +2091,10 @@ func catalogHomeLibLatest(libname string, limit int) map[string]any {
 		if ts > 0 {
 			date = time.Unix(ts, 0).Format("2006-01-02")
 		}
-		poster := fmt.Sprintf("/api/emby/poster?id=%s&v=2", id)
+		poster := ""
+		if intval(r["has_poster"]) == 1 {
+			poster = fmt.Sprintf("/api/emby/poster?id=%s&v=2", id)
+		}
 		bg := poster
 		if intval(r["has_backdrop"]) == 1 {
 			bg = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop&v=2", id)
@@ -1411,6 +2122,82 @@ func catalogItemByPublic(pub string) map[string]any {
 	return rows[0]
 }
 
+func catalogVersionNum(f map[string]any, itemNum string) string {
+	rel := str(f["rel_path"])
+	base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+	if n := numOf(base); n != "" {
+		return n
+	}
+	if n := numOf(filepath.Base(filepath.Dir(rel))); n != "" {
+		return n
+	}
+	return itemNum
+}
+
+func catalogVersionTag(f map[string]any) string {
+	base := filepath.Base(str(f["rel_path"]))
+	if vl := str(f["version_label"]); vl != "" && vl != "默认" {
+		return vl
+	}
+	if tag := verLabel(base, int(intval(f["width"])), int(intval(f["height"]))); tag != "" && tag != "默认" {
+		return tag
+	}
+	low := strings.ToLower(base)
+	parts := []string{}
+	if strings.Contains(low, "4k") || strings.Contains(low, "2160p") {
+		parts = append(parts, "4K")
+	} else if strings.Contains(low, "1080p") {
+		parts = append(parts, "1080p")
+	} else if strings.Contains(low, "720p") {
+		parts = append(parts, "720p")
+	}
+	if strings.Contains(low, "ltx") || strings.Contains(low, "破解") || strings.Contains(low, "流出") {
+		parts = append(parts, "破解")
+	}
+	if strings.Contains(low, "无码") || strings.Contains(low, "uncensored") {
+		parts = append(parts, "无码")
+	}
+	if strings.Contains(low, "中字") || strings.Contains(low, "chs") || strings.Contains(low, "cht") || strings.Contains(low, "sub") {
+		parts = append(parts, "中字")
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " · ")
+	}
+	return "默认"
+}
+
+func catalogArtworkPathFile(pub, kind string, fid int64) string {
+	it := catalogItemByPublic(pub)
+	if it == nil || fid <= 0 {
+		return ""
+	}
+	rows := catalogQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, intval(it["id"]))
+	if len(rows) == 0 {
+		return ""
+	}
+	folder := filepath.Dir(str(rows[0]["host_path"]))
+	if kind == "poster" {
+		names := []string{}
+		if ents, err := os.ReadDir(folder); err == nil {
+			for _, e := range ents {
+				names = append(names, e.Name())
+			}
+		}
+		if p := findPoster(folder, names); p != "" {
+			return p
+		}
+		return ""
+	}
+	return findArt(folder, []string{"fanart", "backdrop", "thumb"})
+}
+
+func catalogVersionPoster(pub string, fid int64, fallback string) (string, string) {
+	if fid > 0 && catalogArtworkPathFile(pub, "poster", fid) != "" {
+		return fmt.Sprintf("/api/emby/poster?id=%s&v=2&fid=%d", pub, fid), "version"
+	}
+	return fallback, "item"
+}
+
 func catalogDetail(pub string) map[string]any {
 	it := catalogItemByPublic(pub)
 	if it == nil {
@@ -1418,6 +2205,9 @@ func catalogDetail(pub string) map[string]any {
 	}
 	itemID := intval(it["id"])
 	files := catalogQueryMaps(`select * from media_file where item_id=? order by is_primary desc, id`, itemID)
+	episodeMode := catalogSortEpisodeFiles(files)
+	itemNum := catFirst(str(it["num"]), numOf(str(it["title"])))
+	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(it["poster_ver"]))
 	versions := []map[string]any{}
 	var primaryHost string
 	var width, height, size int64
@@ -1429,32 +2219,57 @@ func catalogDetail(pub string) map[string]any {
 			primaryHost = host
 			width, height, size = intval(f["width"]), intval(f["height"]), intval(f["size"])
 		}
-		versions = append(versions, map[string]any{
-			"id": pub, "file": str(f["rel_path"]), "label": catFirst(str(f["version_label"]), "默认"),
+		v := map[string]any{
+			"id": pub, "file": str(f["rel_path"]), "label": catalogFileLabel(f, episodeMode),
 			"kind": str(f["kind"]), "size": intval(f["size"]), "width": intval(f["width"]), "height": intval(f["height"]),
 			"extZh": len(subs) > 0, "current": intval(f["is_primary"]) == 1,
-		})
+		}
+		vNum := catalogVersionNum(f, itemNum)
+		vTag := catalogVersionTag(f)
+		vPoster, vScope := catalogVersionPoster(pub, fid, itemPoster)
+		v["num"] = vNum
+		v["version_tag"] = vTag
+		v["poster"] = vPoster
+		v["poster_scope"] = vScope
+		v["has_poster"] = intval(it["has_poster"]) > 0 || vScope == "version"
+		v["has_overview"] = intval(it["has_overview"]) > 0
+		v["path"] = host
+		v["folder"] = filepath.Dir(host)
+		if episodeMode {
+			s, e, _ := catalogEpisodeInfo(str(f["rel_path"]))
+			v["season"] = s
+			v["episode"] = e
+			v["episode_code"] = fmt.Sprintf("S%02dE%02d", s, e)
+		}
+		versions = append(versions, v)
 	}
-	poster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(it["poster_ver"]))
+	poster := itemPoster
 	backdrop := ""
 	if len(catalogQueryMaps("select 1 from artwork where item_id=? and kind='backdrop' limit 1", itemID)) > 0 {
 		backdrop = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop", pub)
 	}
 	lib := str(it["lib"])
+	var fav, played int64
+	_ = catalogDB.QueryRow("select favorite, played from item_user where item_id=? and user_key='default'", itemID).Scan(&fav, &played)
 	prem := ""
 	if pd := intval(it["premiere_date"]); pd > 0 {
 		prem = time.Unix(pd, 0).Format("2006-01-02")
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id": pub, "name": str(it["title"]), "lib": lib, "plot": str(it["overview"]),
 		"year": str(it["year"]), "premiere": prem, "studio": str(it["studio"]), "runtime": str(it["runtime"]),
 		"num":  catFirst(str(it["num"]), numOf(str(it["title"]))),
 		"tags": jsonStrArr(str(it["tags"])), "genres": jsonStrArr(str(it["genres"])), "actors": jsonStrArr(str(it["actors"])),
 		"path": primaryHost, "folder": filepath.Dir(primaryHost), "poster": poster, "backdrop": backdrop,
-		"has_nfo": intval(it["has_overview"]) > 0, "width": width, "height": height,
+		"has_nfo": intval(it["has_overview"]) > 0, "has_poster": intval(it["has_poster"]) > 0, "has_overview": intval(it["has_overview"]) > 0, "width": width, "height": height,
 		"original": str(it["original"]), "series": str(it["series"]), "label": str(it["label"]), "publisher": str(it["publisher"]),
-		"size": size, "versions": versions,
+		"size": size, "versions": versions, "episode_mode": episodeMode,
+		"favorite": fav == 1, "played": played == 1,
 	}
+	for k, v := range catalogMdcFields(filepath.Dir(primaryHost), itemNum, filepath.Base(primaryHost)) {
+		out[k] = v
+	}
+	return out
 }
 
 func jsonStrArr(s string) []string {
@@ -1475,6 +2290,9 @@ func catalogPlay(pub, ver string) (map[string]any, error) {
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no media file")
 	}
+	episodeMode := catalogSortEpisodeFiles(files)
+	itemNum := catFirst(str(it["num"]), numOf(str(it["title"])))
+	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, intval(it["poster_ver"]))
 	chosen := files[0]
 	for _, f := range files {
 		if ver != "" && filepath.Base(str(f["host_path"])) == filepath.Base(ver) {
@@ -1496,11 +2314,30 @@ func catalogPlay(pub, ver string) (map[string]any, error) {
 	versions := []map[string]any{}
 	for _, f := range files {
 		subs := catalogQueryMaps("select 1 from subtitle where media_file_id=? limit 1", intval(f["id"]))
-		versions = append(versions, map[string]any{
-			"id": pub, "file": str(f["rel_path"]), "label": catFirst(str(f["version_label"]), "默认"),
+		v := map[string]any{
+			"id": pub, "file": str(f["rel_path"]), "label": catalogFileLabel(f, episodeMode),
 			"kind": str(f["kind"]), "size": intval(f["size"]), "width": intval(f["width"]), "height": intval(f["height"]),
 			"extZh": len(subs) > 0, "current": intval(f["id"]) == intval(chosen["id"]),
-		})
+		}
+		fid := intval(f["id"])
+		vNum := catalogVersionNum(f, itemNum)
+		vTag := catalogVersionTag(f)
+		vPoster, vScope := catalogVersionPoster(pub, fid, itemPoster)
+		v["num"] = vNum
+		v["version_tag"] = vTag
+		v["poster"] = vPoster
+		v["poster_scope"] = vScope
+		v["has_poster"] = intval(it["has_poster"]) > 0 || vScope == "version"
+		v["has_overview"] = intval(it["has_overview"]) > 0
+		v["path"] = str(f["host_path"])
+		v["folder"] = filepath.Dir(str(f["host_path"]))
+		if episodeMode {
+			s, e, _ := catalogEpisodeInfo(str(f["rel_path"]))
+			v["season"] = s
+			v["episode"] = e
+			v["episode_code"] = fmt.Sprintf("S%02dE%02d", s, e)
+		}
+		versions = append(versions, v)
 	}
 	subsOut := []map[string]any{}
 	for i, s := range catalogQueryMaps("select * from subtitle where media_file_id=? order by rel_path", intval(chosen["id"])) {
@@ -1511,11 +2348,17 @@ func catalogPlay(pub, ver string) (map[string]any, error) {
 	}
 	var pos int64
 	_ = catalogDB.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, intval(chosen["id"])).Scan(&pos)
+	vcodec, acodec, tag := probeMediaCodec(hostFile)
+	selNum := catalogVersionNum(chosen, itemNum)
+	selTag := catalogVersionTag(chosen)
+	selPoster, selScope := catalogVersionPoster(pub, intval(chosen["id"]), itemPoster)
 	return map[string]any{
 		"ok": true, "id": pub, "name": str(it["title"]), "lib": str(it["lib"]), "src": src,
+		"codec": vcodec, "acodec": acodec, "codec_tag": tag,
 		"width": intval(chosen["width"]), "height": intval(chosen["height"]),
 		"container": str(chosen["container"]), "duration_ticks": int64(0), "position_ticks": pos * 10000,
-		"file": filepath.Base(hostFile), "versions": versions, "offline": true, "subtitles": subsOut,
+		"file": filepath.Base(hostFile), "versions": versions, "episode_mode": episodeMode, "offline": true, "subtitles": subsOut,
+		"num": selNum, "version_tag": selTag, "poster": selPoster, "poster_scope": selScope,
 	}, nil
 }
 
@@ -1579,16 +2422,26 @@ func handleCatalogRescan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := queryParam(r, "full", "") == "1"
+	onlyLib := strings.TrimSpace(queryParam(r, "lib", ""))
+	itemID := strings.TrimSpace(queryParam(r, "item", ""))
+	if itemID != "" {
+		ok := catalogRescanItem(itemID)
+		sendJSON(w, 200, map[string]any{"ok": ok, "item": itemID})
+		return
+	}
 	go func() {
 		for _, l := range getLibraries() {
-			if l.Source != "emby" || full {
+			if onlyLib != "" && l.Name != onlyLib {
+				continue
+			}
+			if onlyLib != "" || l.Source != "emby" || full {
 				catalogScanLibrary(l, true, false)
 			}
 		}
 		catalogRecomputeStats()
 		log.Printf("[catalog] manual rescan done")
 	}()
-	sendJSON(w, 200, map[string]any{"ok": true, "full": full})
+	sendJSON(w, 200, map[string]any{"ok": true, "full": full, "lib": onlyLib})
 }
 
 func handleCatalogItems(w http.ResponseWriter, r *http.Request) {
@@ -1777,7 +2630,7 @@ func catalogShotFiles(pub string) []string {
 	return names
 }
 
-func catalogProgressSave(pub, ver string, ticks int64, stopped bool) bool {
+func catalogProgressSave(pub, ver string, ticks, durTicks int64, stopped bool) bool {
 	it := catalogItemByPublic(pub)
 	if it == nil {
 		return false
@@ -1797,23 +2650,37 @@ func catalogProgressSave(pub, ver string, ticks int64, stopped bool) bool {
 		}
 	}
 	ms := ticks / 10000
+	durMs := durTicks / 10000
+	finished := stopped
+	if durMs > 0 {
+		if ms >= durMs*95/100 {
+			finished = true
+		}
+		if durMs > 20*60*1000 && durMs-ms <= 60000 && ms >= durMs/2 {
+			finished = true
+		}
+	}
 	if stopped {
 		ms = 0
 	}
 	event := "progress"
-	if stopped {
+	if finished {
 		event = "stop"
 	}
 	now := time.Now().Unix()
 	catalogWriteMu.Lock()
 	defer catalogWriteMu.Unlock()
-	if ms <= 0 {
-		_, _ = catalogDB.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
+	if ms <= 0 || finished {
+		if finished {
+			_, _ = catalogDB.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+		} else {
+			_, _ = catalogDB.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
+		}
 	} else {
-		_, _ = catalogDB.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,updated_at)
-			values(?,?, 'default', ?, ?)
-			on conflict(item_id,media_file_id,user_key) do update set position_ms=excluded.position_ms,updated_at=excluded.updated_at`,
-			itemID, fid, ms, now)
+		_, _ = catalogDB.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,duration_ms,updated_at)
+			values(?,?, 'default', ?, ?, ?)
+			on conflict(item_id,media_file_id,user_key) do update set position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at`,
+			itemID, fid, ms, durMs, now)
 	}
 	if ticks > 0 {
 		_, _ = catalogDB.Exec(`insert into play_history(item_id,media_file_id,user_key,position_ms,last_event,play_count,last_played_at)
@@ -1824,6 +2691,12 @@ func catalogProgressSave(pub, ver string, ticks int64, stopped bool) bool {
 				last_played_at=excluded.last_played_at,
 				play_count=play_history.play_count + case when play_history.last_event='stop' and excluded.last_event!='stop' then 1 else 0 end`,
 			itemID, fid, ms, event, now)
+	}
+	if finished {
+		_, _ = catalogDB.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
+			on conflict(item_id,user_key) do update set played=1`, itemID, now)
+	} else if ms > 0 {
+		_, _ = catalogDB.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
 	}
 	homeCacheInvalidatePrefix("continue:")
 	return true
@@ -1906,6 +2779,10 @@ func catalogAction(pub, act string) bool {
 		on conflict(item_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
 		played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
 		itemID, maxInt(fav, 0), maxInt(played, 0), time.Now().Unix(), fav, fav, played, played)
+	if act == "played" {
+		_, _ = catalogDB.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+		homeCacheInvalidatePrefix("continue:")
+	}
 	return true
 }
 
