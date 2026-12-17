@@ -410,6 +410,7 @@ func catalogBootstrap() {
 	defer func() {
 		atomic.StoreInt32(&catalogUsable, 1)
 		log.Printf("[catalog] usable, bootstrap took %s", time.Since(start).Round(time.Millisecond))
+		go gapWarm()
 	}()
 	done := catalogMeta("bootstrap_done") == "1"
 	if !done && envOr("MMA_CATALOG_SEED_EMBY", "0") == "1" && embyDBOK() {

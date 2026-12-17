@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -20,21 +21,41 @@ const (
 	gapFailedCond = "(exists(select 1 from mdc_rel r where r.rel=l.name||'/'||" + gapRelExpr + " and r.status in (-1,-2)) or (i.num!='' and exists(select 1 from mdc_num n where n.num=upper(trim(i.num)) and n.status in (-1,-2))))"
 )
 
-var gapStatsCache = struct {
+const (
+	gapSnapshotTTL   = 10 * time.Minute
+	gapItemsCacheTTL = 5 * time.Minute
+	gapItemsCacheMax = 64
+)
+
+type gapSnapshot struct {
+	idx   *gapMdcIndex
+	stats map[string]any
+	at    time.Time
+	stale bool
+}
+
+var gapSnap = struct {
+	sync.RWMutex
+	cur        *gapSnapshot
+	refreshing bool
+	again      bool
+}{}
+
+var gapBuildMu sync.Mutex
+
+var gapTablesMu struct {
 	sync.Mutex
+	ready bool
+}
+
+type gapItemsCacheEntry struct {
 	at  time.Time
 	val map[string]any
-}{}
+}
 
-var gapIndexCache = struct {
+var gapItemsCache = struct {
 	sync.Mutex
-	at  time.Time
-	idx *gapMdcIndex
-}{}
-
-var gapTablesSync = struct {
-	sync.Mutex
-	ok bool
+	entries map[string]gapItemsCacheEntry
 }{}
 
 type gapTaskInfo struct {
@@ -50,17 +71,21 @@ type gapMdcIndex struct {
 }
 
 func gapCacheClear() {
-	gapStatsCache.Lock()
-	gapStatsCache.at = time.Time{}
-	gapStatsCache.val = nil
-	gapStatsCache.Unlock()
-	gapIndexCache.Lock()
-	gapIndexCache.at = time.Time{}
-	gapIndexCache.idx = nil
-	gapIndexCache.Unlock()
-	gapTablesSync.Lock()
-	gapTablesSync.ok = false
-	gapTablesSync.Unlock()
+	gapItemsCache.Lock()
+	gapItemsCache.entries = nil
+	gapItemsCache.Unlock()
+	gapSnap.Lock()
+	has := gapSnap.cur != nil
+	if has {
+		gapSnap.cur.stale = true
+	}
+	if gapSnap.refreshing {
+		gapSnap.again = true
+	}
+	gapSnap.Unlock()
+	if has {
+		gapTriggerRefresh(false)
+	}
 }
 
 // gapRelFromTarget 从 MDC target_path 推出 catalog 的 rel_dir。
@@ -163,23 +188,90 @@ func gapBuildMdcIndex() *gapMdcIndex {
 	return idx
 }
 
-func gapGetMdcIndex(force bool) *gapMdcIndex {
-	gapIndexCache.Lock()
-	if !force && gapIndexCache.idx != nil && time.Since(gapIndexCache.at) < 60*time.Second {
-		idx := gapIndexCache.idx
-		gapIndexCache.Unlock()
-		return idx
+func gapTriggerRefresh(force bool) {
+	gapSnap.Lock()
+	if gapSnap.refreshing {
+		gapSnap.Unlock()
+		return
 	}
-	gapIndexCache.Unlock()
+	cur := gapSnap.cur
+	if !force && cur != nil && !cur.stale && time.Since(cur.at) < gapSnapshotTTL {
+		gapSnap.Unlock()
+		return
+	}
+	gapSnap.refreshing = true
+	gapSnap.Unlock()
+	go gapDoRefresh()
+}
+
+func gapDoRefresh() {
+	for {
+		snap := func() *gapSnapshot {
+			gapBuildMu.Lock()
+			defer gapBuildMu.Unlock()
+			return gapBuildSnapshot()
+		}()
+		gapSnap.Lock()
+		gapSnap.cur = snap
+		if gapSnap.again {
+			gapSnap.again = false
+			gapSnap.refreshing = true
+			gapSnap.Unlock()
+			continue
+		}
+		gapSnap.refreshing = false
+		gapSnap.Unlock()
+		return
+	}
+}
+
+func gapBuildSnapshot() *gapSnapshot {
+	start := time.Now()
 	idx := gapBuildMdcIndex()
-	gapIndexCache.Lock()
-	gapIndexCache.at = time.Now()
-	gapIndexCache.idx = idx
-	gapIndexCache.Unlock()
-	gapTablesSync.Lock()
-	gapTablesSync.ok = false
-	gapTablesSync.Unlock()
-	return idx
+	tIdx := time.Since(start)
+	stats := gapComputeStats(idx)
+	tStats := time.Since(start) - tIdx
+	gapSyncMdcTablesFor(idx)
+	tTables := time.Since(start) - tIdx - tStats
+	snap := &gapSnapshot{idx: idx, stats: stats, at: time.Now()}
+	log.Printf("[gaps] snapshot built idx=%s stats=%s tables=%s total=%s", tIdx.Round(time.Millisecond), tStats.Round(time.Millisecond), tTables.Round(time.Millisecond), time.Since(start).Round(time.Millisecond))
+	return snap
+}
+
+// gapGetSnapshot 永远优先返回现有快照；过期时只触发后台刷新，不阻塞当前请求。
+// 只有首次还没有任何快照时才同步等待一次构建。
+func gapGetSnapshot(force bool) *gapSnapshot {
+	gapSnap.RLock()
+	cur := gapSnap.cur
+	gapSnap.RUnlock()
+	if cur == nil {
+		gapTriggerRefresh(true)
+		for i := 0; i < 6000; i++ {
+			time.Sleep(50 * time.Millisecond)
+			gapSnap.RLock()
+			cur = gapSnap.cur
+			gapSnap.RUnlock()
+			if cur != nil {
+				return cur
+			}
+		}
+		return &gapSnapshot{stats: map[string]any{"ts": time.Now().Unix()}, at: time.Now()}
+	}
+	gapTriggerRefresh(force)
+	return cur
+}
+
+func gapIsRefreshing() bool {
+	gapSnap.RLock()
+	defer gapSnap.RUnlock()
+	return gapSnap.refreshing
+}
+
+func gapWarm() {
+	if catalogDB == nil || !features.Mdc {
+		return
+	}
+	gapTriggerRefresh(false)
 }
 
 func gapEnsureTables() {
@@ -190,18 +282,14 @@ func gapEnsureTables() {
 	_, _ = catalogDB.Exec(`create table if not exists mdc_num(num text primary key, task_id integer, status integer, error text)`)
 }
 
-// gapSyncMdcTables 仅在需要按 MDC 状态筛选列表时调用；统计走内存索引。
-func gapSyncMdcTables() {
-	if catalogDB == nil {
+// gapSyncMdcTablesFor 只在后台构建快照时调用；列表请求不再承担全量重写。
+func gapSyncMdcTablesFor(idx *gapMdcIndex) {
+	if catalogDB == nil || idx == nil {
 		return
 	}
+	gapTablesMu.Lock()
+	defer gapTablesMu.Unlock()
 	gapEnsureTables()
-	idx := gapGetMdcIndex(false)
-	gapTablesSync.Lock()
-	defer gapTablesSync.Unlock()
-	if gapTablesSync.ok {
-		return
-	}
 	tx, err := catalogDB.Begin()
 	if err != nil {
 		log.Printf("[gaps] begin: %v", err)
@@ -238,7 +326,7 @@ func gapSyncMdcTables() {
 		log.Printf("[gaps] commit: %v", err)
 		return
 	}
-	gapTablesSync.ok = true
+	gapTablesMu.ready = true
 }
 
 func gapCount(q string, args ...any) int64 {
@@ -252,16 +340,13 @@ func gapCount(q string, args ...any) int64 {
 	return n
 }
 
-func gapStats(force bool) map[string]any {
-	gapStatsCache.Lock()
-	if !force && gapStatsCache.val != nil && time.Since(gapStatsCache.at) < 60*time.Second {
-		v := gapStatsCache.val
-		gapStatsCache.Unlock()
-		return v
+func gapComputeStats(idx *gapMdcIndex) map[string]any {
+	if idx == nil {
+		idx = &gapMdcIndex{rel: map[string]gapTaskInfo{}, num: map[string]gapTaskInfo{}}
 	}
-	gapStatsCache.Unlock()
-
-	idx := gapGetMdcIndex(force)
+	if catalogDB == nil {
+		return map[string]any{"ts": time.Now().Unix()}
+	}
 	var total, noPoster, noOverview, missingAny int64
 	_ = catalogDB.QueryRow(`select count(*),
 		coalesce(sum(case when i.has_poster=0 then 1 else 0 end),0),
@@ -300,7 +385,7 @@ func gapStats(force bool) map[string]any {
 		log.Printf("[gaps] jav scan: %v", err)
 	}
 
-	out := map[string]any{
+	return map[string]any{
 		"total":           total,
 		"no_poster":       noPoster,
 		"no_overview":     noOverview,
@@ -312,17 +397,55 @@ func gapStats(force bool) map[string]any {
 		"mdc_task_failed": idx.failedTasks,
 		"ts":              time.Now().Unix(),
 	}
-	gapStatsCache.Lock()
-	gapStatsCache.at = time.Now()
-	gapStatsCache.val = out
-	gapStatsCache.Unlock()
+}
+
+func gapStats(force bool) map[string]any {
+	snap := gapGetSnapshot(force)
+	out := make(map[string]any, len(snap.stats)+3)
+	for k, v := range snap.stats {
+		out[k] = v
+	}
+	out["refreshing"] = gapIsRefreshing()
+	out["built_at"] = snap.at.Unix()
 	return out
 }
 
+func gapStatInt(stats map[string]any, key string) int64 {
+	switch v := stats[key].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case float64:
+		return int64(v)
+	}
+	return 0
+}
+
+func gapItemsCachePut(key string, out map[string]any) {
+	gapItemsCache.Lock()
+	if gapItemsCache.entries == nil {
+		gapItemsCache.entries = map[string]gapItemsCacheEntry{}
+	}
+	if len(gapItemsCache.entries) >= gapItemsCacheMax {
+		gapItemsCache.entries = map[string]gapItemsCacheEntry{}
+	}
+	gapItemsCache.entries[key] = gapItemsCacheEntry{at: time.Now(), val: out}
+	gapItemsCache.Unlock()
+}
+
 func gapItems(lib, filter, term string, page, size int) map[string]any {
+	key := fmt.Sprintf("%s|%s|%s|%d|%d", lib, filter, term, page, size)
+	gapItemsCache.Lock()
+	if e, ok := gapItemsCache.entries[key]; ok && time.Since(e.at) < gapItemsCacheTTL {
+		val := e.val
+		gapItemsCache.Unlock()
+		return val
+	}
+	gapItemsCache.Unlock()
+	var snap *gapSnapshot
 	if strings.HasPrefix(filter, "mdc_") {
-		gapStats(false)
-		gapSyncMdcTables()
+		snap = gapGetSnapshot(false)
 	}
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
@@ -356,7 +479,32 @@ func gapItems(lib, filter, term string, page, size int) map[string]any {
 		}
 	}
 	wq := strings.Join(where, " and ")
-	total := gapCount("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...)
+	var total int64
+	override := int64(-1)
+	hasStats := false
+	if snap != nil {
+		_, hasStats = snap.stats["total"]
+	}
+	if snap != nil && hasStats && lib == "" && term == "" {
+		switch filter {
+		case "mdc_unlinked":
+			override = gapStatInt(snap.stats, "mdc_unlinked")
+		case "mdc_linked":
+			override = gapStatInt(snap.stats, "mdc_linked")
+		case "mdc_failed":
+			override = gapStatInt(snap.stats, "mdc_failed")
+		}
+	}
+	if override >= 0 {
+		total = override
+		if total == 0 {
+			out := map[string]any{"total": int64(0), "page": page, "size": size, "items": []map[string]any{}, "filter": filter}
+			gapItemsCachePut(key, out)
+			return out
+		}
+	} else {
+		total = gapCount("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...)
+	}
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := catalogQueryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
@@ -365,7 +513,9 @@ func gapItems(lib, filter, term string, page, size int) map[string]any {
 	for _, r := range rows {
 		items = append(items, catalogItemMap(r))
 	}
-	return map[string]any{"total": total, "page": page, "size": size, "items": items, "filter": filter}
+	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "filter": filter}
+	gapItemsCachePut(key, out)
+	return out
 }
 
 func handleGapStats(w http.ResponseWriter, r *http.Request) {

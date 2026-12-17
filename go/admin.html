@@ -419,6 +419,7 @@ const A = { q:"", page:1, size:48 };
 const L = { level:"all", tid:"", page:1, size:50 };
 const G = { filter:"any", lib:"", q:"", page:1, size:30, stats:null, items:[], total:0 };
 let GAP_REQ = 0;
+let GAP_STATS_TIMER = null;
 let GAP_BATCH_TIMER = null, GAP_BATCH_ID = null;
 
 const PAGES = {
@@ -721,7 +722,7 @@ function gapSyncBatchBtn(){
   if (b) b.style.display = gapBatchVisible() ? "" : "none";
 }
 function setGapFilter(f){
-  G.filter = f; G.page = 1;
+  G.filter = f; G.page = 1; G.items = []; G.total = 0;
   syncGapTabs();
   gapSyncBatchBtn();
   loadGapItems();
@@ -837,13 +838,32 @@ function renderGapStats(){
     tile("mdc_failed", s.mdc_failed, "任务失败", "bad", `MDC 任务失败 ${s.mdc_task_failed || 0} 条`);
   el.querySelectorAll("[data-gapfilter]").forEach(x => x.onclick = () => setGapFilter(x.dataset.gapfilter));
   syncGapTabs();
+  gapSetRefreshBtn(!!(G.stats && G.stats.refreshing));
+}
+function gapSetRefreshBtn(refreshing){
+  const b = $("gapRefresh"); if (!b) return;
+  b.disabled = !!refreshing;
+  b.textContent = refreshing ? "后台刷新中…" : "刷新统计";
+}
+function scheduleGapStatsPoll(){
+  if (GAP_STATS_TIMER) return;
+  GAP_STATS_TIMER = setTimeout(async () => {
+    GAP_STATS_TIMER = null;
+    if (currentPage() !== "gaps") return;
+    await loadGapStats();
+    if (G.stats && G.stats.refreshing) scheduleGapStatsPoll();
+    else loadGapItems();
+  }, 2500);
 }
 async function loadGapStats(force){
   try {
     const d = await api("/api/gaps/stats" + (force ? "?refresh=1" : ""));
     G.stats = d;
     renderGapStats();
+    gapSetRefreshBtn(!!d.refreshing);
+    if (d.refreshing) scheduleGapStatsPoll();
   } catch(e){
+    gapSetRefreshBtn(false);
     const el = $("gapTiles");
     if (el) el.innerHTML = `<div class="empty" style="grid-column:1/-1">统计加载失败：${esc(e.message)}</div>`;
   }
@@ -907,7 +927,7 @@ function renderGapItems(){
 async function loadGapItems(){
   const wrap = $("gapListWrap"); if (!wrap) return;
   const seq = ++GAP_REQ;
-  wrap.innerHTML = '<div class="loading">加载中…</div>';
+  if (!G.items.length) wrap.innerHTML = '<div class="loading">加载中…</div>';
   const qs = new URLSearchParams({ filter:G.filter, page:String(G.page), size:String(G.size) });
   if (G.lib) qs.set("lib", G.lib);
   if (G.q) qs.set("q", G.q);
@@ -971,21 +991,22 @@ async function renderGaps(){
     <div class="pager" id="gapPager"></div>`;
   syncGapTabs();
   gapSyncBatchBtn();
+  if (G.stats) renderGapStats();
+  if (G.items && G.items.length) renderGapItems();
   await ensureLibs();
   const libSel = $("gapLib");
   if (libSel){
     libSel.innerHTML = `<option value="">全部库</option>` + ((LIBS && LIBS.libraries) || []).map(l => `<option value="${esc(l.name)}" ${G.lib === l.name ? "selected" : ""}>${esc(l.name)}</option>`).join("");
-    libSel.onchange = e => { G.lib = e.target.value; G.page = 1; loadGapItems(); };
+    libSel.onchange = e => { G.lib = e.target.value; G.page = 1; G.items = []; G.total = 0; loadGapItems(); };
   }
   let timer;
   if ($("gapQ")) $("gapQ").addEventListener("input", e => {
     clearTimeout(timer);
-    timer = setTimeout(() => { G.q = e.target.value.trim(); G.page = 1; loadGapItems(); }, 300);
+    timer = setTimeout(() => { G.q = e.target.value.trim(); G.page = 1; G.items = []; G.total = 0; loadGapItems(); }, 300);
   });
   if ($("gapBatch")) $("gapBatch").onclick = () => gapBatchStart();
-  if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true).then(loadGapItems); };
-  await loadGapStats();
-  await loadGapItems();
+  if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true); };
+  await Promise.all([loadGapStats(), loadGapItems()]);
   stopGapBatchPoll();
   api("/api/gaps/batch/status").then(j => {
     if (!j) return;
