@@ -195,6 +195,15 @@ func systemConfigPayload() map[string]any {
 		"notify_new_episode": str(m["notify_new_episode"]),
 		"lib_card_fields":    libCardFieldsString(),
 	}
+	if b, ok := catalogWatchSetting(); ok {
+		if b {
+			out["catalog_watch"] = "1"
+		} else {
+			out["catalog_watch"] = "0"
+		}
+	} else {
+		out["catalog_watch"] = ""
+	}
 	pm := []string{}
 	for _, x := range PathMap {
 		pm = append(pm, x[0]+"="+strings.TrimRight(x[1], "/"))
@@ -227,9 +236,10 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sysCfgMu.Lock()
+	watchChanged := false
 	for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
 		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain",
-		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields"} {
+		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch"} {
 		if v, ok := req[k]; ok {
 			val := strings.TrimSpace(str(v))
 			if k == "tg_token" && val == "" {
@@ -237,6 +247,15 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			if k == "lib_card_fields" {
 				val = normalizeLibCardFields(val)
+			}
+			if k == "catalog_watch" {
+				switch strings.ToLower(val) {
+				case "1", "true", "on", "yes":
+					val = "1"
+				default:
+					val = "0"
+				}
+				watchChanged = true
 			}
 			sysCfg[k] = val
 		}
@@ -250,6 +269,9 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	invalidateCaches()
 	resolveFeatures()
+	if watchChanged {
+		catalogApplyWatchSetting()
+	}
 	if !catalogOn {
 		go loadEmbyPaths()
 	}

@@ -376,6 +376,7 @@ func featuresInfo() map[string]any {
 		"libraries_folder": nFolder, "libraries_emby": nEmby, "libraries_local": nLocal, "first_run": len(libs) == 0,
 		"media_roots": mediaRoots, "path_map": pm,
 		"lib_card_fields": libCardFieldsString(),
+		"watch_enabled":   catalogWatchRunning(),
 	}
 }
 

@@ -1,10 +1,10 @@
-# MMA 媒体库工作台 v1.01.14
+# MMA 媒体库工作台 v1.01.15
 
 自建媒体库工作台：浏览器里看媒体库、详情页、多版本、内置播放器（ArtPlayer / DPlayer / 原生 video），
 **界面为墨黑 + 琥珀金的 KKB 风格（顶部横向导航、首页 Hero 轮播）**，
 **不依赖 Emby 也能完整播放**（文件夹库直读本地文件 / .strm 里的 115 直链），有 Emby 数据库时自动接管 Emby 库。
 
-- 版本：`1.01.14`
+- 版本：`1.01.15`
 - 默认端口：`9212`
 - 运行环境：Docker（推荐）或 Linux 二进制（Go 后端，CGO_ENABLED=0）
 - PC 客户端：Electron 桌面壳，见 `pc-client/`
@@ -46,7 +46,7 @@ http://本机IP:9212
 docker run -d --name mma -p 9212:9212 \
   -v /你的/data目录:/data \
   -v /你的/视频目录:/media/115:ro \
-  whp9049/mma-workbench:1.01.14
+  whp9049/mma-workbench:1.01.15
 ```
 
 启动后：
@@ -137,6 +137,12 @@ npm run dist:mac   # dmg
 - 看板对 MDCNG 数据库、Emby 数据库只读（SQLite `mode=ro`）。
 
 ## 七、更新日志
+
+### v1.01.15
+
+- **实时监控按钮开关**：`/admin` → 设置 → 功能开关新增「实时监控」状态与「开启实时监控 / 关闭实时监控」按钮；MMA 媒体库页的实时监控卡片也加了「开启监控 / 关闭监控」按钮，点击即时启停，无需改环境变量或重启。
+- **开关持久化**：按钮状态写入系统配置 `catalog_watch`，重启后保持；优先级为系统配置 > 环境变量 `MMA_CATALOG_WATCH` > 默认开启。
+- **运行状态接口**：`/api/capabilities` 返回 `watch_enabled`；`/api/catalog/watch/status` 启停后实时反映 `enabled / roots / watches`。
 
 ### v1.01.14
 

@@ -402,10 +402,12 @@ func startCatalog() {
 		return
 	}
 	go catalogBootstrap()
-	if envOr("MMA_CATALOG_WATCH", "1") == "0" {
-		log.Printf("[catalog] watcher disabled (MMA_CATALOG_WATCH=0)")
+	if want, src := catalogWatchDesired(); want {
+		if !catalogWatchStart() {
+			log.Printf("[catalog] watcher start failed")
+		}
 	} else {
-		go catalogWatcher()
+		log.Printf("[catalog] watcher disabled (source=%s)", src)
 	}
 }
 
@@ -1336,20 +1338,60 @@ func catalogScanLibrary(lib Library, force, emit bool) {
 	}
 }
 
-func catalogWatcher() {
+func catalogWatchRunning() bool {
+	catWatch.mu.Lock()
+	defer catWatch.mu.Unlock()
+	return catWatch.w != nil
+}
+
+// catalogWatchSetting 读取系统配置里的实时监控开关（catalog_watch）。
+func catalogWatchSetting() (bool, bool) {
+	sysCfgMu.Lock()
+	defer sysCfgMu.Unlock()
+	v, ok := sysCfg["catalog_watch"]
+	if !ok {
+		return false, false
+	}
+	switch strings.ToLower(strings.TrimSpace(str(v))) {
+	case "1", "true", "on", "yes":
+		return true, true
+	case "0", "false", "off", "no":
+		return false, true
+	}
+	return false, false
+}
+
+// catalogWatchDesired 配置优先，其次环境变量，最后默认开启。
+func catalogWatchDesired() (bool, string) {
+	if b, ok := catalogWatchSetting(); ok {
+		return b, "config"
+	}
+	s := strings.ToLower(strings.TrimSpace(os.Getenv("MMA_CATALOG_WATCH")))
+	if s != "" {
+		switch s {
+		case "0", "false", "off", "no":
+			return false, "env"
+		default:
+			return true, "env"
+		}
+	}
+	return true, "default"
+}
+
+func catalogWatchStart() bool {
+	catalogWatchMu.Lock()
+	defer catalogWatchMu.Unlock()
+	catWatch.mu.Lock()
+	if catWatch.w != nil {
+		catWatch.mu.Unlock()
+		return true
+	}
+	catWatch.mu.Unlock()
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		log.Printf("[catalog] watcher init: %v", err)
-		return
+		return false
 	}
-	defer func() {
-		catWatch.mu.Lock()
-		if catWatch.w == w {
-			catWatch.w = nil
-		}
-		catWatch.mu.Unlock()
-		_ = w.Close()
-	}()
 	catWatch.mu.Lock()
 	catWatch.w = w
 	catWatch.started = time.Now()
@@ -1361,6 +1403,61 @@ func catalogWatcher() {
 	catWatch.lastError = ""
 	catWatch.lastErrorAt = time.Time{}
 	catWatch.mu.Unlock()
+	go catalogWatcherLoop(w)
+	return true
+}
+
+func catalogWatchStop() bool {
+	catalogWatchMu.Lock()
+	defer catalogWatchMu.Unlock()
+	catWatch.mu.Lock()
+	w := catWatch.w
+	if w == nil {
+		catWatch.mu.Unlock()
+		return false
+	}
+	catWatch.w = nil
+	catWatch.started = time.Time{}
+	catWatch.roots = map[string]bool{}
+	catWatch.failed = map[string]catalogWatchFailure{}
+	catWatch.events = 0
+	catWatch.retries = 0
+	catWatch.lastEvent = time.Time{}
+	catWatch.lastError = ""
+	catWatch.lastErrorAt = time.Time{}
+	catWatch.mu.Unlock()
+	_ = w.Close()
+	log.Printf("[catalog] watcher stopped")
+	return true
+}
+
+func catalogApplyWatchSetting() {
+	if !catalogOn {
+		return
+	}
+	want, src := catalogWatchDesired()
+	if want {
+		if catalogWatchStart() {
+			log.Printf("[catalog] watcher enabled (source=%s)", src)
+		}
+		return
+	}
+	if catalogWatchStop() {
+		log.Printf("[catalog] watcher disabled (source=%s)", src)
+	}
+}
+
+var catalogWatchMu sync.Mutex
+
+func catalogWatcherLoop(w *fsnotify.Watcher) {
+	defer func() {
+		catWatch.mu.Lock()
+		if catWatch.w == w {
+			catWatch.w = nil
+		}
+		catWatch.mu.Unlock()
+		_ = w.Close()
+	}()
 	for _, l := range getLibraries() {
 		root := libraryHostRoot(l)
 		if root == "" || !dirExists(root) {
@@ -1456,7 +1553,7 @@ var catWatch = &catalogWatchState{
 }
 
 func catalogAddWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int) {
-	if w == nil || depth > maxDepth {
+	if w == nil || depth > maxDepth || !catalogWatcherAlive(w) {
 		return
 	}
 	root = filepath.Clean(root)
@@ -1501,9 +1598,15 @@ func catalogAddWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int)
 	}
 }
 
+func catalogWatcherAlive(w *fsnotify.Watcher) bool {
+	catWatch.mu.Lock()
+	defer catWatch.mu.Unlock()
+	return w != nil && catWatch.w == w
+}
+
 func catalogWatchAddRoot(w *fsnotify.Watcher, root string) {
 	root = filepath.Clean(root)
-	if w == nil || root == "" || root == "." || !dirExists(root) {
+	if w == nil || root == "" || root == "." || !dirExists(root) || !catalogWatcherAlive(w) {
 		return
 	}
 	catWatch.mu.Lock()

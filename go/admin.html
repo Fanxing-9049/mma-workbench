@@ -2000,6 +2000,7 @@ function featPanelHtml(f){
     <h3>功能开关</h3>
     <div class="kv">
       <div class="k"><b>MDCNG 刮削集成</b>：<span style="color:${f.mdc ? "#30a46c" : "#e5484d"};font-weight:700">${f.mdc ? "已开启" : "已关闭"}</span> <span style="color:var(--dim)">· ${esc(srcTxt)} · ${esc(f.mdc_reason || "")}</span></div>
+      <div class="k"><b>实时监控</b>：<span style="color:${f.watch_enabled ? "#30a46c" : "#e5484d"};font-weight:700">${f.watch_enabled ? "运行中" : "未运行"}</span> <span style="color:var(--dim)">· 监听媒体库目录变化，自动增量索引</span></div>
       <div class="k"><b>自动检测</b>：mdc_ng.db ${det.db ? "可读" : "未找到"} · MDC 后端 9207 ${det.api ? "可达" : "不可达"}</div>
       <div class="k"><b>Emby</b>：${f.emby ? "已检测到" : "未检测到"} <span style="color:var(--dim)">· 配置文件 ${esc(f.config_file || "")}</span></div>
     </div>
@@ -2008,6 +2009,8 @@ function featPanelHtml(f){
       <button class="btn" id="featOff">关闭 MDCNG</button>
       <button class="btn" id="featAuto">恢复自动检测</button>
       <button class="btn" id="featRedetect">重新检测</button>
+      <button class="btn primary" id="watchOn">开启实时监控</button>
+      <button class="btn" id="watchOff">关闭实时监控</button>
     </div>
     ${f.mdc_source === "env" ? '<div class="sub" style="margin-top:8px">当前由环境变量 MMA_MDC 控制，界面开关会写入配置文件但会被环境变量覆盖。</div>' : ""}
   </div>`;
@@ -2145,6 +2148,15 @@ async function renderSettings(){
     if ($("featOff")) $("featOff").onclick = () => post({ mdc: false });
     if ($("featAuto")) $("featAuto").onclick = () => post({ mdc: null });
     if ($("featRedetect")) $("featRedetect").onclick = () => post({});
+    const postWatch = async (enabled) => {
+      try {
+        await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ catalog_watch: enabled ? "1" : "0" }) });
+        toast(enabled ? "实时监控已开启" : "实时监控已关闭");
+        renderSettings();
+      } catch(e){ toast("操作失败：" + e.message, true); }
+    };
+    if ($("watchOn")) $("watchOn").onclick = () => postWatch(true);
+    if ($("watchOff")) $("watchOff").onclick = () => postWatch(false);
   };
   const wireMdc = () => {
     if (!$("mdcSave")) return;
@@ -2194,7 +2206,7 @@ async function renderSettings(){
       } catch(e){ toast("保存失败：" + e.message, true); }
     };
   };
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 路径映射 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 实时监控 · 路径映射 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
     featPanelHtml(f) + pathPanelHtml(n) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + libManagerHtml();
   wireFeat(); wirePath(); wireMdc(); wireLibCard(); wireNotify(); wireLibManager();
 }
@@ -2353,6 +2365,16 @@ async function loadWatchStatus(){
   try {
     const d = await api("/api/catalog/watch/status", { timeout: 15000 });
     renderWatchPanel(d);
+    const btn = $("watchToggle");
+    if (btn) btn.onclick = async () => {
+      const enabled = btn.dataset.en === "1";
+      btn.disabled = true;
+      try {
+        await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ catalog_watch: enabled ? "1" : "0" }) });
+        toast(enabled ? "实时监控已开启" : "实时监控已关闭");
+        setTimeout(loadWatchStatus, 400);
+      } catch(e){ toast("操作失败：" + e.message, true); btn.disabled = false; }
+    };
   } catch(e){
     p.innerHTML = `<div class="empty">监控状态加载失败：${esc(e.message)}</div>`;
   }
@@ -2372,9 +2394,12 @@ function renderWatchPanel(d){
   const rootsHtml = roots.length
     ? `<details style="margin-top:8px"><summary style="cursor:pointer;color:var(--dim2);font-size:12px">媒体库根目录（${roots.length}）</summary><div style="margin-top:6px;font-size:12px;color:var(--dim2);word-break:break-all;line-height:1.7">${roots.map(r => `<code>${esc(r)}</code>`).join(" · ")}</div></details>`
     : "";
+  const btn = d.enabled
+    ? `<button class="btn sm" id="watchToggle" data-en="0">关闭监控</button>`
+    : `<button class="btn sm primary" id="watchToggle" data-en="1">开启监控</button>`;
   p.innerHTML = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
-      <div><b>实时监控</b>${state}</div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b>实时监控</b>${state}${btn}</div>
       <div style="font-size:12px;color:var(--dim2)">inotify watch ${fmtNum(watches)} / ${fmtNum(max)}（${pct}%） · 重试 ${fmtNum(d.retries || 0)} · 事件 ${fmtNum(d.events || 0)}</div>
     </div>
     <div style="margin-top:6px;font-size:12px;color:var(--dim2)">媒体库根目录 ${fmtNum(roots.length)} 个 · 失败 ${fmtNum(d.failed_count || 0)} 个${d.started_at ? " · 启动 " + esc(d.started_at) : ""}${d.last_event ? " · 最近事件 " + esc(d.last_event) : ""}</div>
