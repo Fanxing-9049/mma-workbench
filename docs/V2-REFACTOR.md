@@ -1,0 +1,45 @@
+# MMA v2 重构基线
+
+## 当前状态
+
+- 分支：`refactor/v2`
+- 来源：早期 Go 重构包 `mma-go.zip`（`1.0.0-go`，2026-12-15）
+- 功能参考：`mma-1.0.0` 的 `v1.01.15`（commit `023e941`）
+- 版本线：v2 开发期使用独立版本线，不覆盖现有 `v1.01.15` 标签
+
+## Phase 0 已完成
+
+- 导入 `cmd/mma` + `internal/server` + `internal/web` 骨架
+- 保留 `pc-client/`，不提交 `node_modules`、`dist/`、二进制
+- `go vet ./...` 通过
+- `go test -count=1 ./...` 通过（28 个测试）
+- `go build ./cmd/mma` 通过
+- 现有 `mma-1.0.0` 和 9216 demo 未改动
+
+## 基线差距
+
+| 项目 | v2 基线包 | v1.01.15 参考 |
+|---|---|---|
+| Go 代码 | 约 7,496 行 | 约 15,387 行 |
+| HTTP 路由 | 38 | 76 |
+| 前端 | 单个 `internal/web/assets/mma.html`（1,880 行） | `app/mma.html` 3,852 行 + `go/admin.html` 2,555 行 |
+| 配置 | JSON + 环境变量 | `mma.yaml` + 环境变量 + 持久化 |
+| 鉴权 | 无 | 登录、会话、持久化 |
+| 索引 | 无本地 catalog 库 | `mma_catalog.db`、FTS、SSE、watcher |
+
+## 迁移原则
+
+1. 旧 `mma-1.0.0` 作为行为基线，不直接删除。
+2. 新功能按垂直切片迁入，不把全部逻辑堆进 `internal/server`。
+3. 每迁一块补 API 契约测试，再拆子包。
+4. 过渡期保持 `/api/*` 路径和响应字段兼容。
+5. 前端独立构建，Go 只提供 API 和静态产物。
+6. 所有测试只用临时库/mock，不碰真实媒体库。
+
+## 后续阶段
+
+- Phase 1：YAML 配置、环境变量覆盖、鉴权与会话持久化、默认路径脱敏
+- Phase 2：catalog 本地索引、扫描、watcher、SSE
+- Phase 3：媒体/播放/字幕/转码、Emby/MDCNG/通知、gaps、首页、后台配置接口
+- Phase 4：前端拆成 `web/viewer` + `web/admin`（Vite + TypeScript）
+- Phase 5：旧版/新版双跑对比，验证后切换 9216

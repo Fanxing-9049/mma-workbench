@@ -18,12 +18,12 @@
 
 ```json
 {
-  "version": "1.0.1",
+  "version": "1.0.0",
   "mdc": false, "mdc_reason": "未找到 mdc_ng.db",
   "emby": false, "emby_db": false, "emby_up": false,
   "libraries": 0, "libraries_folder": 0, "libraries_emby": 0,
   "first_run": true,
-  "config_file": "/data/mma.yaml",
+  "config_file": "/data/mma_config.json",
   "progress_file": "/data/progress.json",
   "media_roots": []
 }
@@ -34,16 +34,15 @@
 - `emby_db: false` → Emby 相关接口返回空数据而不是 500：
   - `GET /api/emby/overview` → `{"total":0,"libs":[]}`
   - `GET /api/emby/items?...` → `{"total":0,"items":[],"error":"未配置 Emby 数据库（library.db）"}`
-  - `GET /api/emby/play?id=...` → 404 `{"error":"未配置 Emby 数据库（library.db），请使用文件夹库或在 mma.yaml 配置 integrations.emby.db"}`
+  - `GET /api/emby/play?id=...` → 404 `{"error":"未配置 Emby 数据库（library.db），请使用文件夹库或配置 MMA_EMBY_DB"}`
   - `GET /api/emby/detail?id=...` → 404 同上
 - `emby_db: true` 但 Emby 服务端没开 → `emby_up: false`，播放接口返回 `offline: true` 并直接给可播地址，不需要 Emby 在线。
 
 启动日志（空环境）：
 
 ```
-[mma-go] version=1.01.15
-[config] no config file, using local defaults (config=/data/mma.yaml)
-[mma-go] ... config=/data/mma.yaml emby_db= mdc=false
+[mma] version=1.0.0
+[mma] config=/data/mma_config.json emby_db=/emby/library.db (missing) progress=/data/progress.json
 [features] mdc=False source=auto reason=未找到 mdc_ng.db
 listening on 0.0.0.0:9212
 ```
@@ -60,16 +59,6 @@ Docker（`docker-compose.yml`）：
 volumes:
   - ./data:/data
   - /你的/视频根目录:/media/115:ro
-```
-
-然后在 `./data/mma.yaml` 里配置路径映射（或首次启动后在后台保存，自动生成）：
-
-```yaml
-paths:
-  path_map:
-    /av1/: /media/115/
-  disks:
-    媒体库: /media/115
 ```
 
 目录约定（每个片子一个文件夹）：
@@ -134,4 +123,4 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:9212/api/emby/play?id
 浏览器只支持 H.264/AAC 的 mp4（以及部分 webm/VP9）；HEVC/H.265、AC3、不完整的 mp4（`moov atom not found`）无法在浏览器播放，换文件或换支持该编码的客户端。
 
 **Q：配置文件手改坏了怎么办？**
-删除/重命名 `mma.yaml` 重启即可回到 0 个库状态（或自动迁移旧 JSON），重新在设置页添加。旧 `mma_config.json` / `mma_system.json` 不会被删除。
+删除/重命名 `mma_config.json` 重启即可回到 0 个库状态，重新在设置页添加。

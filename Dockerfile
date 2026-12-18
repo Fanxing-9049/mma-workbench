@@ -1,29 +1,39 @@
-FROM golang:1.27.5-bookworm AS build
+# syntax=docker/dockerfile:1
 
+# ---- build stage ----
+FROM golang:1.24-alpine AS build
+RUN apk add --no-cache ca-certificates
 WORKDIR /src
-COPY go/go.mod go/go.sum ./
+COPY go.mod go.sum ./
 RUN go mod download
-COPY go/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags '-s -w' -o /out/mma-go .
+COPY . .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/mma ./cmd/mma
 
-FROM debian:bookworm-slim
+# ---- runtime stage (static binary + CA certs + tzdata embedded) ----
+FROM scratch
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /out/mma /mma
 
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata curl cifs-utils && rm -rf /var/lib/apt/lists/*
+ENV TZ=Asia/Shanghai \
+    MMA_PORT=9212 \
+    MMA_DATA_DIR=/data \
+    MMA_CONFIG=/data/mma_config.json \
+    MMA_PROGRESS=/data/progress.json \
+    MMA_PATH_MAP=/av1/=/media/115/ \
+    MMA_EMBY_MEDIA_PREFIX=/Media/115/ \
+    MMA_EMBY_MEDIA_HOST=/media/115/ \
+    MMA_EMBY_DB=/emby/library.db \
+    MMA_EMBY_AUTH_DB=/emby/authentication.db \
+    MMA_EMBY_URL=http://emby:8096 \
+    MMA_PS_DB=/ps2115/ps.db \
+    MMA_MDC_DB=/mdc/mdc_ng.db \
+    MMA_MDC_API=http://mdc:9207 \
+    MMA_DISKS=媒体库=/media/115
 
-ENV TZ=Asia/Shanghai
-
-WORKDIR /app
-COPY --from=build --chmod=755 /out/mma-go /app/mma-go
-COPY --chmod=644 app/mma.html app/sw.js app/manifest.webmanifest app/artplayer.js app/dplayer.js app/icon-192.png app/icon-512.png app/apple-touch-icon.png /app/
-
-RUN mkdir -p /data /media
-
-# 配置文件默认从当前工作目录 /data/mma.yaml 读取，所有路径在 YAML 里配置
-WORKDIR /data
 VOLUME ["/data"]
 EXPOSE 9212
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD curl -fsS http://127.0.0.1:9212/healthz >/dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD ["/mma", "-healthcheck"]
 
-CMD ["/app/mma-go"]
+ENTRYPOINT ["/mma"]

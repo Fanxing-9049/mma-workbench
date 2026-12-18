@@ -1,7 +1,5 @@
-pc-client/node_modules
-pc-client/dist
-data-example
-docs
-*.tar.gz
-patch_*.py
-data
+.git
+dist/
+*.exe
+data/
+coverage.out
