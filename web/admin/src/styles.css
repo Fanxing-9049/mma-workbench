@@ -274,3 +274,24 @@
   .mdc-acts button.del{color:#e5484d;border-color:#e5484d55}
   .pacts button.wide{width:auto;padding:0 10px;font-size:12px}
   @media(max-width:860px){ .side{width:64px;padding:12px 6px} .brand>div:last-child,.sgroup,.sitem span{display:none} .sitem{justify-content:center} }
+  /* ---------- users & permissions ---------- */
+  .umodal-body{padding:14px 16px;overflow:auto;max-height:70vh}
+  .umodal-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--line)}
+  .uform{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+  .uform label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--dim)}
+  .uform input[type=text],.uform input[type=password],.uform input[type=number],.uform select{background:var(--fill);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:7px 10px;font-size:13px;outline:none}
+  .uform input:focus,.uform select:focus{border-color:var(--accent);background:var(--card)}
+  .uform input:disabled{opacity:.6}
+  .uform .ucheck{flex-direction:row;align-items:center;gap:7px;grid-column:1/-1;color:var(--text);font-size:13px}
+  .uform .uhint{grid-column:1/-1}
+  .uhint{font-size:12px;color:var(--dim);line-height:1.55}
+  .roles{display:grid;gap:10px}
+  .rolecard{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--fill3)}
+  .rolehead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+  .rolehead .rolesub{font-size:12px;color:var(--dim);flex:1;min-width:180px}
+  .rolehead .btn{margin-left:auto}
+  .uperms{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:6px 12px}
+  .uperm{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--text);padding:4px 6px;border-radius:6px;background:var(--card);border:1px solid var(--line2);cursor:pointer}
+  .uperm code{font-size:10.5px;color:var(--dim2);margin-left:auto}
+  .uperm.locked{opacity:.72;cursor:default}
+  @media(max-width:700px){ .uform{grid-template-columns:1fr} .uperms{grid-template-columns:1fr} }

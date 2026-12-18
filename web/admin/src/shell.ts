@@ -9,6 +9,7 @@ import { renderHistory } from "./history";
 import { renderLogs } from "./logs";
 import { renderEmby, stopWatchPoll, ELIB_CACHE } from "./emby";
 import { renderMdc } from "./mdc";
+import { renderUsers } from "./users";
 
 /* ================= state ================= */
 let STATS = { total: 0, status: {}, missing: {}, today: {} };
@@ -29,6 +30,7 @@ export const PAGES = {
   mdc:      ["MDCNG", "总览", renderMdc],
   tasks:    ["MDCNG", "刮削记录", renderTasks],
   actresses:["MDCNG", "演员管理", renderActresses],
+  users:    ["系统管理", "用户与权限", renderUsers],
   data:     ["系统管理", "数据源", renderData],
   settings: ["系统管理", "设置", renderSettings],
   logs:     ["系统管理", "日志", renderLogs],

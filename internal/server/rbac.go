@@ -1107,6 +1107,10 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeJSON(w, 400, map[string]any{"error": "cannot create another owner"})
 		return
 	}
+	if !actor.IsOwner && roleID != roleUser {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin can only create regular users"})
+		return
+	}
 	var roleCount int
 	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
 	if roleCount == 0 {
@@ -1180,6 +1184,10 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeJSON(w, 400, map[string]any{"error": "cannot promote to owner"})
 		return
 	}
+	if !actor.IsOwner && (target.RoleID == roleAdmin || roleID != roleUser) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin can only modify regular users"})
+		return
+	}
 	var roleCount int
 	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
 	if roleCount == 0 {
@@ -1231,8 +1239,16 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 }
 
 func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, target *AuthUser) {
+	if target.IsOwner && !actor.IsOwner {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		return
+	}
 	if target.IsOwner {
 		writeJSON(w, 400, map[string]any{"error": "owner cannot be deleted"})
+		return
+	}
+	if !actor.IsOwner && target.RoleID == roleAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot delete another admin"})
 		return
 	}
 	if actor.ID == target.ID {
@@ -1263,6 +1279,10 @@ func (s *Server) adminUserResetPW(w http.ResponseWriter, r *http.Request, st *au
 	}
 	if target.IsOwner && !actor.IsOwner {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		return
+	}
+	if !actor.IsOwner && target.RoleID == roleAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot modify another admin"})
 		return
 	}
 	body, tooBig := readBody(r, 4096)
@@ -1300,6 +1320,10 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 	}
 	if target.IsOwner && !actor.IsOwner {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		return
+	}
+	if !actor.IsOwner && target.RoleID == roleAdmin {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot modify another admin"})
 		return
 	}
 	switch r.Method {

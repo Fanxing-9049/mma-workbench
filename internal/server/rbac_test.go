@@ -243,4 +243,38 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	if code, _ := alice.do("GET", "/api/me", nil); code != 401 {
 		t.Fatalf("alice after disable = %d, want 401", code)
 	}
+
+	// Admin boundary: admin manages regular users only, never owner/other admins.
+	code, createdAdmin := owner.do("POST", "/api/admin/users", map[string]any{
+		"username": "bob", "password": "bob-pass", "role_id": "admin",
+	})
+	if code != 200 {
+		t.Fatalf("create bob admin = %d %v", code, createdAdmin)
+	}
+	bob := &rbacClient{t: t, ts: ts}
+	if code := bob.login("bob", "bob-pass"); code != 200 {
+		t.Fatalf("bob login = %d", code)
+	}
+	if code, _ := bob.do("POST", "/api/admin/users", map[string]any{"username": "carol", "password": "carol-pass", "role_id": "admin"}); code != 403 {
+		t.Fatalf("admin create admin = %d, want 403", code)
+	}
+	if code, _ := bob.do("POST", "/api/admin/users", map[string]any{"username": "carol", "password": "carol-pass", "role_id": "user"}); code != 200 {
+		t.Fatalf("admin create user = %d, want 200", code)
+	}
+	if code, _ := bob.do("PATCH", "/api/admin/users/"+ownerID, map[string]any{"display_name": "x"}); code != 403 {
+		t.Fatalf("admin patch owner = %d, want 403", code)
+	}
+	if code, _ := bob.do("DELETE", "/api/admin/users/"+ownerID, nil); code != 403 {
+		t.Fatalf("admin delete owner = %d, want 403", code)
+	}
+	if code, _ := bob.do("PUT", "/api/admin/roles/user/permissions", map[string]any{"permissions": []string{"library.view"}}); code != 403 {
+		t.Fatalf("admin change role permissions = %d, want 403", code)
+	}
+	// Owner can still promote/change roles and manage permissions.
+	if code, _ := owner.do("PUT", "/api/admin/roles/user/permissions", map[string]any{"permissions": []string{"library.view", "library.play", "emby.access"}}); code != 200 {
+		t.Fatalf("owner change role permissions = %d, want 200", code)
+	}
+	if code, _ := owner.do("PUT", "/api/admin/roles/admin/permissions", map[string]any{"permissions": []string{"library.view", "system.settings"}}); code != 200 {
+		t.Fatalf("owner change admin role permissions = %d, want 200", code)
+	}
 }
