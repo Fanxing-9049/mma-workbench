@@ -1,2 +1,41 @@
-import './styles.css';
-import './legacy';
+// @ts-nocheck
+import "./styles.css";
+import { api } from "../../shared/src/index";
+import { openPlayer, openFolderDetail, openFolderPlayer, bindPlayer, initPlayer } from "./player";
+import { initOverview } from "./overview";
+import { initSeries } from "./series";
+import {
+  currentPage, currentLib, currentMovieId, currentMovieRoute, currentSearchTerm,
+  ensureLibs, startRail, getCap, setCap, setCfg, renderTopDisk, route, initRealtime,
+} from "./shell";
+
+initOverview({
+  currentPage, ensureLibs, openFolderDetail, openFolderPlayer, openPlayer, startRail,
+});
+initSeries({
+  getCap,
+  currentPage, currentLib, currentMovieId, currentMovieRoute, currentSearchTerm,
+  ensureLibs, openFolderDetail, openPlayer,
+});
+initPlayer({});
+bindPlayer();
+
+/* ================= boot ================= */
+(async () => {
+  try {
+    const me = await fetch("/api/me", { credentials: "same-origin" });
+    if (!me.ok) {
+      document.body.classList.remove("logged-in");
+      return;
+    }
+    document.body.classList.add("logged-in");
+  } catch(e) { return; }
+  try {
+    const cap = await api("/api/capabilities");
+    setCap(Object.assign({ mdc:true, emby:true }, cap));
+  } catch(e){}
+  await api("/api/config").then(d => { setCfg(d); }).catch(() => {});
+  renderTopDisk();
+  route();
+  initRealtime();
+})();

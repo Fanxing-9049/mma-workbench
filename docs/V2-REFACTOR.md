@@ -121,6 +121,8 @@
 - 前台收口：移除 viewer 中的后台重复页面与导航（Emby 媒体库、MDCNG 总览、刮削记录、演员管理、数据源、设置、日志），删除 viewer 侧 `mdc.ts`/`tasks.ts`/`actresses.ts`/`data.ts`/`settings.ts`/`logs.ts` 副本；旧地址 `#/emby`、`#/mdc`、`#/tasks`、`#/actresses`、`#/data`、`#/settings`、`#/logs` 自动跳转 `/admin#/<page>`；viewer 只保留首页、收藏、继续播放、媒体库、详情/剧集、搜索、播放器
 - `web/viewer/src/legacy.ts` 从约 716 行降到约 270 行
 - 验证：19335 临时实例前台导航只剩 overview/favorites；`#/settings` → `/admin#/settings`、`#/logs` → `/admin#/logs`、`#/emby` → `/admin#/emby`；前台搜索/详情正常，无 JS 报错
+- 前台入口拆分：新增 `web/viewer/src/shell.ts`（状态、PAGES、主题、路由与后台跳转、滚动条、顶栏存储、`ensureLibs`、`startRail`、SSE 实时刷新）与 `web/viewer/src/main.ts`（各模块 init 装配与启动），删除 `legacy.ts`
+- 验证：19335 临时实例前台导航 `overview`/`favorites` 正常，首页与收藏页正常，`#/settings` → `/admin#/settings`，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距

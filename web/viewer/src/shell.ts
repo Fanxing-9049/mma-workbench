@@ -1,13 +1,15 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api } from "../../shared/src/index";
-import { openPlayer, openDetail, openFolderDetail, openFolderPlayer, bindPlayer, initPlayer } from "./player";
-import { renderLib, renderMovie, renderSearch, libCard, initSeries } from "./series";
-import { renderOverview, renderFavorites, renderContinue, initOverview } from "./overview";
+import { renderLib, renderMovie, renderSearch } from "./series";
+import { renderOverview, renderFavorites, renderContinue } from "./overview";
 
 /* ================= state ================= */
 let CFG = null;
 let CAP = {mdc:true, emby:true, version:""};
 let LIBS = null;
+export function getCap(){ return CAP; }
+export function setCap(v){ CAP = v; }
+export function setCfg(v){ CFG = v; }
 
 const PAGES = {
   overview: ["", "首页", renderOverview],
@@ -59,8 +61,8 @@ if (_mq.addEventListener) _mq.addEventListener("change", () => { if (THM === "sy
 applyTheme();
 
 /* ================= router ================= */
-function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; if (h.startsWith("movie/")) return "movie"; if (h.startsWith("search/")) return "search"; return PAGES[h] ? h : "overview"; }
-function currentMovieRoute(){
+export function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; if (h.startsWith("movie/")) return "movie"; if (h.startsWith("search/")) return "search"; return PAGES[h] ? h : "overview"; }
+export function currentMovieRoute(){
   const h = (location.hash || "").replace(/^#\/?/, "");
   if (!h.startsWith("movie/")) return { id:"", view:"home", season:null, episode:null };
   const parts = h.slice(6).split("/");
@@ -76,14 +78,14 @@ function currentMovieRoute(){
   }
   return { id, view:"home", season:null, episode:null };
 }
-function currentMovieId(){ return currentMovieRoute().id; }
-function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
-function currentSearchTerm(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("search/")) return ""; try { return decodeURIComponent(h.slice(7)); } catch(e){ return ""; } }
+export function currentMovieId(){ return currentMovieRoute().id; }
+export function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
+export function currentSearchTerm(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("search/")) return ""; try { return decodeURIComponent(h.slice(7)); } catch(e){ return ""; } }
 const ADMIN_REDIRECT = { emby: "emby", mdc: "mdc", tasks: "tasks", actresses: "actresses", data: "data", settings: "settings", logs: "logs", gaps: "gaps", history: "history" };
 function applyCapabilities(){
   if ($("ver") && CAP.version) $("ver").textContent = "v" + CAP.version;
 }
-function route(){
+export function route(){
   const raw = (location.hash || "#/overview").replace(/^#\/?/, "").split("/")[0];
   if (ADMIN_REDIRECT[raw]){ location.replace("/admin#/" + ADMIN_REDIRECT[raw]); return; }
   const pg = currentPage();
@@ -180,7 +182,7 @@ if (_ps && _pst){
 }
 
 /* ================= topbar disk ================= */
-function renderTopDisk(){
+export function renderTopDisk(){
   const disks = (CFG && CFG.disks) || [];
   if (!disks.length) { $("topdisk").textContent = ""; return; }
   const d = disks[0];
@@ -189,13 +191,13 @@ function renderTopDisk(){
 }
 
 /* ================= 概览 ================= */
-async function ensureLibs(){
+export async function ensureLibs(){
   if (LIBS) return LIBS;
   try { LIBS = await api("/api/libs"); } catch(e){ LIBS = { libraries: [] }; }
   return LIBS;
 }
 let RAIL_BIG = null, RAIL_MDC = null;
-function startRail(track){
+export function startRail(track){
   const wrap = track.closest(".heroRail");
   const view = track.closest(".rview");
   if (!wrap || !view) return { nudge(){}, update(){} };
@@ -219,40 +221,9 @@ function startRail(track){
   return { nudge, update };
 }
 
-initOverview({
-  currentPage, ensureLibs, openFolderDetail, openFolderPlayer, openPlayer, startRail,
-});
-initSeries({
-  getCap: () => CAP,
-  currentPage, currentLib, currentMovieId, currentMovieRoute, currentSearchTerm,
-  ensureLibs, openFolderDetail, openPlayer,
-});
-initPlayer({});
-bindPlayer();
-/* ================= boot ================= */
-(async () => {
-  try {
-    const me = await fetch("/api/me", { credentials: "same-origin" });
-    if (!me.ok) {
-      document.body.classList.remove("logged-in");
-      return;
-    }
-    document.body.classList.add("logged-in");
-  } catch(e) { return; }
-  try {
-    const cap = await api("/api/capabilities");
-    CAP = Object.assign({ mdc:true, emby:true }, cap);
-  } catch(e){}
-  applyCapabilities();
-  await api("/api/config").then(d => { CFG = d; }).catch(() => {});
-  renderTopDisk();
-  route();
-  initRealtime();
-})();
-
 /* ================= 实时更新（SSE） ================= */
 let _rtTimer = null;
-function initRealtime(){
+export function initRealtime(){
   if (!window.EventSource) return;
   let es;
   try { es = new EventSource("/api/events"); } catch(e){ return; }
