@@ -95,6 +95,9 @@
 - 验证：19335 临时实例后台 9 个页面全部正常渲染，无 JS 报错
 - 前台开始拆模块：新增 `web/viewer/src/player.ts`（`CUR`/`PLAYER`/`PL` 状态、ArtPlayer/DPlayer/原生引擎挂载、字幕/版本/剧集切换、播放进度、详情弹窗、文件夹详情/播放、全屏与外部播放器、`bindPlayer`）；`viewer/src/legacy.ts` 从约 2689 行降到约 2135 行
 - 验证：19335 临时实例前台首页正常，影片详情页正常（3 个版本），点击播放弹窗正常加载标题/播放信息，Esc/关闭正常，无 JS 报错
+- 新增 `web/viewer/src/series.ts`（约 649 行）：媒体库列表/卡片/滚动加载（`LIBSTATE`/`LIBCACHE`/`libCard`/`libLoadNext`/`libScroll`）、剧集季/集详情与导航（`SERIES_STATE`/`series*`/`renderSeries*`）、`renderMovie`/`renderSearch`/`renderLib`；通过 `initSeries` 注入 capabilities getter、路由读取与播放器打开函数
+- `web/viewer/src/legacy.ts` 从约 2135 行降到约 1493 行
+- 验证：19335 临时实例前台首页正常；搜索 `aoz` 309 部；影片详情页正常；媒体库 A 页 24,361 部、首屏 60 卡正常；无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
