@@ -109,6 +109,9 @@
 - 修复迁移时 `T` 状态留在 `legacy.ts` 导致重复声明、页面空白的回归；`T` 已归位到 `tasks.ts` 并从 `legacy.ts` 导入
 - `web/viewer/src/legacy.ts` 从约 1047 行降到约 865 行
 - 验证：19335 临时实例 `#/tasks` 正常（全部 69,198、处理中 8、已完成 69,190），首屏 30 张卡；点“无封面”筛选后 6 张卡；点卡片打开 MDCNG 详情弹窗正常；无 JS 报错
+- 新增 `web/viewer/src/actresses.ts`（约 37 行，`A` 状态、`renderActresses`/`loadActresses`）与 `web/viewer/src/data.ts`（约 21 行，`renderData`，`initData` 注入 `setCfg`/`renderTopDisk`/`diskHtml`）
+- `web/viewer/src/legacy.ts` 从约 865 行降到约 809 行
+- 验证：19335 临时实例 `#/actresses` 正常（共 34,192 位，首屏列表正常）；`#/data` 正常（存储空间 446.6 GB / 889.7 GB、路径映射表正常）；页面无应用报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距

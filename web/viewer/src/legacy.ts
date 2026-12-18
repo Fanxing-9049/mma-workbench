@@ -5,6 +5,8 @@ import { renderLib, renderMovie, renderSearch, libCard, initSeries } from "./ser
 import { renderOverview, renderFavorites, renderContinue, initOverview } from "./overview";
 import { openMdcDetail, closeMdcDetail, bindMdcDetail, initMdc } from "./mdc";
 import { T, brk, renderTasks, initTasks } from "./tasks";
+import { renderActresses, initActresses } from "./actresses";
+import { renderData, initData } from "./data";
 /* ================= base helpers ================= */
 /* ---------- 服务端登录 ---------- */
 (function(){
@@ -38,7 +40,6 @@ let STATS = {total:0, status:{}, missing:{}, today:{}};
 let CFG = null;
 let CAP = {mdc:true, emby:true, version:""};
 let LIBS = null;
-const A = { q:"", page:1, size:48 };
 const L = { level:"all", tid:"", page:1, size:50 };
 
 const PAGES = {
@@ -514,64 +515,6 @@ function diskHtml(d){
   return `<div class="diskrow"><div class="dl"><span>${esc(d.name)} · ${esc(d.path)}</span><span>${fmtBytes(d.used)} / ${fmtBytes(d.total)} · 剩余 ${fmtBytes(d.free)}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
 }
 
-/* ================= 演员管理 ================= */
-async function renderActresses(){
-  const c = $("content");
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">MEDIA WORKSPACE</div><div class="h1">演员管理</div><div class="sub" id="asub">演员档案 · 只读 mdc_ng.db</div></div>
-    <div class="panel filterbar">
-      <div class="fright" style="margin-left:0">
-        <input id="aq" class="search" placeholder="搜索演员名 / 别名…" value="${esc(A.q)}">
-        <button class="btn primary" id="abtn">搜索</button>
-      </div>
-    </div>
-    <div id="alist"><div class="loading">加载中…</div></div>
-    <div class="pager" id="apager"></div>`;
-  const go = () => { A.page = 1; loadActresses(); };
-  $("abtn").onclick = go;
-  $("aq").onkeydown = e => { if (e.key === "Enter") go(); };
-  loadActresses();
-}
-async function loadActresses(){
-  const p = new URLSearchParams({ q:A.q, page:A.page, size:A.size });
-  try {
-    const d = await api("/api/actresses?" + p);
-    $("asub").textContent = `演员档案 · 共 ${fmtNum(d.total)} 位（按作品数排序）`;
-    $("alist").innerHTML = d.items.length ? `<div class="agrid">${d.items.map(a => `
-      <div class="acard" data-name="${esc(a.name)}">
-        <div class="av">${a.avatar ? `<img src="${a.avatar}" loading="lazy" onerror="this.parentNode.textContent='${esc((a.name||"?").slice(0,1))}'">` : esc((a.name || "?").slice(0,1))}</div>
-        <div class="an" title="${esc(a.name)}">${esc(a.name)}</div>
-        <div class="aw">作品 ${fmtNum(a.work_count)}</div>
-      </div>`).join("")}</div>` : '<div class="empty">没有匹配的演员</div>';
-    $("alist").querySelectorAll(".acard").forEach(x => x.onclick = () => window.open(`http://${location.hostname}:9208/persons?q=${encodeURIComponent(x.dataset.name)}`, "_blank"));
-    const pages = Math.max(1, Math.ceil(d.total / d.size));
-    $("apager").innerHTML = `<button class="btn" id="aprev" ${d.page<=1?"disabled":""}>上一页</button><span>${d.page} / ${pages}</span><button class="btn" id="anext" ${d.page>=pages?"disabled":""}>下一页</button>`;
-    $("aprev").onclick = () => { if (A.page > 1){ A.page--; loadActresses(); } };
-    $("anext").onclick = () => { if (A.page < pages){ A.page++; loadActresses(); } };
-  } catch(e){ $("alist").innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; }
-}
-
-/* ================= 数据源 ================= */
-async function renderData(){
-  const c = $("content");
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">数据源</div><div class="sub">存储挂载 · 路径映射 · 数据库</div></div><div class="loading">加载中…</div>`;
-  let d;
-  try { d = await api("/api/config"); CFG = d; renderTopDisk(); } catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
-  const db = d.db || {};
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">数据源</div><div class="sub">存储挂载 · 路径映射 · 数据库</div></div>
-    <div class="panel"><h3>存储空间</h3>${(d.disks||[]).map(diskHtml).join("")}</div>
-    <div class="panel"><h3>容器路径 → 宿主路径</h3>
-      <table class="tbl"><thead><tr><th>容器内</th><th>宿主</th></tr></thead><tbody>
-      ${(d.path_map||[]).map(m => `<tr><td><code>${esc(m.container)}</code></td><td><code>${esc(m.host)}</code></td></tr>`).join("")}
-      </tbody></table></div>
-    <div class="panel"><h3>数据库 mdc_ng.db</h3>
-      <div class="statrow" style="padding-bottom:0">
-        <div class="si">文件大小<b>${fmtBytes(db.size)}</b></div>
-        ${Object.entries(db.counts||{}).map(([k,v]) => `<div class="si">${esc(k)}<b>${fmtNum(v)}</b></div>`).join("")}
-      </div></div>`;
-}
-
 /* ================= 设置 ================= */
 const CFG_NAMES = {common:"通用", watermark:"水印", parser:"解析", naming:"命名", download:"下载", metadata:"元数据", provider:"数据源 Provider", nfo:"NFO", proxy:"代理", actress:"演员", system:"系统", webhook:"Webhook", wash:"洗版"};
 function featPanelHtml(f){
@@ -806,6 +749,8 @@ initSeries({
   ensureLibs, openFolderDetail, openPlayer,
 });
 initTasks({ getStats: () => STATS, loadStats, statusClass, doAction });
+initActresses();
+initData({ setCfg: (d:any) => { CFG = d; }, renderTopDisk, diskHtml });
 initMdc({ doAction });
 initPlayer({ closeMdcDetail });
 bindPlayer();
