@@ -163,3 +163,5 @@
 - 9216 部署修复版二进制，备份 `/vol1/hermes/tools/mma-go-standalone.phase6.bak`
 
 - 修复新增库海报空白：删除/停用媒体库时清理其 item 的 media_file（host_path 全局唯一会阻塞重叠路径新库）；`scanDirUnchanged` 额外检查 item 是否仍有 media_file；清理 disabled 库的 scan_dir。修复后 `每日更新国产剧` 重扫 79 部，海报接口返回 200
+
+- MDC 标记收口：仅 JAV（R+18/JAV）、洋马（大洋马）、黄果短剧三类库显示“已关联/未关联 MDC”；普通影片/剧集库不再显示 MDC 标记；后台列表、详情、查缺补漏同步按库类型过滤

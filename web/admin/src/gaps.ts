@@ -198,8 +198,6 @@ function gapRowHtml(it){
     if (it.mdc_id) tags.push(gapTag("#" + it.mdc_id));
   } else if (it.mdc_state === "unlinked"){
     tags.push(gapTag("未关联 MDC", "dim"));
-  } else {
-    tags.push(gapTag("非 MDC 库", "dim"));
   }
   let acts = `<button class="btn" data-gapact="detail" data-id="${esc(it.id)}">详情</button>`;
   if (it.mdc_state === "linked"){

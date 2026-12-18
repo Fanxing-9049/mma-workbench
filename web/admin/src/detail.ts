@@ -285,7 +285,7 @@ export function adMdcClass(st){
 }
 function adRenderMdc(){
   const d = ADETAIL, box = $("adMdc"); if (!box) return;
-  if (!deps.getCap().mdc || !d){ box.style.display = "none"; return; }
+  if (!deps.getCap().mdc || !d || d.mdc_lib !== true){ box.style.display = "none"; return; }
   box.style.display = "flex";
   const stEl = $("adMdcState"), metaEl = $("adMdcMeta"), errEl = $("adMdcErr");
   const addBtn = $("adMdcAdd"), openBtn = $("adMdcOpen"), restartBtn = $("adMdcRestart");

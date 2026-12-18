@@ -289,3 +289,22 @@ func TestParseISOTime(t *testing.T) {
 		t.Errorf("duration: %v", b.Sub(a))
 	}
 }
+
+func TestMdcEligibleLibrary(t *testing.T) {
+	cases := []struct {
+		name, path string
+		want       bool
+	}{
+		{"A", "/av1/R+18/JAV/A", true},
+		{"小姐姐A", "/Media/115/R+18/JAV/A", true},
+		{"洋马", "/av1/R+18/大洋马", true},
+		{"黄果短剧-AI短剧", "/av1/R+18/黄果短剧/AI短剧", true},
+		{"每日更新国产剧", "/av1/每日更新/国产剧", false},
+		{"国漫", "/av1/每日更新/国漫", false},
+	}
+	for _, c := range cases {
+		if got := mdcEligibleLibrary(c.name, c.path); got != c.want {
+			t.Fatalf("mdcEligibleLibrary(%q,%q)=%v want %v", c.name, c.path, got, c.want)
+		}
+	}
+}

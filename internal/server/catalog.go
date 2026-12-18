@@ -205,6 +205,9 @@ type Catalog struct {
 	libIDMu sync.Mutex
 	libIDs  map[string]int64
 
+	mdcLibMu    sync.RWMutex
+	mdcLibCache map[string]bool
+
 	usable int32 // atomic
 
 	statusMu     sync.Mutex
@@ -506,6 +509,9 @@ func (c *Catalog) syncLibraries() error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	c.mdcLibMu.Lock()
+	c.mdcLibCache = nil
+	c.mdcLibMu.Unlock()
 	if removed > 0 {
 		c.invalidateItemsCache()
 		log.Printf("[catalog] cleaned %d items from disabled libraries", removed)
@@ -818,18 +824,22 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 	year, _ := mapInt64(r, "year")
 	hasPoster := mapInt64Must(r, "has_poster") > 0
 	hasOverview := mapInt64Must(r, "has_overview") > 0
-	return map[string]any{
+	out := map[string]any{
 		"id": id, "name": mapStr(r, "title"), "path": hostPath, "folder": folder,
 		"lib": mapStr(r, "lib"), "num": mapStr(r, "num"),
 		"year": year, "premiere": premiere,
 		"has_poster": hasPoster, "has_overview": hasOverview,
 		"has_nfo":         mapInt64Must(r, "nfo_mtime") > 0 || hasOverview,
 		"has_poster_file": hasPoster,
-		"mdc_id":          "", "mdc_number": "", "mdc_lib": "",
-		"mdc_state": "", "mdc_status": "", "mdc_stage": "", "mdc_error": "",
 		"poster": "/api/emby/poster?id=" + id + "&v=" + strconv.FormatInt(mapInt64Must(r, "poster_ver"), 10),
 		"local":  true,
 	}
+	eligible, info, linked := c.s.mdcItemState(map[string]any{
+		"lib": mapStr(r, "lib"), "rel_dir": mapStr(r, "rel_dir"),
+		"num": mapStr(r, "num"), "title": mapStr(r, "title"),
+	})
+	applyMdcState(out, eligible, info, linked)
+	return out
 }
 
 func mapInt64Must(m map[string]any, k string) int64 {

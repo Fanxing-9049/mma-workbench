@@ -460,13 +460,8 @@ func (s *Server) catalogDetail(pub string) map[string]any {
 		"size": size, "versions": versions, "episode_mode": episodeMode,
 		"favorite": fav == 1, "played": played == 1,
 	}
-	out["mdc_lib"] = false
-	out["mdc_state"] = "non_mdc"
-	out["mdc_id"] = nil
-	out["mdc_number"] = ""
-	out["mdc_status"] = nil
-	out["mdc_stage"] = nil
-	out["mdc_error"] = ""
+	eligible, info, linked := s.mdcItemState(it)
+	applyMdcState(out, eligible, info, linked)
 	return out
 }
 

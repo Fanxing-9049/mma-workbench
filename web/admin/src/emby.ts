@@ -165,7 +165,7 @@ function syncEmbyLibActive(){
 function mdcCardTag(it){
   if (!deps.getCap().mdc) return "";
   if (!it.local) return it.mdc_id ? `<span class="vt">MDC #${it.mdc_id}</span>` : "";
-  if (it.mdc_lib === false) return '<span class="vt mdc-none">非 MDC 库</span>';
+  if (it.mdc_lib !== true) return "";
   if (it.mdc_state === "unlinked" || !it.mdc_id) return '<span class="vt mdc-none">未关联 MDC</span>';
   const st = Number(it.mdc_status);
   const label = st === 2 ? "MDC 已刮削" : ((st === -1 || st === -2) ? "MDC 失败" : ((st === 0 || st === 1 || st === 3 || st === 4) ? "MDC 进行中" : ("MDC " + (deps.getMdcSt()[st] || st))));
