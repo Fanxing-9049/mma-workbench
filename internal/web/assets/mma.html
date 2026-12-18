@@ -592,7 +592,6 @@ function openFolderPicker(opts){
   let start = opts.path || "";
   if (opts.mode === "emby"){
     if (start.startsWith("/Media/115/")) start = "/av1" + start.slice("/Media/115".length);
-    else if (start.startsWith("/vol1/1000/媒体库/115")) start = "/av1" + start.slice("/vol1/1000/媒体库/115".length);
     else if (!start.startsWith("/av1")) start = "/av1";
   }
   if (!start) start = "/av1";

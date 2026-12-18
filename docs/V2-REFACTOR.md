@@ -16,6 +16,16 @@
 - `go build ./cmd/mma` 通过
 - 现有 `mma-1.0.0` 和 9216 demo 未改动
 
+## Phase 1 已完成
+
+- 新增 `internal/config`：YAML 配置、默认值、环境变量覆盖、相对路径解析、`--init-config` 示例
+- `cmd/mma` 支持 `--config` / `--init-config`，健康检查改为 `/healthz`
+- `internal/server` 增加登录/会话持久化/鉴权中间件：`/api/login`、`/api/me`、`/api/logout`
+- 会话写入 `<data_dir>/mma_sessions.json`（0600），重启后保持登录
+- `configStore` 支持 YAML（原子写入 0600）并兼容 JSON
+- 清理私有默认路径和 Dockerfile 写死 ENV；示例配置不含任何本机路径
+- 新增配置与鉴权测试
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |

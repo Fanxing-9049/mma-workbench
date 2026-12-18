@@ -1,249 +1,181 @@
-# 配置说明（CONFIGURATION）
+# 配置说明（v2）
 
-本文档覆盖：所有环境变量、`mma_config.json` 配置文件、路径映射、媒体目录约定、Emby 接入、MDCNG 接入、Docker 挂载、备份与升级。
+MMA v2 使用 **单文件 YAML** 作为主配置；环境变量只做覆盖，Docker 镜像不再写死路径。
 
----
+## 1. 配置来源与优先级
 
-## 1. 启动时读取的东西
+从高到低：
 
-服务启动时按下面顺序决定路径（环境变量 > 默认值）：
+1. 命令行 `--config /path/mma.yaml`
+2. 环境变量 `MMA_*`
+3. YAML 配置文件
+4. 本地默认值
+
+未指定 `--config` 时，按顺序查找第一个存在的文件：
 
 ```
-程序目录 APP_DIR      = 脚本所在目录
-数据目录 DATA_DIR     = $MMA_DATA_DIR 或 APP_DIR/data
-配置文件 CONFIG_FILE  = $MMA_CONFIG    或 DATA_DIR/mma_config.json
-进度文件 PROGRESS_FILE= $MMA_PROGRESS  或 DATA_DIR/progress.json
+./mma.yaml
+./mma.yml
+./config/mma.yaml
+./config/mma.yml
+<程序目录>/mma.yaml
+<程序目录>/mma.yml
+<程序目录>/config/mma.yaml
+<程序目录>/config/mma.yml
+/etc/mma/mma.yaml
 ```
 
-- 配置文件不存在也没关系：服务照常启动，视为 0 个媒体库（首次配置引导）。
-- 第一次保存媒体库/功能开关时会自动创建 `mma_config.json`。
-- 播放进度保存在 `progress.json`（按 条目+版本 记录，最多 3000 条）。
+- `MMA_CONFIG` 指向 `.yaml` / `.yml` 时，等同 `--config`。
+- 没有任何配置文件时使用默认值：端口 `9212`、数据目录为当前工作目录；首次持久化写入当前目录的 `mma.yaml`。
+- 相对路径按 **配置文件所在目录** 解析；没有配置文件时按当前工作目录解析。
+- `--config` 或 `MMA_CONFIG` 指向的 YAML 不存在时直接报错退出。
+- `--init-config /path/mma.yaml` 生成带注释的示例配置并退出；文件已存在时不会覆盖。
 
----
+## 2. YAML 示例
 
-## 2. 环境变量总表
+```yaml
+server:
+  host: 0.0.0.0
+  port: "9212"
+  proxy_allow: []
 
-### 2.1 基础
+storage:
+  data_dir: .
+  index_db: ./mma_index.db
+  catalog_db: ./mma_catalog.db
+  progress: ./progress.json
 
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `MMA_PORT` | `9212` | 监听端口 |
-| `MMA_HOST` | `0.0.0.0` | 监听地址 |
-| `MMA_DATA_DIR` | `<程序目录>/data` | 数据目录（Docker 里 `/data`） |
-| `MMA_CONFIG` | `<DATA_DIR>/mma_config.json` | 媒体库配置文件 |
-| `MMA_PROGRESS` | `<DATA_DIR>/progress.json` | 本地播放进度文件 |
-| `MMA_MDC` | 自动 | `1/0` 强制开/关 MDCNG 集成，覆盖配置文件与自动探测 |
-| `MMA_NO_EMBY` | 未设置 | `1` 强制按「Emby 服务端离线」处理（调试离线播放用） |
+paths:
+  path_map:
+    /av1/: /media/115/
+  disks:
+    媒体库: /media/115
 
-### 2.2 媒体目录与路径映射
+auth:
+  user: admin
+  pass: change-me
 
-| 变量 | 默认值（Docker 镜像） | 说明 |
-|---|---|---|
-| `MMA_PATH_MAP` | `/av1/=/media/115/` | 逻辑前缀 → 实际目录，`;` 分隔，如 `/av1/=/media/115/;/av/=/media/cloud/` |
-| `MMA_EMBY_MEDIA_PREFIX` | `/Media/115/` | Emby `library.db` 里 `Path` 字段的前缀（通常不改） |
-| `MMA_EMBY_MEDIA_HOST` | `/media/115/` | 上面这个前缀对应的实际目录（Emby 路径 → 本机文件） |
-| `MMA_DISKS` | `媒体库=/media/115` | 首页/顶栏「存储空间」显示的目录，`名称=路径;名称=路径` |
-| `MMA_PROXY_ALLOW` | 空（不限制） | `/api/emby/media` 代理允许访问的上游主机，逗号分隔；空=任意 |
+integrations:
+  emby:
+    url: http://127.0.0.1:8096
+    db: /path/to/emby/library.db
+    auth_db: /path/to/emby/authentication.db
+    media_prefix: /Media/115/
+    media_host: /media/115/
+    notify_conf: ""
+  mdc:
+    api: ""
+    db: ""
+    config: ""
+    actor_photos: ""
+  ps:
+    url: ""
+    db: ""
+    config: ""
+  smb:
+    user: ""
+    pass: ""
+    domain: ""
 
-**路径三态**（理解这个就不会配错）：
+notifications:
+  enabled: "0"
+  tg_token: ""
+  tg_chat_id: ""
+  tg_proxy: ""
+  tg_api_base: ""
+  send_poster: ""
+  new_item: ""
+  new_episode: ""
 
-1. **逻辑/容器路径**：`/av1/...`（设置页目录选择器里显示的路径）。
-2. **实际/宿主路径**：`/media/115/...`（进程真正能读到的目录，由 `MMA_PATH_MAP` 决定）。
-3. **Emby 路径**：`/Media/115/...`（Emby 数据库里存的路径，由 `MMA_EMBY_MEDIA_PREFIX` ↔ `MMA_EMBY_MEDIA_HOST` 转换）。
+catalog:
+  enabled: true
+  watch: true
+  skip_scan: false
+  scan_on_start: false
+  seed_emby: false
+  gaps_warm: false
 
-文件夹库：在设置页选 `/av1/xxx` 即可，后端通过 `MMA_PATH_MAP` 转成实际目录扫描。
-Emby 库：库路径存 `/Media/115/...`，读文件时转成 `MMA_EMBY_MEDIA_HOST` 下的实际路径。
+features:
+  mdc: null          # null=自动探测，true/false=强制开关
 
-### 2.3 Emby（可选）
-
-| 变量 | 默认值（Docker 镜像） | 说明 |
-|---|---|---|
-| `MMA_EMBY_DB` | `/emby/library.db` | Emby `library.db` 路径（只读）。不存在 → 不启用 Emby 库 |
-| `MMA_EMBY_AUTH_DB` | `/emby/authentication.db` | Emby `authentication.db`（上报进度用的用户 token，可选） |
-| `MMA_EMBY_URL` | `http://emby:8096` | Emby 服务端地址（在线时查编码/进度；离线自动降级） |
-| `MMA_PS_DB` | `/ps2115/ps.db` | ps2115 设置库（取 `emby_api_key`，可选） |
-
-- 不挂 Emby 也能用：Emby 库列表为空，文件夹库完全独立可用。
-- 挂了 `library.db` 但 Emby 服务端没开：自动走「离线直读」（读 `.strm` 里的 URL / 本地文件），进度存本地。
-- Docker 里要连宿主机 Emby，把 `MMA_EMBY_URL` 改成 `http://172.17.0.1:8096` 或 `http://host.docker.internal:8096`。
-
-### 2.4 MDCNG 刮削（可选）
-
-| 变量 | 默认值（Docker 镜像） | 说明 |
-|---|---|---|
-| `MMA_MDC_DB` | `/mdc/mdc_ng.db` | MDCNG 数据库（只读） |
-| `MMA_MDC_API` | `http://mdc:9207` | MDCNG 后端 API |
-| `MMA_MDC_CONFIG` | `/mdc/config.json` | MDCNG 配置（「数据源」页只读展示） |
-| `MMA_ACTOR_PHOTOS` | `/mdc/actor_photos` | 演员头像目录 |
-
-自动探测规则：`mdc_ng.db` 可读 **且** MDC API 可达才启用；否则 `mdc=false`，界面隐藏「MDCNG」菜单组，相关接口返回 404。也可以在「设置 → 功能开关」手动开关（写进配置文件 `features.mdc`）。
-
----
-
-## 3. 配置文件 `mma_config.json`
-
-```json
-{
-  "libraries": [
-    {
-      "name": "我的电影",
-      "source": "folder",
-      "path": "/av1/电影",
-      "home_rail": true,
-      "emby_page": false
-    },
-    {
-      "name": "小姐姐A",
-      "source": "emby",
-      "path": "/Media/115/R+18/JAV/A",
-      "home_rail": true,
-      "emby_page": true
-    }
-  ],
-  "features": { "mdc": null }
-}
+libraries:
+  - name: 我的电影
+    source: folder
+    path: /media/115/电影
+    home_rail: true
+    emby_page: false
 ```
 
-| 字段 | 说明 |
+- 未配置的 Emby / MDCNG / PS / SMB 集成自动关闭，不报错。
+- `auth.user` 和 `auth.pass` 同时非空才启用登录。
+- 登录会话持久化到 `<storage.data_dir>/mma_sessions.json`（0600），默认 30 天。
+- 后台保存媒体库/功能开关时原子写回同一个 YAML（临时文件 + fsync + rename，0600），并保留未识别的自定义字段。
+- 过渡期仍兼容 JSON 格式的运行时配置文件（扩展名 `.json`），便于旧数据/测试复用；新部署统一用 YAML。
+
+## 3. 环境变量覆盖
+
+| 变量 | 对应 YAML |
 |---|---|
-| `name` | 库名（唯一），显示在首页轮播标题和侧栏 |
-| `source` | `folder`（扫目录，不需要 Emby）或 `emby`（查 Emby `library.db`） |
-| `path` | `folder`：逻辑路径 `/av1/...` 或实际路径；`emby`：`/Media/...` 路径 |
-| `home_rail` | 是否在首页显示轮播 |
-| `emby_page` | 是否显示在「Emby 媒体库」页（仅 `emby` 库有效） |
-| `features.mdc` | `null`=自动探测，`true`/`false`=强制开关 |
+| `MMA_PORT` / `MMA_HOST` | `server.port` / `server.host` |
+| `MMA_APP_DIR` | 程序资源目录（默认二进制所在目录） |
+| `MMA_DATA_DIR` | `storage.data_dir` |
+| `MMA_INDEX_DB` | `storage.index_db` |
+| `MMA_CATALOG_DB` | `storage.catalog_db` |
+| `MMA_PROGRESS` | `storage.progress` |
+| `MMA_PATH_MAP` | `paths.path_map`（`;` 分隔 `k=v`） |
+| `MMA_DISKS` | `paths.disks`（`;` 分隔 `k=v`） |
+| `MMA_MDC_SCRAPE_PREFIX` / `MMA_MDC_MEDIA_PREFIX` | `paths.mdc_scrape_prefix` / `paths.mdc_media_prefix` |
+| `MMA_EMBY_URL` / `MMA_EMBY_DB` / `MMA_EMBY_AUTH_DB` | `integrations.emby.*` |
+| `MMA_EMBY_MEDIA_PREFIX` / `MMA_EMBY_MEDIA_HOST` | `integrations.emby.media_prefix` / `media_host` |
+| `MMA_EMBY_NOTIFY_CONF` | `integrations.emby.notify_conf` |
+| `MMA_MDC_API` / `MMA_MDC_DB` / `MMA_MDC_CONFIG` / `MMA_ACTOR_PHOTOS` | `integrations.mdc.*` |
+| `MMA_PS_URL` / `MMA_PS_DB` / `MMA_PS_CONFIG` | `integrations.ps.*` |
+| `MMA_SMB_USER` / `MMA_SMB_PASS` / `MMA_SMB_DOMAIN` | `integrations.smb.*` |
+| `MMA_AUTH_USER` / `MMA_AUTH_PASS` | `auth.user` / `auth.pass` |
+| `MMA_CATALOG` | `catalog.enabled` |
+| `MMA_CATALOG_WATCH` | `catalog.watch` |
+| `MMA_CATALOG_SKIP_SCAN` | `catalog.skip_scan` |
+| `MMA_CATALOG_SCAN_ON_START` | `catalog.scan_on_start` |
+| `MMA_CATALOG_SEED_EMBY` | `catalog.seed_emby` |
+| `MMA_GAPS_WARM` | `catalog.gaps_warm` |
+| `MMA_MDC` | `features.mdc` |
+| `MMA_PROXY_ALLOW` | `server.proxy_allow`（逗号分隔） |
+| `MMA_NO_EMBY` | `1` 强制禁用 Emby |
 
-- 所有库都可以在「设置 → 媒体库管理」增删改，保存后立即生效并清缓存。
-- 直接手改 JSON 也行，改完重启服务（或刷新页面触发重新读取）。
-- 没有 `libraries` 字段的旧配置：有 `emby.libs`/`home.rails` 时按旧格式兼容（27 个 JAV 库）；两个都没有则视为 0 个库。
+布尔环境变量支持 `1/true/on/yes` 与 `0/false/off/no`。
 
----
+## 4. 路径三态
 
-## 4. 媒体目录约定
+1. **逻辑/界面路径**：如 `/av1/...`，由 `paths.path_map` 映射到实际目录。
+2. **实际/宿主路径**：进程真正能读到的目录，如 `/media/115/...`。
+3. **Emby 路径**：Emby `library.db` 里的 `/Media/115/...`，由 `integrations.emby.media_prefix` ↔ `media_host` 转换。
 
-### 文件夹库
+## 5. 本地运行
 
+```bash
+# 生成示例配置
+./mma -init-config ./mma.yaml
+
+# 启动
+./mma --config ./mma.yaml
+
+# 健康检查（无需登录）
+./mma --config ./mma.yaml -healthcheck
 ```
-/av1/我的电影/                    ← 设置页里选的库根目录
-├── 影片A (2024)/
-│   ├── 影片A.mp4                ← 视频（.mp4 .mkv .avi .mov .ts .m2ts .flv .wmv .rmvb .strm）
-│   ├── 影片A.nfo                ← 可选：title/plot/studio/year/premiered/runtime/num/actor/genre/tag
-│   ├── poster.jpg               ← 可选：也认 poster.png / folder.jpg / cover.jpg / *poster*.jpg
-│   ├── fanart.jpg               ← 可选：背景图，也认 *fanart* / *backdrop* / *thumb*
-│   └── 影片A.strm               ← 可选：115 直链文本文件（与本地视频同目录时本地文件优先）
-└── 影片B/
-    └── 影片B.strm               ← 只有 strm 也能播（走 /api/emby/media 代理 115 直链）
-```
 
-- 扫到「含视频文件的目录」算一部，最多向下 4 层，单库上限 2000 部，结果缓存 60 秒。
-- 多版本：同一目录里多个视频/strm 文件自动成为版本（标签取自文件名：`4K`/`1080p`/`720p`/`LTX` 等，否则「默认」）。
-- `.nfo` 里 `plot` 会去掉 HTML 标签显示。
-- 视频目录只读挂载即可（`-v /path:/media/115:ro`），程序只写 `/data`。
+## 6. Docker
 
-### Emby 库
-
-沿用 Emby 的目录结构（每个片子一个文件夹，`poster.jpg`、`fanart.jpg`、同名 `.nfo`、`.strm`），
-路径按 `/Media/115/...` 存，实际目录由 `MMA_EMBY_MEDIA_HOST` 指定。
-
----
-
-## 5. Docker 部署详解
-
-### 5.1 最小部署（纯文件夹库，不接 Emby）
+镜像不再包含任何路径/端口 ENV。启动时把配置放进挂载的 `/data/mma.yaml`：
 
 ```yaml
 services:
   mma:
-    image: mma-workbench:1.0.0
     build: .
-    container_name: mma
-    restart: unless-stopped
-    ports: ["9212:9212"]
+    ports:
+      - "9212:9212"
     volumes:
       - ./data:/data
-      - /vol1/1000/媒体库/115:/media/115:ro
+      - /path/to/media:/media/115:ro
 ```
 
-容器内 `/av1` 已映射到 `/media/115`；在设置页选 `/av1/xxx` 即可。
-
-### 5.2 接入 Emby 数据库
-
-```yaml
-    environment:
-      MMA_EMBY_URL: http://172.17.0.1:8096
-    volumes:
-      - /vol1/1000/app/emby1/config/data:/emby:ro
-```
-
-`MMA_EMBY_DB=/emby/library.db`、`MMA_EMBY_AUTH_DB=/emby/authentication.db` 镜像已默认设好。
-容器内无法用 `127.0.0.1` 访问宿主机，Emby 在线接口需要改 `MMA_EMBY_URL`；不改也不影响离线播放。
-
-### 5.3 接入 MDCNG（可选）
-
-```yaml
-    volumes:
-      - /vol1/1000/app/mdc/data:/mdc:ro
-    environment:
-      MMA_MDC_API: http://172.21.0.2:9207
-```
-
-### 5.4 挂载多个视频目录
-
-```yaml
-    volumes:
-      - ./data:/data
-      - /disk1/media:/media/115:ro
-      - /disk2/media:/media/cloud:ro
-    environment:
-      MMA_PATH_MAP: /av1/=/media/115/;/av/=/media/cloud/
-      MMA_DISKS: 媒体库=/media/115;网盘=/media/cloud
-```
-
-### 5.5 镜像自带环境变量（Dockerfile 里已设）
-
-`MMA_PORT=9212`、`MMA_DATA_DIR=/data`、`MMA_CONFIG=/data/mma_config.json`、`MMA_PROGRESS=/data/progress.json`、
-`MMA_PATH_MAP=/av1/=/media/115/`、`MMA_EMBY_MEDIA_PREFIX=/Media/115/`、`MMA_EMBY_MEDIA_HOST=/media/115/`、
-`MMA_EMBY_DB=/emby/library.db`、`MMA_EMBY_AUTH_DB=/emby/authentication.db`、`MMA_EMBY_URL=http://emby:8096`、
-`MMA_PS_DB=/ps2115/ps.db`、`MMA_MDC_DB=/mdc/mdc_ng.db`、`MMA_MDC_API=http://mdc:9207`、`MMA_DISKS=媒体库=/media/115`。
-
-### 5.6 健康检查
-
-镜像自带 `HEALTHCHECK`：每 30 秒请求 `/api/capabilities`。
-
----
-
-## 6. 反向代理（可选）
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:9212;
-    proxy_set_header Host $host;
-    proxy_buffering off;          # 视频流/进度接口不要缓冲
-    proxy_read_timeout 3600s;
-    client_max_body_size 0;
-}
-```
-
-服务无登录鉴权，公网暴露请加 Basic Auth 或只走内网/VPN。
-
----
-
-## 7. 备份与升级
-
-- **备份**：整个 `/data` 目录（`mma_config.json` + `progress.json`）。
-- **升级**：替换镜像/程序文件，保留 `/data` 挂载即可，配置和进度都在里面。
-- 不写任何媒体文件；Emby/MDCNG 数据库只读。
-
----
-
-## 8. 故障排查
-
-| 现象 | 检查 |
-|---|---|
-| 首页提示「还没有配置媒体库」 | 设置页添加文件夹库；确认挂载路径与 `MMA_PATH_MAP` 对得上 |
-| 库有了但显示没有内容 | 容器内目录里是否真有视频文件；`docker exec mma ls /media/115`；改配置后等 60 秒缓存或重启 |
-| 文件夹库点开不能播 | 视频编码浏览器不支持（如 HEVC/AC3）时浏览器无法解码，换 mp4(H.264/AAC) 或客户端 |
-| `.strm` 播不了 | 确认 strm 里的 URL 本机可访问；115 链接需要走 `/api/emby/media`（程序自动做）；必要时设置 `MMA_PROXY_ALLOW` |
-| Emby 库看不到 | `MMA_EMBY_DB` 路径是否存在；配置里的 `path` 是否 `/Media/115/...` 且与库对应 |
-| Emby 服务端关了 | 正常，自动离线直读；状态在「设置 → 运行信息」查看 |
-| MDC 菜单不见了 | 自动探测未通过：检查 `MMA_MDC_DB` 和 `MMA_MDC_API`，或在设置页手动开启 |
+工作目录为 `/data`，默认读取 `/data/mma.yaml`。需要临时覆盖时再传 `MMA_*` 环境变量。

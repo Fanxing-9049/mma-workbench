@@ -15,14 +15,28 @@ import (
 	"time"
 	_ "time/tzdata" // embed timezone database so TZ works in a scratch container
 
+	"mma/internal/config"
 	"mma/internal/server"
 )
 
 func main() {
-	health := flag.Bool("healthcheck", false, "probe the local /api/capabilities endpoint and exit")
+	health := flag.Bool("healthcheck", false, "probe the local /healthz endpoint and exit")
+	configPath := flag.String("config", "", "path to mma.yaml (default: search ./mma.yaml, config/mma.yaml, <exe>/mma.yaml, /etc/mma/mma.yaml)")
+	initConfig := flag.String("init-config", "", "write a commented example mma.yaml to this path and exit")
 	flag.Parse()
 
-	cfg := server.DefaultConfig()
+	if *initConfig != "" {
+		if err := config.InitSample(*initConfig); err != nil {
+			log.Fatalf("[config] %v", err)
+		}
+		log.Printf("[config] 已生成示例配置: %s", *initConfig)
+		return
+	}
+
+	cfg, err := server.LoadConfig(*configPath)
+	if err != nil {
+		log.Fatalf("[config] %v", err)
+	}
 	if *health {
 		os.Exit(runHealthcheck(cfg))
 	}
@@ -60,14 +74,13 @@ func main() {
 	srv.Close()
 }
 
-// runHealthcheck mirrors the Dockerfile healthcheck of the Python version
-// (GET /api/capabilities == 200).
+// runHealthcheck probes the local /healthz endpoint (no auth required).
 func runHealthcheck(cfg server.Config) int {
 	host := cfg.Host
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
-	url := fmt.Sprintf("http://%s:%d/api/capabilities", host, cfg.Port)
+	url := fmt.Sprintf("http://%s:%d/healthz", host, cfg.Port)
 	client := &http.Client{Timeout: 3 * time.Second}
 	resp, err := client.Get(url)
 	if err != nil {

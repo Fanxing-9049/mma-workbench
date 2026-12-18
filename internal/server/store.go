@@ -132,23 +132,28 @@ type Server struct {
 
 	apiClient *http.Client
 	rawClient *http.Client
+
+	authMu       sync.Mutex
+	authSessions map[string]int64
 }
 
 // New builds a Server from cfg.
 func New(cfg Config) *Server {
 	s := &Server{
-		cfg:      cfg,
-		cfgStore: &configStore{path: cfg.ConfigFile},
-		prog:     &progressStore{path: cfg.ProgressFile},
-		feat:     Features{Source: "auto", Detected: map[string]bool{}},
-		dbs:      map[string]*sql.DB{},
-		homeLib:  map[string]*homeLibCache{},
-		items:    map[string]*itemsCacheEntry{},
-		verMap:   map[string]*verCacheEntry{},
-		libScan:  map[string]*scanEntry{},
-		cdnLoc:   map[string]*cdnEntry{},
+		cfg:          cfg,
+		cfgStore:     &configStore{path: cfg.ConfigFile},
+		prog:         &progressStore{path: cfg.ProgressFile},
+		feat:         Features{Source: "auto", Detected: map[string]bool{}},
+		dbs:          map[string]*sql.DB{},
+		homeLib:      map[string]*homeLibCache{},
+		items:        map[string]*itemsCacheEntry{},
+		verMap:       map[string]*verCacheEntry{},
+		libScan:      map[string]*scanEntry{},
+		cdnLoc:       map[string]*cdnEntry{},
+		authSessions: map[string]int64{},
 	}
 	s.initHTTPClients()
+	s.loadAuthSessions()
 	return s
 }
 

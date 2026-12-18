@@ -2,14 +2,19 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
+	"mma/internal/config"
 )
 
-// Config mirrors all MMA_* environment variables of the original Python server.
+// Config mirrors the resolved runtime configuration used by the server.
 type Config struct {
 	Version         string
 	Port            int
@@ -32,6 +37,8 @@ type Config struct {
 	EmbyMediaHost   string
 	ProxyAllow      map[string]bool
 	NoEmby          bool
+	AuthUser        string
+	AuthPass        string
 }
 
 // PathMapEntry maps a container/display path prefix to a host path prefix.
@@ -87,57 +94,112 @@ func parseKVPairs(text, sep string) []DiskEntry {
 	return out
 }
 
-// DefaultConfig builds the configuration from environment variables (same names/defaults as Python).
-func DefaultConfig() Config {
-	appDir, err := os.Executable()
+func exeDir() string {
+	exe, err := os.Executable()
 	if err != nil {
-		appDir = "."
-	} else {
-		appDir = filepath.Dir(appDir)
+		if wd, err := os.Getwd(); err == nil {
+			return wd
+		}
+		return "."
 	}
-	dataDir := envOr("MMA_DATA_DIR", filepath.Join(appDir, "data"))
-	cfg := Config{
-		Version:         "1.0.0-go",
-		Port:            envIntOr("MMA_PORT", 9212),
-		Host:            envOr("MMA_HOST", "0.0.0.0"),
-		AppDir:          appDir,
-		DataDir:         dataDir,
-		ConfigFile:      envOr("MMA_CONFIG", filepath.Join(dataDir, "mma_config.json")),
-		ProgressFile:    envOr("MMA_PROGRESS", filepath.Join(dataDir, "progress.json")),
-		MdcDB:           envOr("MMA_MDC_DB", "/vol1/1000/app/mdc/data/mdc_ng.db"),
-		MdcAPI:          envOr("MMA_MDC_API", "http://172.21.0.2:9207"),
-		ActorPhotos:     envOr("MMA_ACTOR_PHOTOS", "/vol1/1000/app/mdc/data/actor_photos"),
-		MdcConfig:       envOr("MMA_MDC_CONFIG", "/vol1/1000/app/mdc/config.json"),
-		EmbyURL:         envOr("MMA_EMBY_URL", "http://127.0.0.1:8096"),
-		EmbyDB:          envOr("MMA_EMBY_DB", "/vol1/1000/app/emby1/config/data/library.db"),
-		EmbyAuthDB:      envOr("MMA_EMBY_AUTH_DB", "/vol1/1000/app/emby1/config/data/authentication.db"),
-		PsDB:            envOr("MMA_PS_DB", "/vol1/1000/app/ps2115/data/ps2115.db"),
-		EmbyMediaPrefix: envOr("MMA_EMBY_MEDIA_PREFIX", "/Media/115/"),
-		EmbyMediaHost:   envOr("MMA_EMBY_MEDIA_HOST", "/vol1/1000/媒体库/115/"),
-		ProxyAllow:      map[string]bool{},
-		NoEmby:          os.Getenv("MMA_NO_EMBY") == "1",
+	return filepath.Dir(exe)
+}
+
+// DefaultConfig builds the runtime config from sanitized defaults plus env overrides.
+// It does not read a YAML file; use LoadConfig for the normal startup path.
+func DefaultConfig() Config {
+	f := config.Default()
+	config.ApplyEnv(&f)
+	cwd, _ := os.Getwd()
+	config.Resolve(&f, cwd)
+	cfgPath := filepath.Join(f.Storage.DataDir, "mma.yaml")
+	if v := strings.TrimSpace(os.Getenv("MMA_CONFIG")); v != "" {
+		if abs, err := filepath.Abs(v); err == nil {
+			cfgPath = abs
+		}
 	}
-	rawMap := envOr("MMA_PATH_MAP", "/av1/=/vol1/1000/媒体库/115/;/av/=/vol1/1000/CloudDrive/;/av2/=/vol02/1000-1-0c01a4a6/")
-	for _, kv := range parseKVPairs(rawMap, ";") {
-		c, h := kv.Name, kv.Host
+	return configToServer(f, cfgPath, envOr("MMA_APP_DIR", exeDir()))
+}
+
+// LoadConfig loads YAML configuration (explicit --config, MMA_CONFIG, or search path),
+// applies environment overrides, and converts it to the server runtime config.
+func LoadConfig(path string) (Config, error) {
+	cwd, _ := os.Getwd()
+	appDir := envOr("MMA_APP_DIR", exeDir())
+	f, cfgPath, err := config.Load(config.Options{Path: path, AppDir: appDir, Cwd: cwd})
+	if err != nil {
+		return Config{}, err
+	}
+	return configToServer(f, cfgPath, appDir), nil
+}
+
+func configToServer(f config.File, cfgPath, appDir string) Config {
+	proxyAllow := map[string]bool{}
+	for _, h := range f.Server.ProxyAllow {
+		if h = strings.TrimSpace(h); h != "" {
+			proxyAllow[h] = true
+		}
+	}
+	pmKeys := config.SortedKeys(f.Paths.PathMap)
+	sort.SliceStable(pmKeys, func(i, j int) bool {
+		if len(pmKeys[i]) != len(pmKeys[j]) {
+			return len(pmKeys[i]) > len(pmKeys[j])
+		}
+		return pmKeys[i] < pmKeys[j]
+	})
+	pathMap := make([]PathMapEntry, 0, len(pmKeys))
+	for _, k := range pmKeys {
+		c, h := k, f.Paths.PathMap[k]
+		if c == "" || h == "" {
+			continue
+		}
 		if !strings.HasSuffix(c, "/") {
 			c += "/"
 		}
 		if !strings.HasSuffix(h, "/") {
 			h += "/"
 		}
-		cfg.PathMap = append(cfg.PathMap, PathMapEntry{Container: c, Host: h})
+		pathMap = append(pathMap, PathMapEntry{Container: c, Host: h})
 	}
-	rawDisks := envOr("MMA_DISKS", "115 媒体库=/vol1/1000/媒体库/115;MDC 数据=/vol1/1000/app/mdc")
-	for _, kv := range parseKVPairs(rawDisks, ";") {
-		cfg.Disks = append(cfg.Disks, DiskEntry{Name: kv.Name, Host: kv.Host})
-	}
-	if raw := envOr("MMA_PROXY_ALLOW", ""); raw != "" {
-		for _, h := range strings.Split(raw, ",") {
-			if h = strings.TrimSpace(h); h != "" {
-				cfg.ProxyAllow[h] = true
-			}
+	disks := make([]DiskEntry, 0, len(f.Paths.Disks))
+	for _, k := range config.SortedKeys(f.Paths.Disks) {
+		if v := f.Paths.Disks[k]; v != "" {
+			disks = append(disks, DiskEntry{Name: k, Host: v})
 		}
+	}
+	cfg := Config{
+		Version:         "1.0.0-go",
+		Port:            config.PortInt(f.Server.Port, 9212),
+		Host:            strings.TrimSpace(f.Server.Host),
+		AppDir:          appDir,
+		DataDir:         f.Storage.DataDir,
+		ConfigFile:      cfgPath,
+		ProgressFile:    f.Storage.Progress,
+		MdcDB:           f.Integrations.Mdc.DB,
+		MdcAPI:          f.Integrations.Mdc.API,
+		ActorPhotos:     f.Integrations.Mdc.ActorPhotos,
+		MdcConfig:       f.Integrations.Mdc.Config,
+		PathMap:         pathMap,
+		Disks:           disks,
+		EmbyURL:         strings.TrimRight(f.Integrations.Emby.URL, "/"),
+		EmbyDB:          f.Integrations.Emby.DB,
+		EmbyAuthDB:      f.Integrations.Emby.AuthDB,
+		PsDB:            f.Integrations.Ps.DB,
+		EmbyMediaPrefix: f.Integrations.Emby.MediaPrefix,
+		EmbyMediaHost:   f.Integrations.Emby.MediaHost,
+		ProxyAllow:      proxyAllow,
+		NoEmby:          os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
+		AuthUser:        strings.TrimSpace(f.Auth.User),
+		AuthPass:        f.Auth.Pass,
+	}
+	if cfg.Host == "" {
+		cfg.Host = "0.0.0.0"
+	}
+	if cfg.EmbyMediaPrefix == "" {
+		cfg.EmbyMediaPrefix = "/Media/115/"
+	}
+	if cfg.EmbyMediaHost == "" {
+		cfg.EmbyMediaHost = "/media/115/"
 	}
 	return cfg
 }
@@ -162,8 +224,16 @@ func (c *configStore) loadLocked() map[string]any {
 		return map[string]any{}
 	}
 	var d map[string]any
-	if err := json.Unmarshal(b, &d); err != nil || d == nil {
-		return map[string]any{}
+	if strings.EqualFold(filepath.Ext(c.path), ".json") {
+		if err := json.Unmarshal(b, &d); err != nil || d == nil {
+			return map[string]any{}
+		}
+		return d
+	}
+	if err := yaml.Unmarshal(b, &d); err != nil || d == nil {
+		if err := json.Unmarshal(b, &d); err != nil || d == nil {
+			return map[string]any{}
+		}
 	}
 	return d
 }
@@ -175,21 +245,61 @@ func (c *configStore) save(d map[string]any) error {
 }
 
 func (c *configStore) saveLocked(d map[string]any) error {
-	if dir := filepath.Dir(c.path); dir != "" && dir != "." {
-		os.MkdirAll(dir, 0o755)
+	var (
+		b    []byte
+		mode = os.FileMode(0o600)
+		err  error
+	)
+	if strings.EqualFold(filepath.Ext(c.path), ".json") {
+		var buf strings.Builder
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.SetIndent("", "  ")
+		if err = enc.Encode(d); err != nil {
+			return err
+		}
+		b = []byte(buf.String())
+		mode = 0o644
+	} else {
+		if b, err = yaml.Marshal(d); err != nil {
+			return err
+		}
 	}
-	var buf strings.Builder
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(d); err != nil {
+	return atomicWriteFile(c.path, b, mode)
+}
+
+func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	tmp, err := os.CreateTemp(dir, ".mma-*.tmp")
+	if err != nil {
 		return err
 	}
-	tmp := c.path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(buf.String()), 0o644); err != nil {
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if err := tmp.Chmod(mode); err != nil {
+		tmp.Close()
 		return err
 	}
-	return os.Rename(tmp, c.path)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("atomic rename %s: %w", path, err)
+	}
+	return nil
 }
 
 // update applies fn to the config map under the lock and saves the result.

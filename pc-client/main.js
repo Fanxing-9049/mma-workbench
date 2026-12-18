@@ -8,7 +8,7 @@ const https = require("https");
 if (process.getuid && process.getuid() === 0) app.commandLine.appendSwitch("no-sandbox");
 const SMOKE = process.env.MMA_SMOKE === "1" || process.argv.includes("--smoke");
 let win = null;
-const DEMO_SERVER = "http://192.168.1.2:9216";
+const DEMO_SERVER = "http://127.0.0.1:9212";
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");

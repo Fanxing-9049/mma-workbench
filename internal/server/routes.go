@@ -24,7 +24,7 @@ const taskCols = "id,number,title,actors,parse_result,image_result,metadata,stat
 
 // Handler returns the HTTP handler implementing the full MMA API.
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
 				warnf("panic serving %s %s: %v", r.Method, r.URL.Path, rec)
@@ -41,6 +41,7 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		}
 	})
+	return s.authMiddleware(h)
 }
 
 // ---- response helpers ----
@@ -132,6 +133,15 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	switch u {
 	case "/", "/index.html":
 		s.serveAsset(w, r, "mma.html")
+		return
+	case "/healthz":
+		writeJSON(w, 200, map[string]any{"ok": true})
+		return
+	case "/api/me":
+		s.handleMe(w, r)
+		return
+	case "/api/logout":
+		s.handleLogout(w, r)
 		return
 	case "/api/capabilities":
 		writeJSON(w, 200, s.featuresInfo())
@@ -375,7 +385,7 @@ func (s *Server) embyPublicBase(r *http.Request) string {
 			reqHost = reqHost[:i]
 		}
 		if reqHost == "" {
-			reqHost = "192.168.1.2"
+			reqHost = "127.0.0.1"
 		}
 		port := pu.Port()
 		if port == "" {
@@ -786,6 +796,10 @@ func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case "/api/login":
+		s.handleLogin(w, r)
+	case "/api/logout":
+		s.handleLogout(w, r)
 	case "/api/libs":
 		s.handleLibsPost(w, r)
 	case "/api/features":
