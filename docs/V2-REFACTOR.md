@@ -177,3 +177,5 @@
 - 停用库清理去重：`syncLibraries` 只处理仍启用、仍有 media_file 或 artwork 的行，已软删且清理过的历史行直接跳过；启动不再反复打印 `cleaned 160 items from disabled libraries`，sync 阶段降到 23ms，历史停用库 artwork 一次性清空
 
 - 已删除条目 artwork 清理：后台 maintenance 增加 `delete from artwork where item_id in (select id from item where deleted_at>0)`，首次清理 44,442 行（耗时约 6s，后台执行不影响启动），freelist 增到 4155 页（约 16MB）；后续启动 cleanup 回到 229ms；文件体积不会自动缩小，需要压缩时需停服 VACUUM
+
+- VACUUM 实测（9216）：停服 22:09:12–22:12:30（约 3m18s），`integrity_check` 前后均 ok，耗时 179s；catalog DB 604MB → 567MB（回收约 37MB），page_count 154484 → 144977，freelist 0；重启 bootstrap 270ms、maintenance 451ms/323ms、MDC 预热 2.333s；A 库列表 0.031s、搜索 AGMX-242 0.009s、详情 0.004s；备份 `mma_catalog.db.pre-vacuum`
