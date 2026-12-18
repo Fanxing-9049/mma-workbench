@@ -98,6 +98,10 @@
 - 新增 `web/viewer/src/series.ts`（约 649 行）：媒体库列表/卡片/滚动加载（`LIBSTATE`/`LIBCACHE`/`libCard`/`libLoadNext`/`libScroll`）、剧集季/集详情与导航（`SERIES_STATE`/`series*`/`renderSeries*`）、`renderMovie`/`renderSearch`/`renderLib`；通过 `initSeries` 注入 capabilities getter、路由读取与播放器打开函数
 - `web/viewer/src/legacy.ts` 从约 2135 行降到约 1493 行
 - 验证：19335 临时实例前台首页正常；搜索 `aoz` 309 部；影片详情页正常；媒体库 A 页 24,361 部、首屏 60 卡正常；无 JS 报错
+- 新增 `web/viewer/src/overview.ts`（约 360 行）：收藏页（`FAVSTATE`/`favCard`/`favLoadNext`/`renderFavorites`）、继续播放列表（`contCard`/`renderContinue`/`updateContinueMore`）、KKB Hero（`renderKkbHero`）、首页 rails 与 `renderOverview`；`initOverview` 注入路由、`ensureLibs`、播放器/文件夹打开、`startRail`
+- 修复迁移时 `renderOverview` 内局部 `cardHtml` 被误替换为 `deps.cardHtml` 的问题，rails 卡片恢复为前台海报卡
+- `web/viewer/src/legacy.ts` 从约 1493 行降到约 1137 行
+- 验证：19335 临时实例首页 Hero 与 rails 正常（21 张卡片），收藏页 3 部、继续播放 1 部正常，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
