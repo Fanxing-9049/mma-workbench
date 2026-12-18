@@ -1,5 +1,16 @@
 # syntax=docker/dockerfile:1
 
+# ---- frontend build stage ----
+FROM node:22-alpine AS web
+WORKDIR /src
+COPY web/package.json web/package-lock.json ./
+COPY web/viewer/package.json viewer/package.json
+COPY web/admin/package.json admin/package.json
+RUN npm ci --no-audit --no-fund
+COPY web/viewer viewer
+COPY web/admin admin
+RUN npm run build
+
 # ---- build stage ----
 FROM golang:1.24-alpine AS build
 RUN apk add --no-cache ca-certificates
@@ -7,6 +18,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=web /src/internal/web/dist ./internal/web/dist
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags "-s -w" -o /out/mma ./cmd/mma
 
 # ---- runtime stage (static binary + CA certs + tzdata embedded) ----

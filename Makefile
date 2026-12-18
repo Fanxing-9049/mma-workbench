@@ -2,9 +2,12 @@ BIN := dist/mma
 GO ?= go
 LDFLAGS := -s -w
 
-.PHONY: build test vet run cross clean
+.PHONY: web build test vet run cross clean
 
-build:
+web:
+	cd web && npm ci --no-audit --no-fund && npm run build
+
+build: web
 	$(GO) build -trimpath -o $(BIN) ./cmd/mma
 
 test:

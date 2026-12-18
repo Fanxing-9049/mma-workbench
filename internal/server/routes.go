@@ -130,12 +130,20 @@ func parseJSONBody(b []byte) (map[string]any, bool) {
 func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	u := r.URL.Path
 	q := r.URL.Query()
+	if strings.HasPrefix(u, "/assets/") {
+		s.serveDist(w, r, "viewer", strings.TrimPrefix(u, "/"))
+		return
+	}
+	if strings.HasPrefix(u, "/admin/assets/") {
+		s.serveDist(w, r, "admin", strings.TrimPrefix(u, "/admin/"))
+		return
+	}
 	switch u {
 	case "/", "/index.html":
-		s.serveAsset(w, r, "mma.html")
+		s.serveViewer(w, r)
 		return
-	case "/admin", "/admin.html":
-		s.serveAsset(w, r, "admin.html")
+	case "/admin", "/admin.html", "/admin/":
+		s.serveAdmin(w, r)
 		return
 	case "/healthz":
 		writeJSON(w, 200, map[string]any{"ok": true})
@@ -491,6 +499,56 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	if r.Method != http.MethodHead {
+		w.Write(b)
+	}
+}
+
+func (s *Server) serveViewer(w http.ResponseWriter, r *http.Request) {
+	if b, err := web.Dist("viewer/index.html"); err == nil {
+		writeRaw(w, 200, "text/html; charset=utf-8", b)
+		return
+	}
+	s.serveAsset(w, r, "mma.html")
+}
+
+func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request) {
+	if b, err := web.Dist("admin/index.html"); err == nil {
+		writeRaw(w, 200, "text/html; charset=utf-8", b)
+		return
+	}
+	s.serveAsset(w, r, "admin.html")
+}
+
+func (s *Server) serveDist(w http.ResponseWriter, r *http.Request, app, rel string) {
+	b, err := web.Dist(app + "/" + rel)
+	if err != nil {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	ct := "application/octet-stream"
+	switch filepath.Ext(rel) {
+	case ".html":
+		ct = "text/html; charset=utf-8"
+	case ".js":
+		ct = "application/javascript; charset=utf-8"
+	case ".css":
+		ct = "text/css; charset=utf-8"
+	case ".svg":
+		ct = "image/svg+xml"
+	case ".png":
+		ct = "image/png"
+	case ".jpg", ".jpeg":
+		ct = "image/jpeg"
+	case ".webp":
+		ct = "image/webp"
+	case ".woff2":
+		ct = "font/woff2"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	w.WriteHeader(200)
 	if r.Method != http.MethodHead {
 		w.Write(b)

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MMA · 媒体库工作台</title>
+<script>try{var _t=localStorage.getItem("mma_theme")||"system";if(_t==="dark"||(_t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
+
+  <script type="module" crossorigin src="/assets/index-CSJSYYyb.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-B0OAG-P6.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><div class="logo">m</div><div><div class="bt">MMA</div><div class="bs">媒体库工作台 <span id="ver" style="opacity:.55"></span></div></div></div>
+    <div class="sitem" data-page="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11.5 12 3l9 8.5"/><path d="M5 10v10h14V10"/></svg><span>首页</span></div>
+    <div class="sgroup">工作空间</div>
+    <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>Emby 媒体库</span></div>
+    <div class="sgroup mdcgrp">MDCNG</div>
+    <div class="sitem mdcgrp" data-page="mdc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/><path d="M7 9h10M7 13h6"/></svg><span>MDCNG 总览</span></div>
+    <div class="sitem mdcgrp" data-page="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>刮削记录</span></div>
+    <div class="sitem mdcgrp" data-page="actresses"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.5.3 4.5 2.2 4.5 5.5"/></svg><span>演员管理</span></div>
+    <div class="sgroup">系统管理</div>
+    <div class="sitem" data-page="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>数据源</span></div>
+    <div class="sitem" data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>设置</span></div>
+    <div class="sitem" data-page="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5M9 12h7M9 16h7M9 8h3"/></svg><span>日志</span></div>
+  </aside>
+  <div class="main">
+    <div class="topbar">
+      <div class="crumb" id="crumb"></div>
+      <div class="spacer"></div>
+      <select class="sel thm" id="thm" title="主题"><option value="system">跟随系统</option><option value="dark">深夜</option><option value="light">白昼</option></select>
+      <div class="topdisk" id="topdisk"></div>
+    </div>
+    <div class="content" id="content"></div>
+  </div>
+</div>
+<div class="pmodal" id="pmodal">
+  <div class="pbox pbox-al">
+    <div class="al-head">
+      <button class="al-back" id="pclose" title="返回 (Esc)">←</button>
+      <div class="al-title" id="ptitle"></div>
+      <div class="al-headacts"><button class="al-btn" id="pdetailBtn" title="查看详情与多版本">ⓘ 详情</button><a id="pdetail" target="_blank" rel="noopener" style="display:none">Emby</a></div>
+    </div>
+    <div class="al-stage"><div id="pvideo"></div></div>
+    <div class="al-bar">
+      <select class="sel al-file" id="pfile" title="同系列文件"></select>
+      <select class="sel al-ver" id="pver" title="切换版本"></select>
+      <label class="al-next"><input type="checkbox" id="pautonext" checked><span>自动下一页</span></label>
+      <span class="al-meta" id="pfoot"></span>
+    </div>
+    <div class="al-engines" id="pengines"></div>
+    <div class="al-apps">
+      <button class="al-app" id="aCopy" title="复制当前播放链接"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg></b><span>复制直链</span></button>
+      <button class="al-app" id="aOpen" title="新窗口打开当前流"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3h7v7"/><path d="M10 14L21 3"/><path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6"/></svg></b><span>新窗口</span></button>
+      <button class="al-app" id="aFull" title="全屏"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></b><span>全屏</span></button>
+      <button class="al-app" id="aRate" title="切换倍速"><b id="aRateV">1×</b><span>倍速</span></button>
+      <button class="al-app" id="aEmby" title="在 Emby 网页打开"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></b><span>Emby</span></button>
+    </div>
+  </div>
+</div>
+<div class="pmodal" id="dmodal">
+  <div class="pbox pbox-detail">
+    <div class="dhero">
+      <img id="dback" alt="">
+      <div class="dheroShade"></div>
+      <button class="dclose" id="dclose" title="关闭 (Esc)">✕</button>
+      <div class="dheroTitle"><div class="dtitle" id="dtitle"></div><div class="dsub" id="dsub"></div></div>
+    </div>
+    <div class="dbody">
+      <div class="dposterWrap">
+        <img id="dposter" alt="">
+        <div class="dacts">
+          <button class="btn primary" id="dplay">▶ 播放</button>
+          <a class="btn" id="demby" target="_blank" rel="noopener">在 Emby 打开</a>
+        </div>
+      </div>
+      <div class="dinfo">
+        <div class="dmeta" id="dmeta"></div>
+        <div class="dtags" id="dtags"></div>
+        <div class="dplot" id="dplot"></div>
+        <h4>版本</h4>
+        <div id="dvers"></div>
+        <div class="dpath" id="dpath"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="pmodal" id="mdmodal">
+  <div class="pbox mdb">
+    <div class="phead">
+      <div class="pt" id="mdtitle"></div>
+      <div class="pacts">
+        <button class="wide" id="mdprev" title="上一部">‹ 上一部</button>
+        <button class="wide" id="mdnext" title="下一部">下一部 ›</button>
+        <a id="mdweb" target="_blank" rel="noopener">MDCNG 网页</a>
+        <button id="mdclose" title="关闭 (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="mdbd" id="mdbd"></div>
+  </div>
+</div>
+<div class="pmodal" id="fmodal">
+  <div class="pbox" style="width:min(760px,94vw)">
+    <div class="phead"><div class="pt">选择文件夹</div><button class="btn" id="fmclose">关闭</button></div>
+    <div style="padding:10px 14px;display:flex;flex-direction:column;gap:8px">
+      <div id="fmRoots" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button class="btn" id="fmup">↑ 上一级</button>
+        <div id="fmPath" style="flex:1;font-size:12.5px;word-break:break-all;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--fill)"></div>
+      </div>
+      <div id="fmList" style="overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:46vh;min-height:180px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" id="fmcancel">取消</button>
+        <button class="btn primary" id="fmok">选择当前文件夹</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/static/artplayer.js"></script>
+<script src="/static/dplayer.js"></script>
+</body>
+</html>

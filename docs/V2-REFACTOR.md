@@ -50,6 +50,15 @@
 - `go vet` / `go test -count=1 ./...` / `go build` 通过
 - 19333 临时实例实跑：`/admin` 200、catalog/status、gaps/stats|items、disks、system-config、notifications、favorites、play/history、home/continue、home/hero 均 200
 
+## Phase 4 已完成
+
+- 前端拆成两个独立 Vite + TypeScript 工程：`web/viewer`（前台，base `/`）与 `web/admin`（后台，base `/admin/`）
+- 原 `mma.html` / `admin.html` 的样式与脚本迁入 `src/styles.css`、`src/legacy.ts`，入口 `src/main.ts`；后续按页面继续拆模块
+- 构建产物输出到 `internal/web/dist/{viewer,admin}`，Go 通过 `embed` 内置
+- Go 路由：`/` 服务 viewer 构建产物，`/admin` 服务 admin 构建产物，`/assets/*` 与 `/admin/assets/*` 服务哈希静态资源；旧 `internal/web/assets/*.html` 保留作回退
+- `Makefile` 增加 `web` 目标（`npm ci && npm run build`），`build` 依赖前端构建；Dockerfile 增加 Node 构建阶段
+- 验证：`npm run build` 通过；`go vet` / `go test -count=1 ./...` 通过；19334 临时实例 `/`、`/admin`、`/assets/*`、`/admin/assets/*`、`/static/artplayer.js` 全部 200；浏览器登录后前台卡片 2 张、后台 9 个导航项正常渲染
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |

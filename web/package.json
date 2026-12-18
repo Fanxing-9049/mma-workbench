@@ -1,0 +1,14 @@
+{
+  "name": "mma-web",
+  "private": true,
+  "workspaces": ["viewer", "admin"],
+  "scripts": {
+    "build": "npm run build -w viewer && npm run build -w admin",
+    "dev:viewer": "npm run dev -w viewer",
+    "dev:admin": "npm run dev -w admin"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "vite": "^6.0.7"
+  }
+}

@@ -7,3 +7,5 @@ coverage.out
 *.db
 *.db-*
 *.log
+!internal/web/dist/
+!internal/web/dist/**
