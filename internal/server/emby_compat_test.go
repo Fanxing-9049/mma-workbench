@@ -48,6 +48,9 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 	defer ts.Close()
 
 	// Public endpoints need no token.
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby", "", nil, nil); code != 200 {
+		t.Fatalf("emby root = %d", code)
+	}
 	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Info/Public", "", nil, nil); code != 200 {
 		t.Fatalf("System/Info/Public = %d", code)
 	}

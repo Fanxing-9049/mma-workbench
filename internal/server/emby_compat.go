@@ -50,7 +50,7 @@ func normalizeEmbyPath(raw string) (string, bool) {
 
 func embyPublicPath(p string) bool {
 	switch p {
-	case "/System/Ping", "/System/Info/Public", "/System/Info", "/Users/Public", "/Users/AuthenticateByName":
+	case "/", "/System/Ping", "/System/Info/Public", "/System/Info", "/Users/Public", "/Users/AuthenticateByName":
 		return true
 	}
 	return false
@@ -162,6 +162,12 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		// no auth: handlers behave as owner
 	}
 	switch {
+	case ep == "/":
+		writeJSON(w, 200, map[string]any{
+			"Server": "MMA Emby Compat", "Version": embyCompatVersion,
+			"BaseUrl": "/emby", "Hint": "Use an Emby client with server http://HOST:PORT/emby",
+		})
+		return
 	case ep == "/System/Ping":
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
 			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
