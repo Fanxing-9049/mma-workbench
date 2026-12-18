@@ -5,6 +5,8 @@ import { T, renderTasks, renderStatusTabs, renderChips, initTasks } from "./task
 import { renderActresses } from "./actresses";
 import { renderData, initData } from "./data";
 import { renderSettings, initSettings } from "./settings";
+import { renderHistory } from "./history";
+import { renderLogs } from "./logs";
 // Migrated from the v1 inline script; split into modules incrementally.
 
 /* ================= base helpers ================= */
@@ -15,7 +17,6 @@ let STATS = {total:0, status:{}, missing:{}, today:{}};
 let CFG = null;
 let CAP = {mdc:true, emby:true, version:""};
 let LIBS = null;
-const L = { level:"all", tid:"", page:1, size:50 };
 
 const PAGES = {
   emby:     ["工作空间", "MMA 媒体库", renderEmby],
@@ -1007,80 +1008,6 @@ function bindMdcDetail(){
   if ($("mdclose")) $("mdclose").onclick = closeMdcDetail;
   if ($("mdprev")) $("mdprev").onclick = () => MDC_TASK && MDC_TASK.prev && openMdcDetail(MDC_TASK.prev.id);
   if ($("mdnext")) $("mdnext").onclick = () => MDC_TASK && MDC_TASK.next && openMdcDetail(MDC_TASK.next.id);
-}
-
-/* ================= 浏览记录 ================= */
-async function renderHistory(){
-  const c = $("content");
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">WATCH HISTORY</div><div class="h1">浏览记录</div><div class="sub">播放历史 · 最近播放 · 观看进度</div></div>
-    <div class="tiles" id="htiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
-    <div class="panel" id="hlist"><div class="loading">加载中…</div></div>`;
-  try {
-    const d = await api("/api/play/history?limit=100");
-    const items = d.items || [];
-    const tile = (v, l) => `<div class="tile"><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
-    $("htiles").innerHTML = tile(d.total || 0, "浏览过的影片") + tile(d.today || 0, "今日播放") +
-      tile(items.filter(x => x.last_event !== "stop" && x.position_ms > 0).length, "进行中");
-    if (!items.length){ $("hlist").innerHTML = '<div class="empty">暂无浏览记录，前台播放一部影片后会出现在这里</div>'; return; }
-    $("hlist").innerHTML = `<div class="tblwrap"><table class="tbl">
-      <thead><tr><th style="width:64px">封面</th><th>影片</th><th>媒体库</th><th>进度</th><th>状态</th><th>最近播放</th><th>次数</th></tr></thead>
-      <tbody>${items.map(x => {
-        const secs = Math.round((x.position_ms || 0) / 1000);
-        const pos = secs > 0 ? `${String(Math.floor(secs / 60)).padStart(2,"0")}:${String(secs % 60).padStart(2,"0")}` : "—";
-        const st = x.last_event === "stop" ? '<span class="tag">已结束</span>' : (x.position_ms > 0 ? '<span class="tag">播放中</span>' : "—");
-        const ts = x.last_played_at ? new Date(x.last_played_at * 1000).toLocaleString("zh-CN", { month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hour12:false }) : "—";
-        return `<tr>
-          <td><img src="${esc(x.poster)}" alt="" loading="lazy" style="width:44px;height:62px;object-fit:cover;border-radius:5px;background:var(--fill)"></td>
-          <td><a href="/#/movie/${encodeURIComponent(x.id)}" target="_blank" rel="noopener" style="color:var(--text);text-decoration:none"><b>${esc(x.num || "")}</b> ${esc(x.name || "")}</a></td>
-          <td>${esc(x.lib || "")}</td>
-          <td class="mono">${pos}</td>
-          <td>${st}</td>
-          <td>${esc(ts)}</td>
-          <td class="mono">${x.play_count || 1}</td>
-        </tr>`;
-      }).join("")}</tbody></table></div>`;
-  } catch(e) {
-    $("hlist").innerHTML = `<div class="empty">加载失败：${esc(e.message || e)}</div>`;
-  }
-}
-
-/* ================= 日志 ================= */
-async function renderLogs(){
-  const c = $("content");
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">日志</div><div class="sub">mdc_ng.db · log 表（最新在前）</div></div>
-    <div class="panel filterbar">
-      <div class="statusTabs" id="lvlTabs"></div>
-      <div class="fright">
-        <input id="ltid" class="search" style="width:160px" placeholder="按任务 ID 过滤" value="${esc(L.tid)}">
-        <button class="btn primary" id="lbtn">查询</button>
-      </div>
-    </div>
-    <div id="llist"><div class="loading">加载中…</div></div>
-    <div class="pager" id="lpager"></div>`;
-  const tabs = [["all","全部"],["Error","Error"],["Warn","Warn"],["Info","Info"]];
-  $("lvlTabs").innerHTML = tabs.map(([k, n]) => `<div class="stab ${L.level===k?"active":""}" data-k="${k}">${n}</div>`).join("");
-  $("lvlTabs").querySelectorAll(".stab").forEach(t => t.onclick = () => { L.level = t.dataset.k; L.page = 1; $("lvlTabs").querySelectorAll(".stab").forEach(x => x.classList.toggle("active", x.dataset.k === L.level)); loadLogs(); });
-  $("lbtn").onclick = () => { L.tid = $("ltid").value.trim(); L.page = 1; loadLogs(); };
-  $("ltid").onkeydown = e => { if (e.key === "Enter") $("lbtn").click(); };
-  loadLogs();
-}
-async function loadLogs(){
-  const p = new URLSearchParams({ level:L.level, task_id:L.tid, page:L.page, size:L.size });
-  try {
-    const d = await api("/api/logs?" + p);
-    $("llist").innerHTML = d.items.length ? `<div class="tblwrap"><table class="tbl">
-      <thead><tr><th>任务</th><th>阶段</th><th>级别</th><th>内容</th></tr></thead>
-      <tbody>${d.items.map(x => `<tr>
-        <td><a href="http://${location.hostname}:9208/tasks/${x.task_id}" target="_blank" style="color:var(--accent);text-decoration:none">#${x.task_id}</a></td>
-        <td>${x.stage}</td>
-        <td><span style="color:${x.level==="Error"?"var(--bad)":x.level==="Warn"?"var(--warn)":"var(--dim)"};font-weight:600">${esc(x.level)}</span></td>
-        <td style="word-break:break-all">${esc(x.message)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">没有日志</div>';
-    $("lpager").innerHTML = `<button class="btn" id="lprev" ${d.page<=1?"disabled":""}>上一页</button><span>第 ${d.page} 页</span><button class="btn" id="lnext" ${d.has_more?"":"disabled"}>下一页</button>`;
-    $("lprev").onclick = () => { if (L.page > 1){ L.page--; loadLogs(); } };
-    $("lnext").onclick = () => { if (d.has_more){ L.page++; loadLogs(); } };
-  } catch(e){ $("llist").innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; }
 }
 
 /* ================= Emby 媒体库（仅 JAV 27 库） ================= */
