@@ -227,3 +227,10 @@
 - 新增会话接口：`GET /emby/Sessions` 返回 `[]`，`POST /emby/Sessions/Logout` 204，`POST/GET /emby/Sessions/Playing/Ping` 204。
 - 新增别名：`GET /emby/Users/{uid}/Items/NextUp` → `NextUp`，`GET /emby/Users/{uid}/GroupingOptions` 返回 `[]`。
 - 测试：`TestEmbyCompatMovieUserDataAndSessions` 覆盖电影收藏/已看回显、Sessions/Logout/Ping、Items/NextUp 与 GroupingOptions；全量 `internal/server` 通过。
+
+## Step 8 Emby 客户端请求审计日志（2026-12-19）
+
+- 新增 `emby_access.log`（数据目录下，0600），只记录 `/emby/*` 状态码 >= 400 的请求：时间、方法、路径（不含 query/token）、状态码、耗时、User-Agent。
+- `handleEmbyCompat` 外层加状态记录器；`authMiddleware` 的 Emby 401/403 也会写入日志。
+- 用途：真实客户端接入时直接看未知端点 404、鉴权失败 401、服务端 500，不记录播放流正常请求，避免刷屏。
+- 测试：`TestEmbyCompatAccessLogRecordsErrors` 验证 404 与 401 均写入日志且包含 User-Agent；全量 `internal/server` 通过。

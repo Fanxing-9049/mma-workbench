@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -458,5 +460,30 @@ func TestEmbyCompatMovieUserDataAndSessions(t *testing.T) {
 	}
 	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/GroupingOptions", tok, nil, nil); code != 200 {
 		t.Fatalf("GroupingOptions = %d", code)
+	}
+}
+
+func TestEmbyCompatAccessLogRecordsErrors(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	_, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{"Username": "admin", "Pw": "secret-pass"}, nil)
+	tok := login["AccessToken"].(string)
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/NoSuchEndpoint", tok, nil, map[string]string{"User-Agent": "EmbyTestClient/1.0"}); code != 404 {
+		t.Fatalf("unknown endpoint = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/nope/Views", "", nil, nil); code != 401 {
+		t.Fatalf("unauth Views = %d", code)
+	}
+	b, err := os.ReadFile(filepath.Join(srv.cfg.DataDir, "emby_access.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if !strings.Contains(text, "/emby/NoSuchEndpoint 404") || !strings.Contains(text, "EmbyTestClient/1.0") {
+		t.Fatalf("access log missing 404 line: %q", text)
+	}
+	if !strings.Contains(text, "/emby/Users/nope/Views 401") {
+		t.Fatalf("access log missing 401 line: %q", text)
 	}
 }

@@ -71,6 +71,8 @@ type Server struct {
 	dbMu sync.Mutex
 	dbs  map[string]*sql.DB
 
+	embyLogMu sync.Mutex
+
 	statsMu  sync.Mutex
 	statsVal *Stats
 	statsAt  time.Time

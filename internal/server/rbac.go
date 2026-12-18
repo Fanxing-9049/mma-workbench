@@ -737,10 +737,12 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			}
 			if s.authEnabled() {
 				if u == nil {
+					s.logEmbyAccess(r, http.StatusUnauthorized, 0)
 					writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
 					return
 				}
 				if !u.Can(permEmbyAccess) {
+					s.logEmbyAccess(r, http.StatusForbidden, 0)
 					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 					return
 				}

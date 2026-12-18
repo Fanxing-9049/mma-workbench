@@ -33,7 +33,10 @@ func (s *Server) Handler() http.Handler {
 			}
 		}()
 		if ep, ok := normalizeEmbyPath(r.URL.Path); ok {
-			s.handleEmbyCompat(w, r, ep)
+			rw := &embyStatusRecorder{ResponseWriter: w}
+			start := time.Now()
+			s.handleEmbyCompat(rw, r, ep)
+			s.logEmbyAccess(r, rw.status, time.Since(start))
 			return
 		}
 		switch r.Method {
