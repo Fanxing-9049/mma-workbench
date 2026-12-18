@@ -110,6 +110,9 @@ type Server struct {
 	itemsMu sync.Mutex
 	items   map[string]*itemsCacheEntry
 
+	embyCacheMu sync.Mutex
+	embyCache   map[string]*embyListCacheEntry
+
 	verMu  sync.Mutex
 	verMap map[string]*verCacheEntry
 	verSeq int64

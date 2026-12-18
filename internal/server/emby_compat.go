@@ -19,6 +19,11 @@ import (
 
 const embyCompatVersion = "10.8.13"
 
+type embyListCacheEntry struct {
+	at   time.Time
+	rows []map[string]any
+}
+
 // normalizeEmbyPath strips /emby prefixes and reports whether the request is
 // an Emby compatibility path (either /emby/... or a root-level Emby route).
 func normalizeEmbyPath(raw string) (string, bool) {
@@ -489,6 +494,14 @@ func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order strin
 	if c == nil || c.db == nil {
 		return nil
 	}
+	cacheKey := fmt.Sprintf("%s|%s|%s|%s|%s", s.reqUserKey(r), libName, term, only, order)
+	s.embyCacheMu.Lock()
+	if e, ok := s.embyCache[cacheKey]; ok && time.Since(e.at) < 15*time.Second {
+		rows := e.rows
+		s.embyCacheMu.Unlock()
+		return rows
+	}
+	s.embyCacheMu.Unlock()
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
 	if libName != "" {
@@ -498,8 +511,8 @@ func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order strin
 	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
 	if term != "" {
 		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
-		where = append(where, "(i.title like ? or i.num like ?)")
-		args = append(args, like, like)
+		where = append(where, "(i.title like ? or i.num like ? or i.series_key like ? or i.rel_dir like ?)")
+		args = append(args, like, like, like, like)
 	}
 	if only == "movie" {
 		where = append(where, "coalesce(m.ec,0)=0")
@@ -514,7 +527,17 @@ func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order strin
 		from item i join library l on l.id=i.library_id
 		left join (select item_id,count(*) as mc,sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
 		where ` + strings.Join(where, " and ") + ` order by ` + order
-	return c.queryMaps(q, args...)
+	rows := c.queryMaps(q, args...)
+	s.embyCacheMu.Lock()
+	if s.embyCache == nil {
+		s.embyCache = map[string]*embyListCacheEntry{}
+	}
+	if len(s.embyCache) > 20 {
+		s.embyCache = map[string]*embyListCacheEntry{}
+	}
+	s.embyCache[cacheKey] = &embyListCacheEntry{at: time.Now(), rows: rows}
+	s.embyCacheMu.Unlock()
+	return rows
 }
 
 func (s *Server) embyRowByPublic(pub string) map[string]any {
