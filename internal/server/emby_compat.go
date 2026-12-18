@@ -190,6 +190,25 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 	case ep == "/Sessions/Playing" || ep == "/Sessions/Playing/Progress" || ep == "/Sessions/Playing/Stopped":
 		s.embySessionProgress(w, r, ep)
 		return
+	case ep == "/Sessions/Playing/Ping":
+		if r.Method == http.MethodPost || r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	case ep == "/Sessions" || strings.HasPrefix(ep, "/Sessions?"):
+		if !s.embyRequireAuth(w, r) {
+			return
+		}
+		writeJSON(w, 200, []any{})
+		return
+	case ep == "/Sessions/Logout":
+		if !s.embyRequireAuth(w, r) {
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
 	case strings.HasPrefix(ep, "/Sessions/Capabilities"):
 		if r.Method != http.MethodPost && r.Method != http.MethodGet {
 			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
@@ -351,6 +370,10 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 		s.embyLatest(w, r)
 	case sub == "Items/Resume":
 		s.embyResume(w, r)
+	case sub == "Items/NextUp":
+		s.embyNextUp(w, r)
+	case sub == "GroupingOptions":
+		writeJSON(w, 200, []any{})
 	case strings.HasPrefix(sub, "Items/"):
 		s.embyItemsRoute(w, r, strings.TrimPrefix(sub, "Items/"))
 	case sub == "FavoriteItems":
@@ -778,6 +801,24 @@ func (s *Server) embySeasonsForRows(rows []map[string]any, r *http.Request) []ma
 	return out
 }
 
+func (s *Server) embyMovieUserData(row map[string]any, r *http.Request) map[string]any {
+	out := map[string]any{"Played": false, "PlaybackPositionTicks": 0, "IsFavorite": false}
+	c := s.catUsable()
+	if c == nil {
+		return out
+	}
+	itemID := mapInt64Must(row, "id")
+	userKey := s.reqUserKey(r)
+	var fav, played int64
+	_ = c.db.QueryRow("select coalesce(favorite,0), coalesce(played,0) from item_user where item_id=? and user_key=?", itemID, userKey).Scan(&fav, &played)
+	var pos int64
+	_ = c.db.QueryRow("select coalesce(max(position_ms),0) from play_progress where item_id=? and user_key=?", itemID, userKey).Scan(&pos)
+	out["Played"] = played == 1
+	out["IsFavorite"] = fav == 1
+	out["PlaybackPositionTicks"] = pos * 10000
+	return out
+}
+
 func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]any {
 	lib := mapStr(row, "lib")
 	year, _ := mapInt64(row, "year")
@@ -789,7 +830,7 @@ func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]an
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(row, "premiere_date")),
 		"MediaSourceCount": mapInt64Must(row, "mc"),
 		"ImageTags":        map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
-		"UserData": map[string]any{"Played": false, "PlaybackPositionTicks": 0},
+		"UserData": s.embyMovieUserData(row, r),
 	}
 }
 
@@ -831,7 +872,7 @@ func (s *Server) embyEpisodeDTOWithFiles(item map[string]any, file map[string]an
 }
 
 func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey string) map[string]any {
-	out := map[string]any{"Played": false, "PlaybackPositionTicks": 0}
+	out := map[string]any{"Played": false, "PlaybackPositionTicks": 0, "IsFavorite": false}
 	if len(files) == 0 {
 		return out
 	}
@@ -839,15 +880,18 @@ func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey strin
 	if c == nil {
 		return out
 	}
-	played := false
+	played, fav := false, false
 	var maxPos int64
 	for _, ef := range files {
 		itemID := mapInt64Must(ef.item, "id")
 		fid := mapInt64Must(ef.file, "id")
-		var p int64
-		_ = c.db.QueryRow("select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&p)
+		var p, f int64
+		_ = c.db.QueryRow("select coalesce(played,0), coalesce(favorite,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&p, &f)
 		if p == 1 {
 			played = true
+		}
+		if f == 1 {
+			fav = true
 		}
 		var pos int64
 		_ = c.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&pos)
@@ -856,6 +900,7 @@ func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey strin
 		}
 	}
 	out["Played"] = played
+	out["IsFavorite"] = fav
 	out["PlaybackPositionTicks"] = maxPos * 10000
 	return out
 }
@@ -1641,7 +1686,11 @@ func (s *Server) embyLatest(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			seen[sid] = true
-			dto = s.embySeriesDTO(embySeriesGroup{rows: []map[string]any{row}}, r)
+			rows := s.embySeriesRows(r, lib, key)
+			if len(rows) == 0 {
+				rows = []map[string]any{row}
+			}
+			dto = s.embySeriesDTO(embySeriesGroup{rows: rows}, r)
 		} else {
 			dto = s.embyMovieDTO(row, r)
 		}

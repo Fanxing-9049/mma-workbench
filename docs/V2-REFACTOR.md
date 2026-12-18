@@ -219,3 +219,11 @@
 - 已看/未看、收藏/取消收藏对合并集的全部版本一起写入；`Series` 的 `ChildCount` 按季数、`RecursiveItemCount` 按唯一集数计算。
 - `Shows/NextUp`：读取用户 `play_progress`，按最近播放剧集找到当前集，返回下一集（跳过已看），受库 ACL 限制。
 - 测试：`TestEmbyCompatMultiVersionAndNextUp` 覆盖两版本合并、2 个 MediaSources、双版本已看回写、第二版本进度与 NextUp 到 E02；全量 `internal/server` 通过。
+
+## Step 7 Emby 用户态回显与会话接口（2026-12-19）
+
+- `Movie` 的 `UserData` 改为实时读 `item_user`/`play_progress`，返回 `Played`、`IsFavorite`、`PlaybackPositionTicks`；合并集 Episode 的 `UserData` 增加 `IsFavorite`（任一版本收藏即为 true）。
+- `Users/{uid}/Items/Latest` 遇到剧集时用完整 `seriesRows` 生成 Series DTO，季数/集数不再只按单行计算。
+- 新增会话接口：`GET /emby/Sessions` 返回 `[]`，`POST /emby/Sessions/Logout` 204，`POST/GET /emby/Sessions/Playing/Ping` 204。
+- 新增别名：`GET /emby/Users/{uid}/Items/NextUp` → `NextUp`，`GET /emby/Users/{uid}/GroupingOptions` 返回 `[]`。
+- 测试：`TestEmbyCompatMovieUserDataAndSessions` 覆盖电影收藏/已看回显、Sessions/Logout/Ping、Items/NextUp 与 GroupingOptions；全量 `internal/server` 通过。

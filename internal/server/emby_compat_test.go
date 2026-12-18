@@ -383,3 +383,80 @@ func TestEmbyCompatMultiVersionAndNextUp(t *testing.T) {
 		t.Fatalf("NextUp episode = %v, want 2", idx)
 	}
 }
+
+func TestEmbyCompatMovieUserDataAndSessions(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	var libID int64
+	var root string
+	if err := srv.cat.db.QueryRow(`select id from library where name='库A' limit 1`).Scan(&libID); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.cat.db.QueryRow(`select root_path from library where id=?`, libID).Scan(&root); err != nil {
+		t.Fatal(err)
+	}
+	pub := "movietest00000000000000000000000000000000"
+	res, err := srv.cat.db.Exec(`insert into item(public_id,library_id,rel_dir,title,sort_title,series_key,season_no,has_poster,poster_ver,deleted_at) values(?,?,?,?,?,'',0,0,1,0)`, pub, libID, "电影X", "电影X", "电影X")
+	if err != nil {
+		t.Fatal(err)
+	}
+	itemID, _ := res.LastInsertId()
+	moviePath := filepath.Join(root, "电影X.mp4")
+	writeTestFile(t, moviePath, "movie")
+	if _, err := srv.cat.db.Exec(`insert into media_file(item_id,rel_path,host_path,kind,size,is_primary,season_no,episode_no) values(?,?,?,'video',5,1,0,0)`, itemID, "电影X.mp4", moviePath); err != nil {
+		t.Fatal(err)
+	}
+
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{"Username": "admin", "Pw": "secret-pass"}, nil)
+	if code != 200 {
+		t.Fatalf("login = %d %v", code, login)
+	}
+	tok := login["AccessToken"].(string)
+	uid := login["User"].(map[string]any)["Id"].(string)
+	getMovie := func() map[string]any {
+		_, out, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?SearchTerm=%E7%94%B5%E5%BD%B1X&IncludeItemTypes=Movie", tok, nil, nil)
+		items, _ := out["Items"].([]any)
+		if len(items) == 0 {
+			t.Fatalf("movie not found: %#v", out)
+		}
+		return items[0].(map[string]any)
+	}
+	m := getMovie()
+	ud := m["UserData"].(map[string]any)
+	if ud["Played"] == true || ud["IsFavorite"] == true {
+		t.Fatalf("initial UserData = %#v", ud)
+	}
+	mid := "mv_" + pub
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/"+uid+"/FavoriteItems/"+mid, tok, nil, nil); code != 200 {
+		t.Fatalf("favorite movie = %d", code)
+	}
+	if ud := getMovie()["UserData"].(map[string]any); ud["IsFavorite"] != true {
+		t.Fatalf("favorite UserData = %#v", ud)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+mid, tok, nil, nil); code != 200 {
+		t.Fatalf("played movie = %d", code)
+	}
+	if ud := getMovie()["UserData"].(map[string]any); ud["Played"] != true {
+		t.Fatalf("played UserData = %#v", ud)
+	}
+	_, _, _, _ = embyTestReq(t, "DELETE", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+mid, tok, nil, nil)
+	_, _, _, _ = embyTestReq(t, "DELETE", ts.URL+"/emby/Users/"+uid+"/FavoriteItems/"+mid, tok, nil, nil)
+
+	if code, out, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Sessions", tok, nil, nil); code != 200 {
+		t.Fatalf("Sessions = %d %#v", code, out)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Logout", tok, nil, nil); code != 204 {
+		t.Fatalf("Sessions/Logout = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing/Ping", tok, nil, nil); code != 204 {
+		t.Fatalf("Sessions/Playing/Ping = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items/NextUp", tok, nil, nil); code != 200 {
+		t.Fatalf("Items/NextUp = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/GroupingOptions", tok, nil, nil); code != 200 {
+		t.Fatalf("GroupingOptions = %d", code)
+	}
+}
