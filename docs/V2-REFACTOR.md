@@ -102,6 +102,9 @@
 - 修复迁移时 `renderOverview` 内局部 `cardHtml` 被误替换为 `deps.cardHtml` 的问题，rails 卡片恢复为前台海报卡
 - `web/viewer/src/legacy.ts` 从约 1493 行降到约 1137 行
 - 验证：19335 临时实例首页 Hero 与 rails 正常（21 张卡片），收藏页 3 部、继续播放 1 部正常，无 JS 报错
+- 新增 `web/viewer/src/mdc.ts`（约 92 行）：`MDC_TASK`/`MDC_ST`、`mdcTaskHtml`、`openMdcDetail`、`closeMdcDetail`、`bindMdcDetail`；`initMdc` 注入 `doAction`
+- `web/viewer/src/legacy.ts` 从约 1137 行降到约 1047 行
+- 验证：19335 临时实例 `#/mdc` 页面正常（10 行任务），点击任务打开 `#mdmodal` 详情（标题与 477 字内容正常），关闭正常，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
