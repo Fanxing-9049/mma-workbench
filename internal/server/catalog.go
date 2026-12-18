@@ -343,10 +343,13 @@ func (c *Catalog) bootstrap() {
 		c.once.Do(func() { close(c.ready) })
 		log.Printf("[catalog] usable, bootstrap took %s", time.Since(start).Round(time.Millisecond))
 	}()
+	tSync := time.Now()
 	if err := c.syncLibraries(); err != nil {
 		log.Printf("[catalog] sync libraries: %v", err)
 	}
+	syncDur := time.Since(tSync)
 	done := c.meta("bootstrap_done") == "1"
+	tScan := time.Now()
 	if !c.s.cfg.CatalogSkipScan && (!done || c.s.cfg.CatalogScanOnStart) {
 		for _, l := range c.s.getLibraries() {
 			c.scanLibrary(l, false)
@@ -354,9 +357,22 @@ func (c *Catalog) bootstrap() {
 	} else {
 		log.Printf("[catalog] startup scan skipped (skip_scan=%v done=%v scan_on_start=%v)", c.s.cfg.CatalogSkipScan, done, c.s.cfg.CatalogScanOnStart)
 	}
+	scanDur := time.Since(tScan)
+	tStats := time.Now()
 	c.recomputeStats()
-	c.cleanupDeletedMedia()
-	c.ftsEnsure()
+	statsDur := time.Since(tStats)
+	// FTS version changes are rare (schema/tokenizer upgrades) and search must
+	// work immediately after ready, so only that case blocks bootstrap. The
+	// routine count check and stale-row cleanup run after ready instead of
+	// making every startup wait on cold 600MB DB scans.
+	ftsVersionChanged := c.meta("fts_version") != catalogFtsVersion
+	if ftsVersionChanged {
+		tFTS := time.Now()
+		c.ftsEnsure()
+		log.Printf("[catalog] fts upgrade took %s", time.Since(tFTS).Round(time.Millisecond))
+	}
+	log.Printf("[catalog] bootstrap steps: sync=%s scan=%s stats=%s",
+		syncDur.Round(time.Millisecond), scanDur.Round(time.Millisecond), statsDur.Round(time.Millisecond))
 	if !done {
 		c.setMeta("bootstrap_done", "1")
 		c.setMeta("bootstrap_at", strconv.FormatInt(time.Now().Unix(), 10))
@@ -364,6 +380,20 @@ func (c *Catalog) bootstrap() {
 	c.statusMu.Lock()
 	c.lastScanAt = time.Now().Unix()
 	c.statusMu.Unlock()
+	go func() {
+		<-c.ready
+		c.maintenance()
+	}()
+}
+
+func (c *Catalog) maintenance() {
+	t := time.Now()
+	c.cleanupDeletedMedia()
+	cleanDur := time.Since(t)
+	t = time.Now()
+	c.ftsEnsure()
+	ftsDur := time.Since(t)
+	log.Printf("[catalog] maintenance: cleanup=%s fts=%s", cleanDur.Round(time.Millisecond), ftsDur.Round(time.Millisecond))
 }
 
 func (c *Catalog) usableNow() bool {
@@ -662,15 +692,32 @@ func (c *Catalog) cleanupDeletedMedia() {
 		return n
 	}
 	var n int64
-	n += del(`delete from subtitle where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-	n += del(`delete from media_user where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-	n += del(`delete from play_progress where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-	n += del(`delete from play_history where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-	n += del(`delete from media_file where item_id in (select id from item where deleted_at>0)`)
-	n += del(`delete from subtitle where media_file_id not in (select id from media_file)`)
-	n += del(`delete from media_user where media_file_id not in (select id from media_file)`)
-	n += del(`delete from play_progress where media_file_id not in (select id from media_file)`)
-	n += del(`delete from play_history where media_file_id not in (select id from media_file)`)
+	var hasDeletedMedia int
+	_ = tx.QueryRow(`select exists(select 1 from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0) limit 1`).Scan(&hasDeletedMedia)
+	if hasDeletedMedia == 1 {
+		n += del(`delete from subtitle where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
+		n += del(`delete from media_user where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
+		n += del(`delete from play_progress where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
+		n += del(`delete from play_history where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
+		n += del(`delete from media_file where item_id in (select id from item where deleted_at>0)`)
+	}
+	orphan := func(table string) bool {
+		var x int
+		_ = tx.QueryRow("select exists(select 1 from " + table + " t where not exists(select 1 from media_file mf where mf.id=t.media_file_id)) limit 1").Scan(&x)
+		return x == 1
+	}
+	if orphan("subtitle") {
+		n += del(`delete from subtitle where not exists(select 1 from media_file mf where mf.id=subtitle.media_file_id)`)
+	}
+	if orphan("media_user") {
+		n += del(`delete from media_user where not exists(select 1 from media_file mf where mf.id=media_user.media_file_id)`)
+	}
+	if orphan("play_progress") {
+		n += del(`delete from play_progress where not exists(select 1 from media_file mf where mf.id=play_progress.media_file_id)`)
+	}
+	if orphan("play_history") {
+		n += del(`delete from play_history where not exists(select 1 from media_file mf where mf.id=play_history.media_file_id)`)
+	}
 	if e := tx.Commit(); e != nil {
 		log.Printf("[catalog] cleanup commit: %v", e)
 		return

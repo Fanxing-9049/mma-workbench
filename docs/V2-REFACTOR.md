@@ -169,3 +169,5 @@
 - 空环境冒烟（临时目录 mma-empty-smoke，端口 19336，未触碰现有 9216 配置）：空 data_dir + 空 libraries + 无 mdc/emby 数据库可启动，`/healthz` 正常、登录正常、前台显示“还没有配置媒体库”引导、后台各页无 JS 报错（MDC 关闭时 mdc/tasks/actresses/logs 自动回到 MMA 媒体库页）；添加 `测试剧`/`A`/`空库` 后扫描出 1/1/0 条，详情与本地流播放 200，海报缺失返回 404 占位；删除库 0.14s、重新添加同路径 0.11s 并重新索引成功。首次添加库耗时约 5.4s（后续添加/删除约 0.1s，一次性初始化/写盘）
 
 - MDC 关联索引预热：catalog ready 后后台扫描 mdc_ng.db 构建 rel/num 索引（实测 1.697s，48976 rel / 59678 num），首次打开番号库列表从 2.575s 降到 0.232s；索引 60s TTL，过期后 stale-while-revalidate 不阻塞页面
+
+- 启动耗时优化：catalog bootstrap 拆出维护任务（cleanupDeletedMedia/ftsEnsure）到 ready 之后后台执行；正常启动只做 sync/scan/stats，实测 181–293ms 就绪（此前冷盘可达 16–25s，主要耗在 604MB 库上的 fts 计数 10.5s 与孤儿清理 4.3s）；fts 版本升级仍同步阻塞以保搜索可用，维护耗时单独日志记录
