@@ -161,3 +161,5 @@
 - 前台空库加载：catalog 扫描完成前自动重试，避免一直显示“这个库没有内容”
 - 新增测试 `TestAddLibraryWithWatcherScansOnlyNewLibrary`
 - 9216 部署修复版二进制，备份 `/vol1/hermes/tools/mma-go-standalone.phase6.bak`
+
+- 修复新增库海报空白：删除/停用媒体库时清理其 item 的 media_file（host_path 全局唯一会阻塞重叠路径新库）；`scanDirUnchanged` 额外检查 item 是否仍有 media_file；清理 disabled 库的 scan_dir。修复后 `每日更新国产剧` 重扫 79 部，海报接口返回 200

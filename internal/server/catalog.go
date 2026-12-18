@@ -444,26 +444,73 @@ func (c *Catalog) syncLibraries() error {
 			return err
 		}
 	}
-	rows, err := tx.Query("select name from library where enabled=1")
+	rows, err := tx.Query("select id, name, coalesce(enabled,1) from library")
 	if err != nil {
 		return err
 	}
-	var names []string
+	type libRow struct {
+		id      int64
+		name    string
+		enabled int
+	}
+	var existing []libRow
 	for rows.Next() {
-		var nm string
-		if rows.Scan(&nm) == nil {
-			names = append(names, nm)
+		var r libRow
+		if rows.Scan(&r.id, &r.name, &r.enabled) == nil {
+			existing = append(existing, r)
 		}
 	}
 	rows.Close()
-	for _, nm := range names {
-		if !keep[nm] {
-			if _, err := tx.Exec("update library set enabled=0 where name=?", nm); err != nil {
-				return err
+	removed := 0
+	for _, lr := range existing {
+		if keep[lr.name] {
+			continue
+		}
+		// A disabled/removed library must release media_file.host_path rows,
+		// otherwise a new library pointing at an overlapping path can never
+		// index those files (host_path is globally unique).
+		itemRows, e := tx.Query("select id from item where library_id=?", lr.id)
+		if e != nil {
+			return e
+		}
+		var ids []int64
+		for itemRows.Next() {
+			var id int64
+			if itemRows.Scan(&id) == nil {
+				ids = append(ids, id)
 			}
 		}
+		itemRows.Close()
+		for _, id := range ids {
+			c.deleteItemMediaFilesTx(tx, id)
+			if _, e := tx.Exec("delete from artwork where item_id=?", id); e != nil {
+				return e
+			}
+			if _, e := tx.Exec("update item set deleted_at=? where id=? and deleted_at=0", now, id); e != nil {
+				return e
+			}
+			if _, e := tx.Exec("delete from item_fts where rowid=?", id); e != nil {
+				return e
+			}
+		}
+		if _, e := tx.Exec("delete from scan_dir where library_id=?", lr.id); e != nil {
+			return e
+		}
+		if _, e := tx.Exec("update library set enabled=0 where id=?", lr.id); e != nil {
+			return e
+		}
+		if len(ids) > 0 {
+			removed += len(ids)
+		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if removed > 0 {
+		c.invalidateItemsCache()
+		log.Printf("[catalog] cleaned %d items from disabled libraries", removed)
+	}
+	return nil
 }
 
 func (c *Catalog) libraryID(name string) int64 {

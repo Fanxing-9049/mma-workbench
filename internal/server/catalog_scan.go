@@ -367,7 +367,7 @@ func (c *Catalog) scanDirUnchanged(libID int64, relDir string, dirMtime int64) b
 		return false
 	}
 	var n int
-	if err := c.db.QueryRow("select count(*) from item where library_id=? and deleted_at=0 and rel_dir=?", libID, relDir).Scan(&n); err != nil || n == 0 {
+	if err := c.db.QueryRow("select count(*) from item i where i.library_id=? and i.deleted_at=0 and i.rel_dir=? and exists(select 1 from media_file mf where mf.item_id=i.id)", libID, relDir).Scan(&n); err != nil || n == 0 {
 		return false
 	}
 	return true
