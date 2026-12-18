@@ -1,0 +1,324 @@
+package server
+
+import (
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fsnotify/fsnotify"
+)
+
+type catalogWatcher struct {
+	w    *fsnotify.Watcher
+	done chan struct{}
+	once sync.Once
+}
+
+func (cw *catalogWatcher) close() {
+	if cw == nil {
+		return
+	}
+	cw.once.Do(func() {
+		close(cw.done)
+		_ = cw.w.Close()
+	})
+}
+
+func (c *Catalog) setWatchEnabled(v bool) {
+	c.watchMu.Lock()
+	defer c.watchMu.Unlock()
+	c.watchEnabled = v
+	if v {
+		c.startWatchLocked()
+	} else {
+		c.stopWatchLocked()
+	}
+}
+
+func (c *Catalog) startWatch() {
+	c.watchMu.Lock()
+	defer c.watchMu.Unlock()
+	c.startWatchLocked()
+}
+
+func (c *Catalog) startWatchLocked() {
+	if c.watcher != nil {
+		return
+	}
+	w, err := fsnotify.NewWatcher()
+	if err != nil {
+		c.watchLastErr = "init: " + err.Error()
+		log.Printf("[catalog] watcher init failed: %v", err)
+		return
+	}
+	cw := &catalogWatcher{w: w, done: make(chan struct{})}
+	c.watcher = cw
+	c.watchStarted = time.Now()
+	c.watchFailMu.Lock()
+	c.watchFailed = map[string]string{}
+	c.watchFailMu.Unlock()
+	c.watchRoots = nil
+	for _, l := range c.s.getLibraries() {
+		root := c.s.resolveHostPath(l.Path)
+		if root == "" || !dirExists(root) {
+			continue
+		}
+		root = filepath.Clean(root)
+		c.watchRoots = append(c.watchRoots, root)
+		c.addWatchDepth(w, root, 0, 4)
+	}
+	sort.Strings(c.watchRoots)
+	go c.watchLoop(cw)
+	log.Printf("[catalog] watcher started (%d roots)", len(c.watchRoots))
+}
+
+func (c *Catalog) stopWatchLocked() {
+	if c.watcher == nil {
+		return
+	}
+	c.watcher.close()
+	c.watcher = nil
+	log.Printf("[catalog] watcher stopped")
+}
+
+func (c *Catalog) refreshWatch() {
+	c.watchMu.Lock()
+	defer c.watchMu.Unlock()
+	if c.watcher == nil {
+		return
+	}
+	w := c.watcher.w
+	seen := map[string]bool{}
+	for _, l := range c.s.getLibraries() {
+		root := c.s.resolveHostPath(l.Path)
+		if root == "" || !dirExists(root) {
+			continue
+		}
+		root = filepath.Clean(root)
+		if seen[root] {
+			continue
+		}
+		seen[root] = true
+		c.addWatchDepth(w, root, 0, 4)
+	}
+	roots := make([]string, 0, len(seen))
+	for r := range seen {
+		roots = append(roots, r)
+	}
+	sort.Strings(roots)
+	c.watchRoots = roots
+}
+
+func (c *Catalog) addWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int) {
+	root = filepath.Clean(root)
+	filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil || !d.IsDir() {
+			return nil
+		}
+		if p != root {
+			base := d.Name()
+			if strings.HasPrefix(base, ".") || isCatalogExtraDir(base) {
+				return filepath.SkipDir
+			}
+		}
+		rel, e := filepath.Rel(root, p)
+		if e == nil && rel != "." {
+			parts := strings.Count(filepath.ToSlash(rel), "/")
+			if parts >= maxDepth {
+				return filepath.SkipDir
+			}
+		}
+		if err := w.Add(p); err != nil {
+			c.watchFailMu.Lock()
+			c.watchFailed[p] = err.Error()
+			c.watchFailMu.Unlock()
+		}
+		return nil
+	})
+}
+
+func (c *Catalog) watchLoop(cw *catalogWatcher) {
+	pending := map[string]time.Time{}
+	tk := time.NewTicker(250 * time.Millisecond)
+	defer tk.Stop()
+	flush := func() {
+		now := time.Now()
+		for p, at := range pending {
+			if now.Sub(at) < 350*time.Millisecond {
+				continue
+			}
+			delete(pending, p)
+			c.processWatchPath(cw, p)
+		}
+	}
+	for {
+		select {
+		case <-cw.done:
+			return
+		case ev, ok := <-cw.w.Events:
+			if !ok {
+				return
+			}
+			c.watchMu.Lock()
+			c.watchEvents++
+			c.watchLastAt = time.Now()
+			c.watchMu.Unlock()
+			p := filepath.Clean(ev.Name)
+			pending[p] = time.Now()
+			if ev.Op&fsnotify.Create != 0 {
+				if st, err := os.Stat(p); err == nil && st.IsDir() {
+					c.addWatchDepth(cw.w, p, 0, 3)
+					// Also schedule children that appeared with the directory.
+					_ = filepath.WalkDir(p, func(child string, d fs.DirEntry, e error) error {
+						if e != nil || d == nil || !d.IsDir() {
+							return nil
+						}
+						pending[filepath.Clean(child)] = time.Now()
+						return nil
+					})
+				}
+			}
+		case err, ok := <-cw.w.Errors:
+			if !ok {
+				return
+			}
+			c.watchMu.Lock()
+			c.watchLastErr = err.Error()
+			c.watchMu.Unlock()
+			log.Printf("[catalog] watcher error: %v", err)
+		case <-tk.C:
+			flush()
+		}
+	}
+}
+
+func (c *Catalog) libForPath(p string) (Library, string, bool) {
+	p = filepath.Clean(p)
+	var best Library
+	bestRoot := ""
+	for _, l := range c.s.getLibraries() {
+		root := c.s.resolveHostPath(l.Path)
+		if root == "" {
+			continue
+		}
+		root = filepath.Clean(root)
+		if p == root || strings.HasPrefix(p, root+string(filepath.Separator)) {
+			if len(root) > len(bestRoot) {
+				best, bestRoot = l, root
+			}
+		}
+	}
+	if bestRoot == "" {
+		return Library{}, "", false
+	}
+	return best, bestRoot, true
+}
+
+func (c *Catalog) processWatchPath(cw *catalogWatcher, p string) {
+	lib, root, ok := c.libForPath(p)
+	if !ok {
+		return
+	}
+	base := filepath.Base(p)
+	if p != root && (strings.HasPrefix(base, ".") || isCatalogExtraDir(base)) {
+		return
+	}
+	st, err := os.Stat(p)
+	if err == nil && st.IsDir() {
+		c.scanFolder(lib, p, true)
+		return
+	}
+	// A file event only matters for media, NFO, artwork and subtitle files.
+	low := strings.ToLower(base)
+	relevant := hasVideoExt(low) || strings.HasSuffix(low, ".nfo") || isSubtitleFile(low) ||
+		strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".webp")
+	parent := filepath.Dir(p)
+	if err != nil {
+		// Removed path: a removed directory must soft-delete its subtree; a
+		// removed media/NFO/subtitle file reindexes its parent.
+		if relevant && (parent == root || strings.HasPrefix(parent, root+string(filepath.Separator))) {
+			c.scanFolder(lib, parent, true)
+		} else {
+			c.scanFolder(lib, p, true)
+		}
+		return
+	}
+	if !relevant {
+		return
+	}
+	if !strings.HasPrefix(parent, root) && parent != root {
+		return
+	}
+	c.scanFolder(lib, parent, true)
+}
+
+func (c *Catalog) watchStatus() map[string]any {
+	if c == nil {
+		return map[string]any{"enabled": false}
+	}
+	c.watchMu.Lock()
+	cw := c.watcher
+	started := c.watchStarted
+	events := c.watchEvents
+	lastEvent := c.watchLastAt
+	lastErr := c.watchLastErr
+	roots := append([]string{}, c.watchRoots...)
+	failed := map[string]string{}
+	c.watchFailMu.Lock()
+	for p, e := range c.watchFailed {
+		failed[p] = e
+	}
+	c.watchFailMu.Unlock()
+	configured := c.watchEnabled
+	c.watchMu.Unlock()
+	watches := 0
+	if cw != nil {
+		watches = len(cw.w.WatchList())
+	}
+	maxWatches := 0
+	if b, err := os.ReadFile("/proc/sys/fs/inotify/max_user_watches"); err == nil {
+		maxWatches, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
+	failedOut := make([]map[string]any, 0, len(failed))
+	for p, e := range failed {
+		failedOut = append(failedOut, map[string]any{"path": p, "error": e})
+	}
+	sort.Slice(failedOut, func(i, j int) bool {
+		return failedOut[i]["path"].(string) < failedOut[j]["path"].(string)
+	})
+	out := map[string]any{
+		"enabled": cw != nil, "configured": configured,
+		"watches": watches, "max_user_watches": maxWatches,
+		"roots": roots, "failed": failedOut, "failed_count": len(failedOut),
+		"events": events,
+	}
+	if !started.IsZero() {
+		out["started_at"] = started.Format(time.RFC3339)
+	}
+	if !lastEvent.IsZero() {
+		out["last_event"] = lastEvent.Format(time.RFC3339)
+	}
+	if lastErr != "" {
+		out["last_error"] = lastErr
+	}
+	return out
+}
+
+func (s *Server) catalogWatchStatus() map[string]any {
+	c := s.ensureCatalog()
+	if c == nil || !c.enabled {
+		return map[string]any{"enabled": false}
+	}
+	return c.watchStatus()
+}
+
+func (s *Server) handleCatalogWatchStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, s.catalogWatchStatus())
+}

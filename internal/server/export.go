@@ -5,4 +5,14 @@ package server
 func (s *Server) StatsRefresher(stop <-chan struct{}) { s.statsRefresher(stop) }
 func (s *Server) ResolveFeatures() map[string]any     { return s.resolveFeatures() }
 func (s *Server) EmbyDBOk() bool                      { return s.embyDBOk() }
-func (s *Server) Close()                              { s.closeDBs() }
+func (s *Server) Close() {
+	if s.cat != nil {
+		s.cat.watchMu.Lock()
+		s.cat.stopWatchLocked()
+		s.cat.watchMu.Unlock()
+		if s.cat.db != nil {
+			_ = s.cat.db.Close()
+		}
+	}
+	s.closeDBs()
+}

@@ -16,29 +16,34 @@ import (
 
 // Config mirrors the resolved runtime configuration used by the server.
 type Config struct {
-	Version         string
-	Port            int
-	Host            string
-	AppDir          string
-	DataDir         string
-	ConfigFile      string
-	ProgressFile    string
-	MdcDB           string
-	MdcAPI          string
-	ActorPhotos     string
-	MdcConfig       string
-	PathMap         []PathMapEntry
-	Disks           []DiskEntry
-	EmbyURL         string
-	EmbyDB          string
-	EmbyAuthDB      string
-	PsDB            string
-	EmbyMediaPrefix string
-	EmbyMediaHost   string
-	ProxyAllow      map[string]bool
-	NoEmby          bool
-	AuthUser        string
-	AuthPass        string
+	Version            string
+	Port               int
+	Host               string
+	AppDir             string
+	DataDir            string
+	ConfigFile         string
+	ProgressFile       string
+	CatalogDB          string
+	CatalogEnabled     bool
+	CatalogWatch       bool
+	CatalogSkipScan    bool
+	CatalogScanOnStart bool
+	MdcDB              string
+	MdcAPI             string
+	ActorPhotos        string
+	MdcConfig          string
+	PathMap            []PathMapEntry
+	Disks              []DiskEntry
+	EmbyURL            string
+	EmbyDB             string
+	EmbyAuthDB         string
+	PsDB               string
+	EmbyMediaPrefix    string
+	EmbyMediaHost      string
+	ProxyAllow         map[string]bool
+	NoEmby             bool
+	AuthUser           string
+	AuthPass           string
 }
 
 // PathMapEntry maps a container/display path prefix to a host path prefix.
@@ -168,29 +173,34 @@ func configToServer(f config.File, cfgPath, appDir string) Config {
 		}
 	}
 	cfg := Config{
-		Version:         "1.0.0-go",
-		Port:            config.PortInt(f.Server.Port, 9212),
-		Host:            strings.TrimSpace(f.Server.Host),
-		AppDir:          appDir,
-		DataDir:         f.Storage.DataDir,
-		ConfigFile:      cfgPath,
-		ProgressFile:    f.Storage.Progress,
-		MdcDB:           f.Integrations.Mdc.DB,
-		MdcAPI:          f.Integrations.Mdc.API,
-		ActorPhotos:     f.Integrations.Mdc.ActorPhotos,
-		MdcConfig:       f.Integrations.Mdc.Config,
-		PathMap:         pathMap,
-		Disks:           disks,
-		EmbyURL:         strings.TrimRight(f.Integrations.Emby.URL, "/"),
-		EmbyDB:          f.Integrations.Emby.DB,
-		EmbyAuthDB:      f.Integrations.Emby.AuthDB,
-		PsDB:            f.Integrations.Ps.DB,
-		EmbyMediaPrefix: f.Integrations.Emby.MediaPrefix,
-		EmbyMediaHost:   f.Integrations.Emby.MediaHost,
-		ProxyAllow:      proxyAllow,
-		NoEmby:          os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
-		AuthUser:        strings.TrimSpace(f.Auth.User),
-		AuthPass:        f.Auth.Pass,
+		Version:            "1.0.0-go",
+		Port:               config.PortInt(f.Server.Port, 9212),
+		Host:               strings.TrimSpace(f.Server.Host),
+		AppDir:             appDir,
+		DataDir:            f.Storage.DataDir,
+		ConfigFile:         cfgPath,
+		ProgressFile:       f.Storage.Progress,
+		CatalogDB:          f.Storage.CatalogDB,
+		CatalogEnabled:     f.Catalog.Enabled,
+		CatalogWatch:       f.Catalog.Watch,
+		CatalogSkipScan:    f.Catalog.SkipScan,
+		CatalogScanOnStart: f.Catalog.ScanOnStart,
+		MdcDB:              f.Integrations.Mdc.DB,
+		MdcAPI:             f.Integrations.Mdc.API,
+		ActorPhotos:        f.Integrations.Mdc.ActorPhotos,
+		MdcConfig:          f.Integrations.Mdc.Config,
+		PathMap:            pathMap,
+		Disks:              disks,
+		EmbyURL:            strings.TrimRight(f.Integrations.Emby.URL, "/"),
+		EmbyDB:             f.Integrations.Emby.DB,
+		EmbyAuthDB:         f.Integrations.Emby.AuthDB,
+		PsDB:               f.Integrations.Ps.DB,
+		EmbyMediaPrefix:    f.Integrations.Emby.MediaPrefix,
+		EmbyMediaHost:      f.Integrations.Emby.MediaHost,
+		ProxyAllow:         proxyAllow,
+		NoEmby:             os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
+		AuthUser:           strings.TrimSpace(f.Auth.User),
+		AuthPass:           f.Auth.Pass,
 	}
 	if cfg.Host == "" {
 		cfg.Host = "0.0.0.0"

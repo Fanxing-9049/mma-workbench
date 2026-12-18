@@ -47,6 +47,7 @@ func main() {
 	stop := make(chan struct{})
 	defer close(stop)
 	go srv.StatsRefresher(stop)
+	srv.StartCatalog()
 
 	info := srv.ResolveFeatures()
 	log.Printf("[mma] version=%s", cfg.Version)

@@ -59,6 +59,7 @@ type nfoXML struct {
 	Title       nfoText   `xml:"title"`
 	Plot        nfoText   `xml:"plot"`
 	Outline     nfoText   `xml:"outline"`
+	Overview    nfoText   `xml:"overview"`
 	Studio      nfoText   `xml:"studio"`
 	Year        nfoText   `xml:"year"`
 	Premiered   nfoText   `xml:"premiered"`
@@ -136,9 +137,13 @@ func nfoFull(folder string) map[string]any {
 		if premiered == "" {
 			premiered = strings.TrimSpace(string(doc.ReleaseDate))
 		}
+		plot := strings.TrimSpace(string(doc.Plot))
+		if plot == "" {
+			plot = strings.TrimSpace(string(doc.Overview))
+		}
 		return map[string]any{
 			"title":     strings.TrimSpace(string(doc.Title)),
-			"plot":      strings.TrimSpace(string(doc.Plot)),
+			"plot":      plot,
 			"outline":   strings.TrimSpace(string(doc.Outline)),
 			"studio":    strings.TrimSpace(string(doc.Studio)),
 			"year":      strings.TrimSpace(string(doc.Year)),

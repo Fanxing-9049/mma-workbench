@@ -135,6 +135,11 @@ type Server struct {
 
 	authMu       sync.Mutex
 	authSessions map[string]int64
+
+	events *eventHub
+
+	catOnce sync.Once
+	cat     *Catalog
 }
 
 // New builds a Server from cfg.
@@ -151,6 +156,7 @@ func New(cfg Config) *Server {
 		libScan:      map[string]*scanEntry{},
 		cdnLoc:       map[string]*cdnEntry{},
 		authSessions: map[string]int64{},
+		events:       newEventHub(),
 	}
 	s.initHTTPClients()
 	s.loadAuthSessions()

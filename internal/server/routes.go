@@ -143,6 +143,24 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/logout":
 		s.handleLogout(w, r)
 		return
+	case "/api/events":
+		s.handleEvents(w, r)
+		return
+	case "/api/catalog/status":
+		s.handleCatalogStatus(w, r)
+		return
+	case "/api/catalog/watch/status":
+		s.handleCatalogWatchStatus(w, r)
+		return
+	case "/api/catalog/watch":
+		s.handleCatalogWatch(w, r)
+		return
+	case "/api/catalog/rescan":
+		s.handleCatalogRescan(w, r)
+		return
+	case "/api/catalog/items":
+		s.handleCatalogItems(w, r)
+		return
 	case "/api/capabilities":
 		writeJSON(w, 200, s.featuresInfo())
 		return
@@ -814,6 +832,10 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleEmbyAction(w, r)
 	case "/api/emby/progress":
 		s.handleEmbyProgress(w, r)
+	case "/api/catalog/rescan":
+		s.handleCatalogRescan(w, r)
+	case "/api/catalog/watch":
+		s.handleCatalogWatch(w, r)
 	default:
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 	}
@@ -886,6 +908,11 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 	s.homeLib = map[string]*homeLibCache{}
 	s.homeLibMu.Unlock()
 	s.clearLibScan()
+	if c := s.cat; c != nil && c.enabled && c.db != nil {
+		_ = c.syncLibraries()
+		c.refreshWatch()
+		c.rescan(false, "", "")
+	}
 	writeJSON(w, 200, s.libsState())
 }
 

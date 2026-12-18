@@ -26,6 +26,17 @@
 - 清理私有默认路径和 Dockerfile 写死 ENV；示例配置不含任何本机路径
 - 新增配置与鉴权测试
 
+## Phase 2 已完成
+
+- 新增 `internal/server/catalog.go` / `catalog_scan.go` / `catalog_watch.go` / `events.go`
+- SQLite catalog 索引：`library` / `item` / `media_file` / `subtitle` / `artwork` / `item_fts`，扫描 upsert、消失项软删除
+- FTS5 优先 `trigram`，不可用时回退默认 tokenizer
+- fsnotify 目录 watcher：新增/删除/重命名增量重扫，目录删除软删除子树；支持后台开关并写回 YAML
+- SSE `eventHub` 非阻塞广播，`/api/events` 推送 `scan` / `item` 事件
+- 端点：`/api/events`、`/api/catalog/status`、`/api/catalog/watch/status`、`/api/catalog/watch`、`/api/catalog/rescan`、`/api/catalog/items`
+- 新增 `catalog_test.go`：扫描/搜索/删除、watcher 开关与删除目录、eventHub 广播
+- 实跑验证：登录、扫描、搜索、SSE 事件、watch 开关写回 YAML、GET rescan 全部通过
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |

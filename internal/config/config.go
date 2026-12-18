@@ -324,7 +324,13 @@ func Resolve(f *File, baseDir string) {
 		f.Storage.DataDir = absBase
 	}
 	f.Storage.IndexDB = resolve(f.Storage.IndexDB)
+	if f.Storage.IndexDB == "" {
+		f.Storage.IndexDB = filepath.Join(f.Storage.DataDir, "mma_index.db")
+	}
 	f.Storage.CatalogDB = resolve(f.Storage.CatalogDB)
+	if f.Storage.CatalogDB == "" {
+		f.Storage.CatalogDB = filepath.Join(f.Storage.DataDir, "mma_catalog.db")
+	}
 	if f.Storage.Progress == "" {
 		f.Storage.Progress = filepath.Join(f.Storage.DataDir, "progress.json")
 	} else {
