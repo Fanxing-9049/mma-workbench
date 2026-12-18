@@ -127,6 +127,31 @@ func catalogFolderSeason(p string) (int, bool) {
 	return 0, false
 }
 
+func catalogSeasonRank(s string) int {
+	l := strings.ToLower(strings.TrimSpace(s))
+	if strings.HasPrefix(l, "season") {
+		rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
+		j := 0
+		for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
+			j++
+		}
+		if j > 0 {
+			if n, err := strconv.Atoi(rest[:j]); err == nil {
+				return n
+			}
+		}
+	}
+	return 0
+}
+
+func catalogItemFolderSeason(it map[string]any) (int, bool) {
+	rel := strings.TrimSpace(mapStr(it, "rel_dir"))
+	if rel == "" {
+		return 0, false
+	}
+	return catalogFolderSeason(filepath.ToSlash(rel) + "/x")
+}
+
 func catalogEpisodeInfoLoose(p string) (season, episode int, ok bool) {
 	if s, e, ok := catalogEpisodeInfo(p); ok {
 		if fs, ok2 := catalogFolderSeason(p); ok2 {
@@ -384,6 +409,7 @@ func (s *Server) catalogDetail(pub string) map[string]any {
 		progressState[mapInt64Must(r, "media_file_id")] = r
 	}
 	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
+	itemSeason, hasItemSeason := catalogItemFolderSeason(it)
 	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, mapInt64Must(it, "poster_ver"))
 	versions := []map[string]any{}
 	var primaryHost string
@@ -415,6 +441,9 @@ func (s *Server) catalogDetail(pub string) map[string]any {
 		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
 			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			if hasItemSeason && se > 0 {
+				se = itemSeason
+			}
 			v["season"] = se
 			v["episode"] = ep
 			v["episode_code"] = fmt.Sprintf("S%02dE%02d", se, ep)
@@ -496,6 +525,7 @@ func (s *Server) catalogPlay(pub, ver string) (map[string]any, error) {
 		progressState[mapInt64Must(r, "media_file_id")] = r
 	}
 	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
+	itemSeason, hasItemSeason := catalogItemFolderSeason(it)
 	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, mapInt64Must(it, "poster_ver"))
 	chosen := catalogPickFile(files, ver)
 	if chosen == nil {
@@ -535,6 +565,9 @@ func (s *Server) catalogPlay(pub, ver string) (map[string]any, error) {
 		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
 			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			if hasItemSeason && se > 0 {
+				se = itemSeason
+			}
 			v["season"] = se
 			v["episode"] = ep
 			v["episode_code"] = fmt.Sprintf("S%02dE%02d", se, ep)
@@ -1025,14 +1058,17 @@ func (s *Server) catalogHomeHero(limit int) map[string]any {
 		exists(select 1 from artwork a where a.item_id=i.id and a.kind='backdrop') as has_backdrop
 		from item i join library l on l.id=i.library_id
 		where i.deleted_at=0 and l.enabled=1 and i.has_poster=1 and i.date_created>=? order by i.date_created desc limit 300`, cutoff)
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	items := []map[string]any{}
 	for _, r := range rows {
 		nm := mapStr(r, "title")
-		if nm == "" || seen[nm] {
+		if nm == "" {
 			continue
 		}
-		seen[nm] = true
+		idx, dup := seen[nm]
+		if dup && catalogSeasonRank(mapStr(r, "num")) <= catalogSeasonRank(mapStr(items[idx], "num")) {
+			continue
+		}
 		id := mapStr(r, "public_id")
 		ts := mapInt64Must(r, "date_created")
 		date := ""
@@ -1044,11 +1080,17 @@ func (s *Server) catalogHomeHero(limit int) map[string]any {
 		if mapInt64Must(r, "has_backdrop") == 1 {
 			bg = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop&v=2", id)
 		}
-		items = append(items, map[string]any{
+		it := map[string]any{
 			"id": id, "name": nm, "lib": mapStr(r, "lib"), "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
 			"poster": poster, "bg": bg, "plot": cleanPlot(mapStr(r, "overview")), "year": mapStr(r, "year"),
 			"runtime": mapStr(r, "runtime"), "studio": "", "tags": []string{},
-		})
+		}
+		if dup {
+			items[idx] = it
+		} else {
+			seen[nm] = len(items)
+			items = append(items, it)
+		}
 		if len(items) >= limit {
 			break
 		}
@@ -1074,14 +1116,17 @@ func (s *Server) catalogHomeLibLatest(libname string, limit int) map[string]any 
 	if len(rows) == 0 {
 		rows = query(false)
 	}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	items := []map[string]any{}
 	for _, r := range rows {
 		nm := mapStr(r, "title")
-		if nm == "" || seen[nm] {
+		if nm == "" {
 			continue
 		}
-		seen[nm] = true
+		idx, dup := seen[nm]
+		if dup && catalogSeasonRank(mapStr(r, "num")) <= catalogSeasonRank(mapStr(items[idx], "num")) {
+			continue
+		}
 		id := mapStr(r, "public_id")
 		ts := mapInt64Must(r, "date_created")
 		date := ""
@@ -1096,10 +1141,16 @@ func (s *Server) catalogHomeLibLatest(libname string, limit int) map[string]any 
 		if mapInt64Must(r, "has_backdrop") == 1 {
 			bg = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop&v=2", id)
 		}
-		items = append(items, map[string]any{
+		it := map[string]any{
 			"id": id, "name": nm, "lib": libname, "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
 			"poster": poster, "bg": bg,
-		})
+		}
+		if dup {
+			items[idx] = it
+		} else {
+			seen[nm] = len(items)
+			items = append(items, it)
+		}
 		if len(items) >= limit {
 			break
 		}
