@@ -486,10 +486,12 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 	case "mdc_failed":
 		where = append(where, gapJavCond, gapFailedCond)
 	}
+	ftsFrom := "item i join library l on l.id=i.library_id"
 	if term != "" {
 		if len([]rune(term)) >= 3 {
 			q := `"` + strings.ReplaceAll(term, `"`, "") + `"`
-			where = append(where, "i.id in (select rowid from item_fts where item_fts match ?)")
+			ftsFrom = "item_fts f cross join item i on i.id=f.rowid cross join library l on l.id=i.library_id"
+			where = append(where, "f.item_fts match ?")
 			args = append(args, q)
 		} else {
 			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
@@ -522,7 +524,7 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 			return out
 		}
 	} else {
-		total = s.gapCount("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...)
+		total = s.gapCount("select count(*) from "+ftsFrom+" where "+wq, args...)
 	}
 	c := s.catUsable()
 	if c == nil {
@@ -531,7 +533,7 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := c.queryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-		from item i join library l on l.id=i.library_id where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
+		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		items = append(items, c.catalogItemMap(r))

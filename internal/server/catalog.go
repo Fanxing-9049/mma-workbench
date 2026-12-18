@@ -918,6 +918,7 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	c.itemsCacheMu.Unlock()
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
+	ftsFrom := "item i join library l on l.id=i.library_id"
 	if lib != "" {
 		where = append(where, "l.name=?")
 		args = append(args, lib)
@@ -933,7 +934,11 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	if term != "" {
 		if len([]rune(term)) >= 3 {
 			q := `"` + strings.ReplaceAll(term, `"`, "") + `"`
-			where = append(where, "i.id in (select rowid from item_fts where item_fts match ?)")
+			// CROSS JOIN forces FTS5 to drive the query. Without it SQLite
+			// scans every item and probes item_fts per row, which turns a
+			// no-library search into tens of seconds on a 170k-item catalog.
+			ftsFrom = "item_fts f cross join item i on i.id=f.rowid cross join library l on l.id=i.library_id"
+			where = append(where, "f.item_fts match ?")
 			args = append(args, q)
 		} else {
 			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
@@ -943,11 +948,11 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	}
 	wq := strings.Join(where, " and ")
 	var total int64
-	_ = c.db.QueryRow("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...).Scan(&total)
+	_ = c.db.QueryRow("select count(*) from "+ftsFrom+" where "+wq, args...).Scan(&total)
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := c.queryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-		from item i join library l on l.id=i.library_id where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
+		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		it := c.catalogItemMap(r)

@@ -171,3 +171,5 @@
 - MDC 关联索引预热：catalog ready 后后台扫描 mdc_ng.db 构建 rel/num 索引（实测 1.697s，48976 rel / 59678 num），首次打开番号库列表从 2.575s 降到 0.232s；索引 60s TTL，过期后 stale-while-revalidate 不阻塞页面
 
 - 启动耗时优化：catalog bootstrap 拆出维护任务（cleanupDeletedMedia/ftsEnsure）到 ready 之后后台执行；正常启动只做 sync/scan/stats，实测 181–293ms 就绪（此前冷盘可达 16–25s，主要耗在 604MB 库上的 fts 计数 10.5s 与孤儿清理 4.3s）；fts 版本升级仍同步阻塞以保搜索可用，维护耗时单独日志记录
+
+- 搜索超时修复：长词（≥3 字）的 FTS 查询改为 `FROM item_fts f CROSS JOIN item i ...` 让 FTS5 先出候选行；此前 `i.id in (select rowid from item_fts ...)` 在无 lib 过滤时被 SQLite 规划成扫描全部 17 万 item 并逐行探测 FTS，`q=AGMX-242` 无 lib 实测 8.5s、直查 SQL 超过 60s，修复后 0.005s；`/api/gaps/items` 同步修复（0.007s）
