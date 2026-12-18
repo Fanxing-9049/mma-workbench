@@ -62,6 +62,42 @@ func diskUsage(p string) (total, used, free int64, err error) {
 	return total, used, free, nil
 }
 
+func mdcScrapePrefix() string {
+	v := strings.TrimSpace(os.Getenv("MMA_MDC_SCRAPE_PREFIX"))
+	if v == "" {
+		sysCfgMu.Lock()
+		v = strings.TrimSpace(str(sysCfg["mdc_scrape_prefix"]))
+		sysCfgMu.Unlock()
+	}
+	if v == "" {
+		v = "/av/115open/R+18/待整理/刮削中/刮削目录/"
+	}
+	if !strings.HasSuffix(v, "/") {
+		v += "/"
+	}
+	return v
+}
+
+func mdcMediaPrefix() string {
+	v := strings.TrimSpace(os.Getenv("MMA_MDC_MEDIA_PREFIX"))
+	if v == "" {
+		sysCfgMu.Lock()
+		v = strings.TrimSpace(str(sysCfg["mdc_media_prefix"]))
+		sysCfgMu.Unlock()
+	}
+	if v == "" {
+		host := strings.TrimRight(EmbyMediaHost, "/")
+		if host == "" {
+			host = "/media/115"
+		}
+		v = host + "/R+18/JAV/"
+	}
+	if !strings.HasSuffix(v, "/") {
+		v += "/"
+	}
+	return v
+}
+
 func mdcDirMap() map[string][2]any {
 	mdcDirsCache.Lock()
 	if mdcDirsCache.v != nil && time.Since(mdcDirsCache.at) < 2*time.Minute {
@@ -71,12 +107,13 @@ func mdcDirMap() map[string][2]any {
 	}
 	mdcDirsCache.Unlock()
 	mp := map[string][2]any{}
-	P := "/av/115open/R+18/待整理/刮削中/刮削目录/"
+	P := mdcScrapePrefix()
+	target := mdcMediaPrefix()
 	rows, err := queryMaps(DBFile, "select id, target_path, number from task where status=2 and target_path like ?", P+"%")
 	if err == nil {
 		for _, r := range rows {
 			d := filepath.Dir(str(r["target_path"]))
-			d = strings.Replace(d, P, EmbyMediaHost+"R+18/JAV/", 1)
+			d = strings.Replace(d, P, target, 1)
 			mp[d] = [2]any{intval(r["id"]), str(r["number"])}
 		}
 	}
@@ -610,7 +647,7 @@ func homeMdcLatest(limit int) map[string]any {
 		return map[string]any{"items": items, "ts": v["ts"]}
 	}
 	homeMdcCache.Unlock()
-	P := "/av/115open/R+18/待整理/刮削中/刮削目录/"
+	P := mdcScrapePrefix()
 	rows, _ := queryMaps(DBFile, "select id, number, title, image_result, target_path, created_at from task where status=2 and image_result is not null and image_result != '' order by id desc limit 300")
 	items := []map[string]any{}
 	for _, x := range rows {

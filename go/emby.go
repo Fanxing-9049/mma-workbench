@@ -692,8 +692,15 @@ func embyPlay(iid, ver string) (map[string]any, error) {
 	baseHost := mediaHostFile(str(row["Path"]))
 	hostFile := baseHost
 	if ver != "" {
-		cand := filepath.Join(filepath.Dir(baseHost), filepath.Base(ver))
-		if fileExists(cand) {
+		v := filepath.FromSlash(ver)
+		dir := filepath.Dir(baseHost)
+		var cand string
+		if filepath.IsAbs(v) {
+			cand = filepath.Clean(v)
+		} else {
+			cand = filepath.Join(dir, v)
+		}
+		if strings.HasPrefix(cand, filepath.Clean(dir)+string(filepath.Separator)) && fileExists(cand) {
 			hostFile = cand
 		}
 	}
@@ -1501,15 +1508,16 @@ func serveFile(w http.ResponseWriter, r *http.Request, hp string) {
 		http.Error(w, "not found", 404)
 		return
 	}
+	f, err := os.Open(hp)
+	if err != nil {
+		http.Error(w, "not found", 404)
+		return
+	}
+	defer f.Close()
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, filepath.Base(hp), st.ModTime(), mustOpen(hp))
-}
-
-func mustOpen(p string) *os.File {
-	f, _ := os.Open(p)
-	return f
+	http.ServeContent(w, r, filepath.Base(hp), st.ModTime(), f)
 }
 
 func guessType(p string) string {
@@ -1717,7 +1725,8 @@ func handleEmbyActor(w http.ResponseWriter, r *http.Request) {
 	}
 	row, _ := queryOne(DBFile, "select avatar_path from actress_profile where canonical_name = ? limit 1", name)
 	if row == nil {
-		row, _ = queryOne(DBFile, "select avatar_path from actress_profile where aliases like ? limit 1", "%"+name+"%")
+		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(name)
+		row, _ = queryOne(DBFile, `select avatar_path from actress_profile where aliases like ? escape '\' limit 1`, "%"+esc+"%")
 	}
 	if row == nil || str(row["avatar_path"]) == "" {
 		http.Error(w, "not found", 404)

@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -21,17 +22,78 @@ var (
 )
 
 func initAuth() {
-	u := strings.TrimSpace(os.Getenv("MMA_AUTH_USER"))
-	p := os.Getenv("MMA_AUTH_PASS")
+	loadAuthSessions()
+	u, p := authCreds()
 	if u == "" || p == "" {
-		log.Printf("[auth] disabled: MMA_AUTH_USER / MMA_AUTH_PASS 未设置")
+		log.Printf("[auth] disabled: auth.user/auth.pass 与 MMA_AUTH_USER/MMA_AUTH_PASS 均未设置")
 		return
 	}
 	log.Printf("[auth] enabled user=%s", u)
 }
 
 func authCreds() (string, string) {
-	return strings.TrimSpace(os.Getenv("MMA_AUTH_USER")), os.Getenv("MMA_AUTH_PASS")
+	u := strings.TrimSpace(os.Getenv("MMA_AUTH_USER"))
+	p := os.Getenv("MMA_AUTH_PASS")
+	if u == "" || p == "" {
+		cfg := appConfigSnapshot()
+		if u == "" {
+			u = strings.TrimSpace(cfg.Auth.User)
+		}
+		if p == "" {
+			p = cfg.Auth.Pass
+		}
+	}
+	return u, p
+}
+
+func authSessionsPath() string {
+	if DataDir == "" {
+		return ""
+	}
+	return filepath.Join(DataDir, "mma_sessions.json")
+}
+
+func loadAuthSessions() {
+	p := authSessionsPath()
+	if p == "" {
+		return
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return
+	}
+	var m map[string]int64
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		return
+	}
+	now := time.Now().Unix()
+	authMu.Lock()
+	for k, exp := range m {
+		if k != "" && exp > now {
+			authSessions[k] = exp
+		}
+	}
+	authMu.Unlock()
+}
+
+func saveAuthSessions() {
+	p := authSessionsPath()
+	if p == "" {
+		return
+	}
+	authMu.Lock()
+	cp := make(map[string]int64, len(authSessions))
+	for k, v := range authSessions {
+		cp[k] = v
+	}
+	authMu.Unlock()
+	b, err := json.MarshalIndent(cp, "", "  ")
+	if err != nil {
+		return
+	}
+	if err := writeAtomicFile(p, b, 0600); err != nil {
+		log.Printf("[auth] save sessions failed: %v", err)
+	}
 }
 
 func authEnabled() bool {
@@ -54,15 +116,18 @@ func authSessionValid(r *http.Request) bool {
 	}
 	now := time.Now().Unix()
 	authMu.Lock()
-	defer authMu.Unlock()
 	exp, ok := authSessions[c.Value]
 	if !ok {
+		authMu.Unlock()
 		return false
 	}
 	if exp < now {
 		delete(authSessions, c.Value)
+		authMu.Unlock()
+		saveAuthSessions()
 		return false
 	}
+	authMu.Unlock()
 	return true
 }
 
@@ -98,6 +163,7 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 	authMu.Lock()
 	authSessions[tok] = time.Now().Add(30 * 24 * time.Hour).Unix()
 	authMu.Unlock()
+	saveAuthSessions()
 	http.SetCookie(w, &http.Cookie{
 		Name:     authCookieName,
 		Value:    tok,
@@ -127,6 +193,7 @@ func handleLogout(w http.ResponseWriter, r *http.Request) {
 		authMu.Lock()
 		delete(authSessions, c.Value)
 		authMu.Unlock()
+		saveAuthSessions()
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     authCookieName,
@@ -148,6 +215,9 @@ func authMiddleware(next http.Handler) http.Handler {
 		p := r.URL.Path
 		switch {
 		case p == "/api/login":
+			next.ServeHTTP(w, r)
+			return
+		case p == "/healthz":
 			next.ServeHTTP(w, r)
 			return
 		case p == "/api/me" || p == "/api/logout":

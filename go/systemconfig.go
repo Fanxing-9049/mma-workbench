@@ -12,8 +12,9 @@ import (
 // 系统集成配置（Emby / MDC / PS2115 / 路径映射 / 磁盘），与用户媒体库配置分开存放。
 // 用户配置文件（mma_config_v3.json）只保留 libraries（媒体库路径）。
 var (
-	sysCfgMu sync.Mutex
-	sysCfg   = map[string]any{}
+	sysCfgMu   sync.Mutex
+	sysApplyMu sync.Mutex
+	sysCfg     = map[string]any{}
 )
 
 func sysCfgPath() string {
@@ -36,6 +37,8 @@ func buildPathMap(s string) [][2]string {
 }
 
 func applySystemConfig(m map[string]any) {
+	sysApplyMu.Lock()
+	defer sysApplyMu.Unlock()
 	setS := func(k string, dst *string) {
 		if v := strings.TrimSpace(str(m[k])); v != "" {
 			*dst = v
@@ -73,6 +76,9 @@ func applySystemConfig(m map[string]any) {
 }
 
 func loadSystemConfig() {
+	if configIsYAML {
+		return
+	}
 	b, err := os.ReadFile(sysCfgPath())
 	if err != nil {
 		return
@@ -160,6 +166,12 @@ func setSysCfgFeatureMDC(v any) error {
 }
 
 func writeSysCfgLocked() error {
+	if configIsYAML {
+		configMu.Lock()
+		defer configMu.Unlock()
+		syncAppCfgFromSysCfgLocked()
+		return saveAppConfigLocked()
+	}
 	b, err := json.MarshalIndent(sysCfg, "", "  ")
 	if err != nil {
 		return err
@@ -217,7 +229,11 @@ func systemConfigPayload() map[string]any {
 	if f, ok := m["features"]; ok {
 		out["features"] = f
 	}
-	out["config_file"] = sysCfgPath()
+	cfgFile := AppConfigPath
+	if cfgFile == "" {
+		cfgFile = sysCfgPath()
+	}
+	out["config_file"] = cfgFile
 	return out
 }
 
@@ -238,7 +254,7 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	sysCfgMu.Lock()
 	watchChanged := false
 	for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
-		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain",
+		"mdc_api", "mdc_db", "mdc_config", "actor_photos", "mdc_scrape_prefix", "mdc_media_prefix", "ps_url", "ps_db", "ps_config", "path_map", "disks", "smb_user", "smb_pass", "smb_domain",
 		"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch"} {
 		if v, ok := req[k]; ok {
 			val := strings.TrimSpace(str(v))
@@ -268,6 +284,12 @@ func handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invalidateCaches()
+	mdcDirsCache.Lock()
+	mdcDirsCache.v = nil
+	mdcDirsCache.Unlock()
+	homeMdcCache.Lock()
+	homeMdcCache.v = nil
+	homeMdcCache.Unlock()
 	resolveFeatures()
 	if watchChanged {
 		catalogApplyWatchSetting()

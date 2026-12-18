@@ -22,7 +22,7 @@ mma-1.0.0/
 ├── Dockerfile
 ├── docker-compose.yml
 ├── docs/
-│   ├── CONFIGURATION.md # 完整配置说明（环境变量 / 配置文件 / 路径映射 / Emby / MDCNG）
+│   ├── CONFIGURATION.md # 完整配置说明（YAML 配置 / 环境变量覆盖 / 路径映射 / Emby / MDCNG）
 │   └── EMPTY-STATE.md   # 空数据库 / 空媒体库时的表现与配置步骤
 ├── pc-client/           # PC 客户端（Electron）
 ├── data-example/        # 示例配置
@@ -32,13 +32,15 @@ mma-1.0.0/
 ## 一、Docker 快速开始（3 步）
 
 ```bash
-# 1. 准备目录
+# 1. 准备目录和配置（首次可先生成示例，再改路径）
 mkdir -p mma/data
-# 2. 启动（默认已挂好示例路径，按需改 docker-compose.yml 里的视频目录）
+# 2. 把 mma.yaml 放到 mma/data/mma.yaml，或先启动后在 /admin 里配置保存
 docker compose up -d
 # 3. 打开
 http://本机IP:9212
 ```
+
+`docker-compose.yml` 只挂载 `./data:/data` 和视频目录；所有业务路径、Emby/MDC/PS 集成、鉴权都在 `./data/mma.yaml` 里配置，镜像里不再写死任何 `MMA_*` 路径。
 
 或者不用 compose：
 
@@ -53,34 +55,59 @@ docker run -d --name mma -p 9212:9212 \
 1. 浏览器打开 `http://IP:9212`。
 2. 全新实例会看到「还没有配置媒体库」的引导页（正常，见 `docs/EMPTY-STATE.md`）。
 3. 进「设置 → 媒体库管理」，类型选 **文件夹**，点「浏览…」选到视频根目录，勾「首页轮播」，添加即可。
-   容器里视频目录显示为 `/av1/...`（映射到宿主机挂载的 `/media/115`）。
+   容器里视频目录显示为 `/av1/...`（由 `mma.yaml` 的 `paths.path_map` 映射到 `/media/115`）。
 
-> 不需要 Emby。只有想复用已有 Emby `library.db` 时才挂载 Emby 数据（见配置文档）。
+> 不需要 Emby。只有想复用已有 Emby `library.db` 时才挂载 Emby 数据并在 `integrations.emby` 配置（见配置文档）。
 
 ## 二、不用 Docker（Go 二进制直接跑）
 
 ```bash
 cd app
-MMA_PORT=9212 MMA_DATA_DIR=./data ./mma-go
-# 默认 0.0.0.0:9212，配置/进度/索引写到 MMA_DATA_DIR 下
+./mma-go --init-config ./mma.yaml   # 可选：生成示例配置
+./mma-go --config ./mma.yaml        # 启动
+# 默认 0.0.0.0:9212，配置/进度/索引/会话都写到 storage.data_dir
 ```
 
-常用环境变量（完整列表见 `docs/CONFIGURATION.md`）：
+不带 `--config` 时会自动查找 `./mma.yaml`、`<程序目录>/mma.yaml`、`/etc/mma/mma.yaml` 等；旧 `mma_config.json` + `mma_system.json` 首次启动会自动迁移成 `mma.yaml`。
 
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `MMA_PORT` | `9212` | 监听端口 |
-| `MMA_CONFIG` | `<data>/mma_config.json` | 媒体库配置文件 |
-| `MMA_PROGRESS` | `<data>/progress.json` | 本地播放进度 |
-| `MMA_PATH_MAP` | `/av1/=/media/115/`（Docker） | 逻辑路径 → 实际目录映射，`;` 分隔 |
-| `MMA_EMBY_DB` | `/emby/library.db`（Docker） | Emby `library.db`，不存在则只用文件夹库 |
-| `MMA_EMBY_MEDIA_HOST` | `/media/115/`（Docker） | Emby 路径 `/Media/115/...` 对应的实际目录 |
-| `MMA_MDC_DB` / `MMA_MDC_API` | 未配置 | MDCNG 可选集成，探测不到自动隐藏 MDC 菜单 |
-| `MMA_CATALOG` | `1` | 启用本地索引库（独立平台模式）；`0` 走旧 Emby/本地补丁路径 |
-| `MMA_CATALOG_SKIP_SCAN` | `0` | `1` 时任何情况下都不在启动时扫描（完全交给 watcher/手动重扫） |
-| `MMA_CATALOG_SCAN_ON_START` | `0` | 默认仅首次启动全量扫描；设为 `1` 可在每次启动强制重扫（索引已建好时无需开启） |
-| `MMA_AUTH_USER` / `MMA_AUTH_PASS` | 未设置（关闭鉴权） | 服务端登录用户名/密码；两项同时设置后 `/api/*` 与 `/admin` 需要登录，Cookie `mma_session` 30 天 |
-| `MMA_PROXY_ALLOW` | 空 | `/api/emby/media` 额外允许的上游主机（逗号分隔）；默认只放行 115/CDN、PS 同主机、本机/回环地址 |
+配置文件示例（完整字段见 `docs/CONFIGURATION.md`）：
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: "9212"
+storage:
+  data_dir: .
+  index_db: ./mma_index.db
+  catalog_db: ./mma_catalog.db
+  progress: ./progress.json
+paths:
+  path_map:
+    /av1/: /media/115/
+  disks:
+    媒体库: /media/115
+auth:
+  user: admin
+  pass: change-me
+integrations:
+  emby:
+    url: http://127.0.0.1:8096
+    db: /path/to/emby/library.db
+  mdc:
+    api: http://127.0.0.1:9207
+    db: /path/to/mdc/mdc_ng.db
+catalog:
+  enabled: true
+  watch: true
+libraries:
+  - name: 我的电影
+    source: folder
+    path: /av1/电影
+    home_rail: true
+    emby_page: false
+```
+
+环境变量（`MMA_*`）仍可临时覆盖 YAML，优先级：`--config` > 环境变量 > YAML > 本地默认值。
 
 ## 三、功能
 
@@ -95,7 +122,7 @@ MMA_PORT=9212 MMA_DATA_DIR=./data ./mma-go
 - **后台配置**：`/admin#/settings` 可配置 MDCNG 连接（API/DB/配置/演员图）与功能开关，保存后即时生效。
 - **库页 / 详情页**：卡片点开详情（背景图、海报、元信息、标签、简介、多版本列表），参考 Emby 样式；版本与剧集横排展示。
 - **多版本**：同目录多个视频/strm 文件自动识别为不同版本（如 `1080p`、`LTX`、`4K`），播放器底部下拉切换，详情页也可选。
-- **SMB 路径**：媒体库路径支持 `smb://用户:密码@主机[:端口]/共享/子目录` 或 `\\主机\共享\子目录`，按需自动挂载 CIFS（需 `cifs-utils` 与 `SYS_ADMIN`，Docker 已内置），凭据也可放 `mma_system.json` 的 `smb_user` / `smb_pass` / `smb_domain`。
+- **SMB 路径**：媒体库路径支持 `smb://用户:密码@主机[:端口]/共享/子目录` 或 `\\主机\共享\子目录`，按需自动挂载 CIFS（需 `cifs-utils` 与 `SYS_ADMIN`，Docker 已内置），凭据也可放 `mma.yaml` 的 `integrations.smb.user` / `pass` / `domain`（或环境变量 `MMA_SMB_USER` / `MMA_SMB_PASS` / `MMA_SMB_DOMAIN`）。
 - **外挂字幕**：自动发现视频同目录的 `.srt/.ass/.ssa/.vtt` 字幕（GBK 自动转 UTF-8，统一转 WebVTT），播放条加字幕下拉可切换；详情页有外挂字幕的版本标签尾部显示「外挂字幕」徽标。
 - **播放器**：单播放页（alist 风格，顶部只显示标题），三引擎 ArtPlayer / DPlayer / 原生 video；同系列/同库下拉、自动下一页、倍速、全屏、复制直链。
 - **脱 Emby**：Emby 服务端离线时自动直读 `.strm` URL 或本地文件（`/api/local/stream` 支持 Range 拖进度），元数据/海报读本地 `nfo/poster`。

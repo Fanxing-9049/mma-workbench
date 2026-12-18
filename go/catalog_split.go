@@ -73,6 +73,39 @@ func catalogVideoStem(v string) string {
 	return strings.TrimSuffix(v, filepath.Ext(v))
 }
 
+// catalogDeleteMediaFileTx 删除单个 media_file 及其关联状态，避免留下孤儿行。
+func catalogDeleteMediaFileTx(tx *sql.Tx, mid int64) {
+	if tx == nil || mid <= 0 {
+		return
+	}
+	_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
+	_, _ = tx.Exec("delete from media_user where media_file_id=?", mid)
+	_, _ = tx.Exec("delete from play_progress where media_file_id=?", mid)
+	_, _ = tx.Exec("delete from play_history where media_file_id=?", mid)
+	_, _ = tx.Exec("delete from media_file where id=?", mid)
+}
+
+func catalogDeleteItemMediaFilesTx(tx *sql.Tx, itemID int64) {
+	if tx == nil || itemID <= 0 {
+		return
+	}
+	rows, err := tx.Query("select id from media_file where item_id=?", itemID)
+	if err != nil {
+		return
+	}
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rows.Close()
+	for _, id := range ids {
+		catalogDeleteMediaFileTx(tx, id)
+	}
+}
+
 func catalogNfoForStem(folder string, names []string, stem string) (map[string]any, string) {
 	lower := map[string]string{}
 	for _, n := range names {
@@ -391,8 +424,7 @@ func catalogIndexShowFolderTx(tx *sql.Tx, libID int64, lib Library, folder, relD
 			if r.rel == relDir {
 				continue
 			}
-			_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", r.id)
-			_, _ = tx.Exec("delete from media_file where item_id=?", r.id)
+			catalogDeleteItemMediaFilesTx(tx, r.id)
 			if r.deleted == 0 {
 				_, _ = tx.Exec("update item set deleted_at=? where id=?", now, r.id)
 				_, _ = tx.Exec("delete from item_fts where rowid=?", r.id)
@@ -542,8 +574,7 @@ func catalogIndexFolderTx(tx *sql.Tx, libID int64, lib Library, folder string, f
 			if keep[r.rel] && r.deleted == 0 {
 				continue
 			}
-			_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", r.id)
-			_, _ = tx.Exec("delete from media_file where item_id=?", r.id)
+			catalogDeleteItemMediaFilesTx(tx, r.id)
 			if r.deleted == 0 {
 				_, _ = tx.Exec("update item set deleted_at=? where id=?", now, r.id)
 				_, _ = tx.Exec("delete from item_fts where rowid=?", r.id)
@@ -576,17 +607,18 @@ func catalogIndexGroupTx(tx *sql.Tx, libID int64, lib Library, folder, folderRel
 	ov := strings.TrimSpace(catFirst(str(nfo["plot"]), str(nfo["outline"])))
 	ov = cleanPlot(ov)
 	num := g.num
-	date := int64(0)
+	newestDate := int64(0)
 	for _, v := range g.videos {
 		if st, e := os.Stat(filepath.Join(folder, v)); e == nil {
-			if mt := st.ModTime().Unix(); mt > date {
-				date = mt
+			if mt := st.ModTime().Unix(); mt > newestDate {
+				newestDate = mt
 			}
 		}
 	}
-	if date == 0 {
-		date = now
+	if newestDate == 0 {
+		newestDate = now
 	}
+	date := newestDate
 	if !isNew && existingCreated > 0 {
 		date = existingCreated
 	}
@@ -636,38 +668,123 @@ func catalogIndexGroupTx(tx *sql.Tx, libID int64, lib Library, folder, folderRel
 		return false, err
 	}
 	if !isNew {
-		_ = tx.QueryRow("select count(*) from media_file where item_id=?", itemID).Scan(&oldFileCount)
-		_, _ = tx.Exec("delete from subtitle where media_file_id in (select id from media_file where item_id=?)", itemID)
-		_, _ = tx.Exec("delete from media_file where item_id=?", itemID)
-	}
-	for _, v := range g.videos {
-		vh := filepath.Join(folder, v)
-		st, _ := os.Stat(vh)
-		var sz, mt int64
-		if st != nil {
-			sz = st.Size()
-			mt = st.ModTime().Unix()
+		oldByRel := map[string]int64{}
+		oldByID := map[int64]string{}
+		if rows, e := tx.Query("select id,rel_path from media_file where item_id=?", itemID); e == nil {
+			for rows.Next() {
+				var id int64
+				var rel string
+				if rows.Scan(&id, &rel) == nil {
+					key := filepath.ToSlash(rel)
+					oldByRel[key] = id
+					oldByID[id] = rel
+				}
+			}
+			rows.Close()
 		}
-		kind := "local"
-		if strings.HasSuffix(strings.ToLower(v), ".strm") {
-			kind = "strm"
+		oldFileCount = len(oldByID)
+		// 老剧新增分集或软删条目重新入库时刷新入库时间，首页“最新入库/轮播”才能看到更新。
+		if existingDeleted > 0 || len(g.videos) > oldFileCount {
+			if _, e := tx.Exec("update item set date_created=? where id=?", now, itemID); e != nil {
+				log.Printf("[catalog] update date_created %d: %v", itemID, e)
+			}
 		}
-		isPrimary := 0
-		if v == g.primary {
-			isPrimary = 1
-		}
-		subs := listSubFiles(vh)
-		hasSub := 0
-		if len(subs) > 0 {
-			hasSub = 1
-		}
-		var mid int64
-		if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,is_primary,has_sub)
-			values(?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, vh, kind, sz, mt, strings.TrimPrefix(filepath.Ext(v), "."), verLabel(v, 0, 0), isPrimary, hasSub).Scan(&mid); e == nil {
+		usedIDs := map[int64]bool{}
+		for _, v := range g.videos {
+			relKey := filepath.ToSlash(v)
+			vh := filepath.Join(folder, v)
+			st, _ := os.Stat(vh)
+			var sz, mt int64
+			if st != nil {
+				sz = st.Size()
+				mt = st.ModTime().Unix()
+			}
+			kind := "local"
+			if strings.HasSuffix(strings.ToLower(v), ".strm") {
+				kind = "strm"
+			}
+			isPrimary := 0
+			if v == g.primary {
+				isPrimary = 1
+			}
+			subs := listSubFiles(vh)
+			hasSub := 0
+			if len(subs) > 0 {
+				hasSub = 1
+			}
+			container := strings.TrimPrefix(filepath.Ext(v), ".")
+			mid := oldByRel[relKey]
+			if mid <= 0 {
+				var existingFileID, existingItemID, existingDeleted int64
+				if e := tx.QueryRow(`select mf.id, mf.item_id, coalesce(i.deleted_at,0) from media_file mf left join item i on i.id=mf.item_id where mf.host_path=? limit 1`, vh).Scan(&existingFileID, &existingItemID, &existingDeleted); e == nil {
+					if existingItemID == itemID {
+						mid = existingFileID
+					} else if existingDeleted > 0 {
+						catalogDeleteMediaFileTx(tx, existingFileID)
+					} else {
+						log.Printf("[catalog] media_file host_path conflict %s (file %d item %d vs item %d)", vh, existingFileID, existingItemID, itemID)
+						continue
+					}
+				}
+			}
+			if mid > 0 {
+				if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,is_primary=?,has_sub=? where id=?`,
+					v, vh, kind, sz, mt, container, verLabel(v, 0, 0), isPrimary, hasSub, mid); e != nil {
+					log.Printf("[catalog] update media_file %s: %v", vh, e)
+					continue
+				}
+				_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
+			} else {
+				if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,is_primary,has_sub)
+					values(?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, vh, kind, sz, mt, container, verLabel(v, 0, 0), isPrimary, hasSub).Scan(&mid); e != nil {
+					log.Printf("[catalog] insert media_file %s: %v", vh, e)
+					continue
+				}
+			}
+			usedIDs[mid] = true
 			for _, sf := range subs {
 				_, _ = tx.Exec(`insert into subtitle(media_file_id,rel_path,lang,label,format,mtime) values(?,?,?,?,?,?)
 					on conflict(media_file_id,rel_path) do update set lang=excluded.lang,label=excluded.label,format=excluded.format,mtime=excluded.mtime`,
 					mid, sf.Name, sf.Lang, sf.Label, strings.TrimPrefix(strings.ToLower(filepath.Ext(sf.Name)), "."), mt)
+			}
+		}
+		for id := range oldByID {
+			if !usedIDs[id] {
+				catalogDeleteMediaFileTx(tx, id)
+			}
+		}
+	} else {
+		for _, v := range g.videos {
+			vh := filepath.Join(folder, v)
+			st, _ := os.Stat(vh)
+			var sz, mt int64
+			if st != nil {
+				sz = st.Size()
+				mt = st.ModTime().Unix()
+			}
+			kind := "local"
+			if strings.HasSuffix(strings.ToLower(v), ".strm") {
+				kind = "strm"
+			}
+			isPrimary := 0
+			if v == g.primary {
+				isPrimary = 1
+			}
+			subs := listSubFiles(vh)
+			hasSub := 0
+			if len(subs) > 0 {
+				hasSub = 1
+			}
+			var mid int64
+			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,is_primary,has_sub)
+				values(?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, vh, kind, sz, mt, strings.TrimPrefix(filepath.Ext(v), "."), verLabel(v, 0, 0), isPrimary, hasSub).Scan(&mid); e == nil {
+				for _, sf := range subs {
+					_, _ = tx.Exec(`insert into subtitle(media_file_id,rel_path,lang,label,format,mtime) values(?,?,?,?,?,?)
+						on conflict(media_file_id,rel_path) do update set lang=excluded.lang,label=excluded.label,format=excluded.format,mtime=excluded.mtime`,
+						mid, sf.Name, sf.Lang, sf.Label, strings.TrimPrefix(strings.ToLower(filepath.Ext(sf.Name)), "."), mt)
+				}
+			} else {
+				log.Printf("[catalog] insert media_file %s: %v", vh, e)
 			}
 		}
 	}

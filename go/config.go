@@ -14,11 +14,11 @@ import (
 )
 
 type Library struct {
-	Name     string `json:"name"`
-	Source   string `json:"source"`
-	Path     string `json:"path"`
-	HomeRail bool   `json:"home_rail"`
-	EmbyPage bool   `json:"emby_page"`
+	Name     string `json:"name" yaml:"name"`
+	Source   string `json:"source" yaml:"source"`
+	Path     string `json:"path" yaml:"path"`
+	HomeRail bool   `json:"home_rail" yaml:"home_rail"`
+	EmbyPage bool   `json:"emby_page" yaml:"emby_page"`
 }
 
 type Features struct {
@@ -75,6 +75,16 @@ func defaultLibPath(name string) string {
 func loadRawConfig() map[string]any {
 	configMu.Lock()
 	defer configMu.Unlock()
+	if configIsYAML {
+		arr := make([]any, 0, len(appCfg.Libraries))
+		for _, l := range appCfg.Libraries {
+			arr = append(arr, map[string]any{
+				"name": l.Name, "source": l.Source, "path": l.Path,
+				"home_rail": l.HomeRail, "emby_page": l.EmbyPage,
+			})
+		}
+		return map[string]any{"libraries": arr}
+	}
 	return loadRawConfigUnlocked()
 }
 
@@ -112,14 +122,16 @@ func normalizeLibPath(path, source string) string {
 		return ""
 	}
 	if source == "emby" {
-		if strings.HasPrefix(p, EmbyMediaPrefix) {
+		if EmbyMediaPrefix != "" && strings.HasPrefix(p, EmbyMediaPrefix) {
 			return p
 		}
-		if strings.HasPrefix(p, EmbyMediaHost) {
+		if EmbyMediaHost != "" && strings.HasPrefix(p, EmbyMediaHost) {
 			return EmbyMediaPrefix + p[len(EmbyMediaHost):]
 		}
-		if hp, ok := hostPath(p + "/"); ok && strings.HasPrefix(hp, EmbyMediaHost) {
-			return EmbyMediaPrefix + strings.TrimRight(hp[len(EmbyMediaHost):], "/")
+		if EmbyMediaHost != "" {
+			if hp, ok := hostPath(p + "/"); ok && strings.HasPrefix(hp, EmbyMediaHost) {
+				return EmbyMediaPrefix + strings.TrimRight(hp[len(EmbyMediaHost):], "/")
+			}
 		}
 		return ""
 	}
@@ -169,6 +181,13 @@ func cleanLib(x any) *Library {
 }
 
 func getLibraries() []Library {
+	configMu.Lock()
+	if configIsYAML {
+		out := append([]Library{}, appCfg.Libraries...)
+		configMu.Unlock()
+		return out
+	}
+	configMu.Unlock()
 	cfg := loadRawConfig()
 	if arr, ok := cfg["libraries"].([]any); ok {
 		out := []Library{}
@@ -229,6 +248,12 @@ func containsStr(a []string, s string) bool {
 }
 
 func saveLibraries(libs []Library) error {
+	if configIsYAML {
+		configMu.Lock()
+		defer configMu.Unlock()
+		appCfg.Libraries = append([]Library{}, libs...)
+		return saveAppConfigLocked()
+	}
 	cfg := loadRawConfig()
 	delete(cfg, "emby")
 	delete(cfg, "home")

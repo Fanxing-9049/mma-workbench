@@ -106,14 +106,14 @@ func cdnURLOK(u, ua string) bool {
 	}
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
-		return true
+		return false
 	}
 	req.Header.Set("User-Agent", ua)
 	req.Header.Set("Range", "bytes=0-0")
 	cl := &http.Client{Timeout: 4 * time.Second}
 	resp, err := cl.Do(req)
 	if err != nil {
-		return true
+		return false
 	}
 	defer resp.Body.Close()
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
@@ -185,8 +185,12 @@ func handleStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	baseHost := ""
+	fromCatalog := false
 	if catalogUsableNow() {
 		baseHost = catalogHostFile(iid, ver)
+		if baseHost != "" {
+			fromCatalog = true
+		}
 	}
 	if baseHost == "" {
 		row := itemRow(iid)
@@ -197,7 +201,7 @@ func handleStream(w http.ResponseWriter, r *http.Request) {
 		baseHost = mediaHostFile(str(row["Path"]))
 	}
 	hostFile := baseHost
-	if ver != "" {
+	if ver != "" && !fromCatalog {
 		cand := filepath.Join(filepath.Dir(baseHost), filepath.Base(ver))
 		if fileExists(cand) {
 			hostFile = cand
@@ -341,6 +345,18 @@ func handleLocalStream(w http.ResponseWriter, r *http.Request) {
 		}
 		code = 206
 	}
+	f, err := os.Open(hp)
+	if err != nil {
+		http.Error(w, `{"error":"not found"}`, 404)
+		return
+	}
+	defer f.Close()
+	if r.Method != http.MethodHead && start > 0 {
+		if _, err := f.Seek(start, io.SeekStart); err != nil {
+			http.Error(w, `{"error":"seek failed"}`, 500)
+			return
+		}
+	}
 	length := end - start + 1
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Accept-Ranges", "bytes")
@@ -353,12 +369,6 @@ func handleLocalStream(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
-	f, err := os.Open(hp)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	f.Seek(start, 0)
 	io.CopyN(w, f, length)
 }
 
@@ -424,8 +434,30 @@ func cdnOpen(rawURL, rng string) (*http.Response, error) {
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
-	cl := &http.Client{Timeout: 60 * time.Second}
+	cl := &http.Client{
+		Timeout: 60 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("too many redirects")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect scheme not allowed: %s", req.URL.Scheme)
+			}
+			if !proxyHostAllowed(req.URL) {
+				return fmt.Errorf("redirect host not allowed: %s", req.URL.Host)
+			}
+			return nil
+		},
+	}
 	return cl.Do(req)
+}
+
+func mediaURLAllowed(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	return proxyHostAllowed(u)
 }
 
 func localHostName(host string) bool {
@@ -491,6 +523,10 @@ func handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	var resp *http.Response
 	if strings.Contains(pu.Path, "/api/strm302/") {
 		loc := strm302LocationCached(up, false)
+		if loc != "" && !mediaURLAllowed(loc) {
+			sendErr(w, 502, "redirect host not allowed")
+			return
+		}
 		target := loc
 		if target == "" {
 			target = up
@@ -499,6 +535,10 @@ func handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		if err == nil && loc != "" && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404) {
 			resp.Body.Close()
 			loc = strm302LocationCached(up, true)
+			if loc != "" && !mediaURLAllowed(loc) {
+				sendErr(w, 502, "redirect host not allowed")
+				return
+			}
 			target = loc
 			if target == "" {
 				target = up

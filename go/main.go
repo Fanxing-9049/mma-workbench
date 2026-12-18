@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 	"log"
@@ -29,6 +30,8 @@ var (
 	DataDir         string
 	ConfigFile      string
 	ProgressFile    string
+	IndexDBPath     string
+	CatalogDBPath   string
 	DBFile          string
 	MDCApi          string
 	ActorPhotos     string
@@ -43,9 +46,10 @@ var (
 	PSDB            string
 	EmbyMediaPrefix string
 	EmbyMediaHost   string
+	EmbyNotifyConf  string
 	ProxyAllow      map[string]bool
 	PSURL           = "http://127.0.0.1:8080"
-	PSConfig        = "/ps2115/config.yaml"
+	PSConfig        = ""
 )
 
 func envOr(k, d string) string {
@@ -72,44 +76,9 @@ func parseKVPairs(s, sep string) [][2]string {
 func initConfig() {
 	exe, _ := os.Executable()
 	AppDir = envOr("MMA_APP_DIR", filepath.Dir(exe))
-	if v := os.Getenv("MMA_HTML"); v != "" {
-		HTMLFile = v
-	} else {
-		HTMLFile = filepath.Join(AppDir, "mma.html")
+	if err := initAppConfig(); err != nil {
+		log.Fatalf("[config] %v", err)
 	}
-	Port = envOr("MMA_PORT", "9212")
-	Host = envOr("MMA_HOST", "0.0.0.0")
-	DataDir = envOr("MMA_DATA_DIR", filepath.Join(AppDir, "data"))
-	ConfigFile = envOr("MMA_CONFIG", filepath.Join(DataDir, "mma_config.json"))
-	ProgressFile = envOr("MMA_PROGRESS", filepath.Join(DataDir, "progress.json"))
-	DBFile = envOr("MMA_MDC_DB", "/mdc/mdc_ng.db")
-	MDCApi = envOr("MMA_MDC_API", "http://mdc:9207")
-	ActorPhotos = envOr("MMA_ACTOR_PHOTOS", "/mdc/actor_photos")
-	ConfigJSON = envOr("MMA_MDC_CONFIG", "/mdc/config.json")
-	EmbyURL = strings.TrimRight(envOr("MMA_EMBY_URL", "http://emby:8096"), "/")
-	EmbyDB = envOr("MMA_EMBY_DB", "/emby/library.db")
-	AuthDB = envOr("MMA_EMBY_AUTH_DB", "/emby/authentication.db")
-	PSDB = envOr("MMA_PS_DB", "/ps2115/ps.db")
-	EmbyMediaPrefix = envOr("MMA_EMBY_MEDIA_PREFIX", "/Media/115/")
-	EmbyMediaHost = envOr("MMA_EMBY_MEDIA_HOST", "/media/115/")
-	if !strings.HasSuffix(EmbyMediaHost, "/") {
-		EmbyMediaHost += "/"
-	}
-	ProxyAllow = map[string]bool{}
-	for _, x := range strings.Split(os.Getenv("MMA_PROXY_ALLOW"), ",") {
-		if x = strings.TrimSpace(x); x != "" {
-			ProxyAllow[x] = true
-		}
-	}
-	PathMap = buildPathMap(envOr("MMA_PATH_MAP", "/av1/=/media/115/"))
-	Disks = parseKVPairs(envOr("MMA_DISKS", "媒体库=/media/115"), ";")
-	if v := os.Getenv("MMA_PS_URL"); v != "" {
-		PSURL = strings.TrimRight(v, "/")
-	}
-	if v := os.Getenv("MMA_PS_CONFIG"); v != "" {
-		PSConfig = v
-	}
-	loadSystemConfig()
 }
 
 func hostPath(p string) (string, bool) {
@@ -248,17 +217,61 @@ func dirExists(p string) bool {
 	return err == nil && st.IsDir()
 }
 
-func writeAtomic(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0644); err != nil {
+func writeAtomicFile(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, mode); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if d, err := os.Open(dir); err == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
+}
+
+func writeAtomic(path string, data []byte) error {
+	return writeAtomicFile(path, data, 0644)
 }
 
 // ---------------- HTTP 路由 ----------------
 
 func main() {
+	flag.StringVar(&cliConfigPath, "config", "", "YAML 配置文件路径")
+	flag.StringVar(&cliInitConfigPath, "init-config", "", "生成示例 YAML 配置并退出")
+	flag.Parse()
+	if strings.TrimSpace(cliInitConfigPath) != "" {
+		if err := writeSampleConfig(cliInitConfigPath); err != nil {
+			log.Fatalf("[config] %v", err)
+		}
+		return
+	}
 	initConfig()
 	initAuth()
 	_ = os.MkdirAll(DataDir, 0755)
@@ -286,6 +299,11 @@ func main() {
 	mux.HandleFunc("/static/dplayer.js", serveAsset("dplayer.js", "application/javascript; charset=utf-8"))
 
 	mux.HandleFunc("/api/login", handleLogin)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write([]byte(`{"ok":true}`))
+	})
 	mux.HandleFunc("/api/me", handleMe)
 	mux.HandleFunc("/api/logout", handleLogout)
 	mux.HandleFunc("/api/capabilities", func(w http.ResponseWriter, r *http.Request) { sendJSON(w, 200, featuresInfo()) })

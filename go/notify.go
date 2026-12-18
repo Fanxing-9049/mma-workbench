@@ -242,7 +242,10 @@ func handleNotifyImportEmby(w http.ResponseWriter, r *http.Request) {
 		sendErr(w, 405, "method not allowed")
 		return
 	}
-	confPath := envOr("MMA_EMBY_NOTIFY_CONF", "/emby/emby_notify-main/user.conf")
+	confPath := EmbyNotifyConf
+	if strings.TrimSpace(confPath) == "" {
+		confPath = envOr("MMA_EMBY_NOTIFY_CONF", "/emby/emby_notify-main/user.conf")
+	}
 	b, err := os.ReadFile(confPath)
 	if err != nil {
 		sendJSON(w, 200, map[string]any{"ok": false, "error": "读取失败: " + err.Error()})

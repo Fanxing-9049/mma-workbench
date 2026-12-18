@@ -8,7 +8,7 @@ const https = require("https");
 if (process.getuid && process.getuid() === 0) app.commandLine.appendSwitch("no-sandbox");
 const SMOKE = process.env.MMA_SMOKE === "1" || process.argv.includes("--smoke");
 let win = null;
-const DEMO_SERVER = "http://192.168.1.2:9212";
+const DEMO_SERVER = "http://192.168.1.2:9216";
 
 function settingsPath() {
   return path.join(app.getPath("userData"), "settings.json");
@@ -47,6 +47,9 @@ function probeServer(url, timeout = 4000) {
       let body = "";
       res.on("data", (c) => (body += c));
       res.on("end", () => {
+        if (res.statusCode === 401) {
+          return resolve({ ok: true, auth_required: true, version: "", libraries: 0, first_run: false, emby_db: false, mdc: false });
+        }
         if (res.statusCode !== 200) return resolve({ ok: false, error: "HTTP " + res.statusCode });
         try {
           const d = JSON.parse(body);

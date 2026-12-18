@@ -38,7 +38,10 @@ func initLocalIndex() {
 	if idxReady {
 		return
 	}
-	path := envOr("MMA_INDEX_DB", filepath.Join(DataDir, "mma_index.db"))
+	path := IndexDBPath
+	if path == "" {
+		path = envOr("MMA_INDEX_DB", filepath.Join(DataDir, "mma_index.db"))
+	}
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		log.Printf("[index] open failed: %v", err)
