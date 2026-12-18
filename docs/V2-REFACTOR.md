@@ -234,3 +234,14 @@
 - `handleEmbyCompat` 外层加状态记录器；`authMiddleware` 的 Emby 401/403 也会写入日志。
 - 用途：真实客户端接入时直接看未知端点 404、鉴权失败 401、服务端 500，不记录播放流正常请求，避免刷屏。
 - 测试：`TestEmbyCompatAccessLogRecordsErrors` 验证 404 与 401 均写入日志且包含 User-Agent；全量 `internal/server` 通过。
+
+## Step 9 真实 Emby Web 客户端接入实测（2026-12-19）
+
+- 客户端来源：`app.emby.media` 镜像到本地 `mirror/`，通过本地 HTTP 代理 `9444` 同时提供 `/web/*` 静态资源与 `/emby/*` API；`/web/serviceworker.js` 不返回，避免 Service Worker 缓存旧资源。
+- 服务端兼容补全：路由大小写不敏感；`/web/index.html`、`/web/manifest.json`、`/web/strings/en-US.json` 可访问；版本号 `4.8.11.0`。
+- 浏览链路：`embyUserDTO.Configuration` 补数组字段；`embyItemDetail` 支持 `lib_` 库根节点并按内容推断 `CollectionType`；`Series`/`Season` DTO 加 `IsFolder: true`。
+- 图片：`GET /emby/.../images/...` 免 token（`embyItemsRoute` 图片分支、`embyImage` 去 auth、`rbac.go` 中间件旁路），列表海报正常显示。
+- 播放链路：`embyUserDTO.Policy` 显式返回 `EnableMediaPlayback`/`EnableAudioPlayback`/`EnableVideoPlayback`；新增 `/emby/System/Endpoint` 返回 `IsLocal/IsInNetwork=true`；`PlaybackInfo` 去掉 `ErrorCode`（客户端把 `"NoError"` 当 truthy 拒绝）；`MediaSources` 用 `Protocol: "Http"`、`RequiredHttpHeaders: {}`，`Path` 指向 `/emby/Videos/{id}/stream?...`（Emby Web 对 Http 协议直接播放 `Path`）。
+- 实测：Emby Web 登录后可见 6 个库与竖版海报，可进 Series → Season → Episode；对 H.264 1280x720 影片点击 Play，`<video>` 显示 1280x720、`readyState=4`、`currentTime` 持续前进，进度写入 `play_progress`。
+- 限制：HEVC 4K 源在无 HEVC 解码器的 Chromium 中会 `MEDIA_ERR_DECODE`；当前 MVP 只做 DirectPlay，未实现转码/HLS。未知可选端点（`ThemeMedia`、`Intros`、`SpecialFeatures`、`Similar`、`DisplayPreferences/usersettings`）返回 404，不影响主流程。
+- 测试：`TestEmbyCompat*` 全部通过；`go test -count=1 ./internal/server -run 'TestEmbyCompat'` ok。

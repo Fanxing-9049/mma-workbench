@@ -487,3 +487,39 @@ func TestEmbyCompatAccessLogRecordsErrors(t *testing.T) {
 		t.Fatalf("access log missing 401 line: %q", text)
 	}
 }
+
+func TestEmbyCompatCaseInsensitiveRoutes(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	for _, p := range []string{"/emby/system/info/public", "/emby/system/configuration/public", "/emby/users/public", "/emby/system/ping", "/web/manifest.json", "/web/index.html", "/web/strings/en-US.json"} {
+		if code, _, _, _ := embyTestReq(t, "GET", ts.URL+p, "", nil, nil); code != 200 {
+			t.Fatalf("lowercase public %s = %d", p, code)
+		}
+	}
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/users/authenticatebyname", "", map[string]any{"Username": "admin", "Pw": "secret-pass"}, nil)
+	if code != 200 {
+		t.Fatalf("lowercase login = %d %v", code, login)
+	}
+	tok, _ := login["AccessToken"].(string)
+	user, _ := login["User"].(map[string]any)
+	uid, _ := user["Id"].(string)
+	if tok == "" || uid == "" {
+		t.Fatalf("lowercase login missing token/user: %#v", login)
+	}
+	for _, p := range []string{
+		"/emby/users/" + uid + "/views",
+		"/emby/users/" + uid + "/items/latest",
+		"/emby/users/" + uid + "/items/nextup",
+		"/emby/users/" + uid + "/groupingoptions",
+		"/emby/shows/nextup",
+		"/emby/sessions",
+	} {
+		if code, _, _, _ := embyTestReq(t, "GET", ts.URL+p, tok, nil, nil); code != 200 {
+			t.Fatalf("lowercase %s = %d", p, code)
+		}
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/sessions/playing/ping", tok, nil, nil); code != 204 {
+		t.Fatalf("lowercase ping = %d", code)
+	}
+}

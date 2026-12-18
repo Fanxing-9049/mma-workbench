@@ -730,6 +730,10 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			if r.Method == http.MethodGet && strings.Contains(strings.ToLower(ep), "/images/") {
+				next.ServeHTTP(w, r)
+				return
+			}
 			tok := embyTokenFromRequest(r)
 			var u *AuthUser
 			if tok != "" {
