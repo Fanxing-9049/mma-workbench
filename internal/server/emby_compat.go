@@ -459,15 +459,7 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 	}
 	rows := s.embyQueryRows(r, libName, term, "", "i.sort_title, i.id")
 	if strings.Contains(types, "episode") {
-		eps := []map[string]any{}
-		for _, row := range rows {
-			if mapInt64Must(row, "ec") == 0 {
-				continue
-			}
-			for _, ep := range s.embyEpisodesForItem(row, r) {
-				eps = append(eps, ep)
-			}
-		}
+		eps := s.embyEpisodesForRows(r, rows)
 		sort.SliceStable(eps, func(i, j int) bool {
 			ni, _ := eps[i]["Name"].(string)
 			nj, _ := eps[j]["Name"].(string)
@@ -713,10 +705,7 @@ func (s *Server) embySeriesDTO(g embySeriesGroup, r *http.Request) map[string]an
 	lib := mapStr(rep, "lib")
 	key := embySeriesKeyOf(rep)
 	sid := embySeriesID(lib, key)
-	episodes := 0
-	for _, row := range rows {
-		episodes += int(mapInt64Must(row, "ec"))
-	}
+	seasonMap, episodes := s.embyEpisodeUniq(rows)
 	year, _ := mapInt64(rep, "year")
 	sname := embySeriesNameOf(rep)
 	out := map[string]any{
@@ -725,7 +714,7 @@ func (s *Server) embySeriesDTO(g embySeriesGroup, r *http.Request) map[string]an
 		"LibraryId": "lib_" + catFirst(mapStr(rep, "lib_pid"), embyLibID(lib)),
 		"Overview":  mapStr(rep, "overview"), "Genres": jsonStrArr(mapStr(rep, "genres")),
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(rep, "premiere_date")),
-		"ChildCount": len(rows), "RecursiveItemCount": episodes,
+		"ChildCount": len(seasonMap), "RecursiveItemCount": episodes,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(rep)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "UnplayedItemCount": 0, "Played": false},
 	}
@@ -761,29 +750,30 @@ func (s *Server) embySeasonDTO(row map[string]any, r *http.Request, count int64)
 }
 
 func (s *Server) embySeasonsForRows(rows []map[string]any, r *http.Request) []map[string]any {
-	type agg struct {
-		row   map[string]any
-		count int64
-	}
-	acc := map[int]*agg{}
+	uniq, _ := s.embyEpisodeUniq(rows)
+	acc := map[int]map[string]any{}
 	order := []int{}
 	for _, row := range rows {
-		sn := embySeasonNo(row)
-		a, ok := acc[sn]
-		if !ok {
-			a = &agg{row: row}
-			acc[sn] = a
-			order = append(order, sn)
-		}
-		a.count += mapInt64Must(row, "ec")
-		if mapInt64Must(a.row, "has_poster") == 0 && mapInt64Must(row, "has_poster") == 1 {
-			a.row = row
+		seen := map[int]bool{}
+		files := s.catQueryMaps("select season_no, episode_no from media_file where item_id=? and episode_no>0", mapInt64Must(row, "id"))
+		for _, f := range files {
+			sn := embyFileSeason(row, f)
+			if seen[sn] {
+				continue
+			}
+			seen[sn] = true
+			if cur, ok := acc[sn]; !ok {
+				acc[sn] = row
+				order = append(order, sn)
+			} else if mapInt64Must(cur, "has_poster") == 0 && mapInt64Must(row, "has_poster") == 1 {
+				acc[sn] = row
+			}
 		}
 	}
 	sort.Ints(order)
 	out := []map[string]any{}
 	for _, sn := range order {
-		out = append(out, s.embySeasonDTO(acc[sn].row, r, acc[sn].count))
+		out = append(out, s.embySeasonDTO(acc[sn], r, int64(len(uniq[sn]))))
 	}
 	return out
 }
@@ -804,18 +794,22 @@ func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]an
 }
 
 func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *http.Request) map[string]any {
+	return s.embyEpisodeDTOWithFiles(item, file, []embyEpisodeFile{{item: item, file: file}}, r)
+}
+
+func (s *Server) embyEpisodeDTOWithFiles(item map[string]any, file map[string]any, files []embyEpisodeFile, r *http.Request) map[string]any {
 	pub := mapStr(item, "public_id")
 	fid := mapInt64Must(file, "id")
 	lib := mapStr(item, "lib")
 	key := embySeriesKeyOf(item)
 	sid := embySeriesID(lib, key)
-	season := int(mapInt64Must(file, "season_no"))
-	if season <= 0 {
-		season = int(mapInt64Must(item, "season_no"))
-	}
+	season := embyFileSeason(item, file)
 	ep := int(mapInt64Must(file, "episode_no"))
 	userKey := s.reqUserKey(r)
-	ud := s.embyEpisodeUserData(mapInt64Must(item, "id"), fid, userKey)
+	ud := s.embyEpisodeUserDataFiles(files, userKey)
+	if len(files) == 0 {
+		files = []embyEpisodeFile{{item: item, file: file}}
+	}
 	name := catalogFileLabel(file, true)
 	if name == "" || name == "默认" {
 		name = fmt.Sprintf("Episode %d", ep)
@@ -827,7 +821,7 @@ func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *htt
 		"SeasonName": embySeasonName(season), "IndexNumber": ep, "ParentIndexNumber": season,
 		"ParentId": embySeasonID(lib, key, season), "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(item, "overview"), "ProductionYear": mapInt64Must(item, "year"),
-		"MediaSourceCount": 1, "LocationType": "FileSystem",
+		"MediaSourceCount": len(files), "LocationType": "FileSystem",
 		"Container": strings.TrimPrefix(filepath.Ext(mapStr(file, "host_path")), "."),
 		"Size":      mapInt64Must(file, "size"),
 		"Path":      mapStr(file, "host_path"),
@@ -836,32 +830,38 @@ func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *htt
 	}
 }
 
-func (s *Server) embyEpisodeUserData(itemID, fileID int64, userKey string) map[string]any {
+func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey string) map[string]any {
 	out := map[string]any{"Played": false, "PlaybackPositionTicks": 0}
+	if len(files) == 0 {
+		return out
+	}
 	c := s.catUsable()
 	if c == nil {
 		return out
 	}
-	var played int64
-	_ = c.db.QueryRow("select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey).Scan(&played)
-	out["Played"] = played == 1
-	var pos int64
-	_ = c.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey).Scan(&pos)
-	out["PlaybackPositionTicks"] = pos * 10000
+	played := false
+	var maxPos int64
+	for _, ef := range files {
+		itemID := mapInt64Must(ef.item, "id")
+		fid := mapInt64Must(ef.file, "id")
+		var p int64
+		_ = c.db.QueryRow("select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&p)
+		if p == 1 {
+			played = true
+		}
+		var pos int64
+		_ = c.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&pos)
+		if pos > maxPos {
+			maxPos = pos
+		}
+	}
+	out["Played"] = played
+	out["PlaybackPositionTicks"] = maxPos * 10000
 	return out
 }
 
 func (s *Server) embyEpisodesForItem(item map[string]any, r *http.Request) []map[string]any {
-	itemID := mapInt64Must(item, "id")
-	files := s.catQueryMaps("select * from media_file where item_id=? order by season_no, episode_no, id", itemID)
-	out := []map[string]any{}
-	for _, f := range files {
-		if mapInt64Must(f, "episode_no") <= 0 {
-			continue
-		}
-		out = append(out, s.embyEpisodeDTO(item, f, r))
-	}
-	return out
+	return s.embyEpisodesForRows(r, []map[string]any{item})
 }
 
 func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest string) {
@@ -935,7 +935,7 @@ func (s *Server) embyShowsRoute(w http.ResponseWriter, r *http.Request, rest str
 		return
 	}
 	if parts[0] == "NextUp" {
-		writeJSON(w, 200, map[string]any{"Items": []any{}, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
+		s.embyNextUp(w, r)
 		return
 	}
 	id := parts[0]
@@ -992,17 +992,23 @@ func (s *Server) embySeriesEpisodes(w http.ResponseWriter, r *http.Request, id s
 		}
 	}
 	rows := s.embySeriesRows(r, lib, key)
-	eps := []map[string]any{}
+	filtered := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
 		if legacyPub != "" && mapStr(row, "public_id") != legacyPub {
 			continue
 		}
-		if seasonFilter >= 0 && embySeasonNo(row) != seasonFilter {
-			continue
-		}
-		eps = append(eps, s.embyEpisodesForItem(row, r)...)
+		filtered = append(filtered, row)
 	}
-	embySortEpisodes(eps)
+	eps := s.embyEpisodesForRows(r, filtered)
+	if seasonFilter >= 0 {
+		kept := eps[:0]
+		for _, ep := range eps {
+			if sn, _ := ep["ParentIndexNumber"].(int); sn == seasonFilter {
+				kept = append(kept, ep)
+			}
+		}
+		eps = kept
+	}
 	writeJSON(w, 200, embyPage(eps, start, limit))
 }
 
@@ -1033,14 +1039,13 @@ func embySortEpisodes(eps []map[string]any) {
 func (s *Server) embySeasonEpisodes(w http.ResponseWriter, r *http.Request, seasonID string, start, limit int) {
 	if lib, key, season, ok := embyParseSeasonID(seasonID); ok {
 		rows := s.embySeriesRows(r, lib, key)
-		items := []map[string]any{}
-		for _, row := range rows {
-			if embySeasonNo(row) != season {
-				continue
+		all := s.embyEpisodesForRows(r, rows)
+		items := all[:0]
+		for _, ep := range all {
+			if sn, _ := ep["ParentIndexNumber"].(int); sn == season {
+				items = append(items, ep)
 			}
-			items = append(items, s.embyEpisodesForItem(row, r)...)
 		}
-		embySortEpisodes(items)
 		writeJSON(w, 200, embyPage(items, start, limit))
 		return
 	}
@@ -1081,12 +1086,20 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		if lib, key, season, ok := embyParseSeasonID(id); ok {
 			rows := s.embySeriesRows(r, lib, key)
 			var found map[string]any
-			var count int64
+			uniq, _ := s.embyEpisodeUniq(rows)
+			count := int64(len(uniq[season]))
 			for _, row := range rows {
-				if embySeasonNo(row) != season {
+				seen := false
+				files := s.catQueryMaps("select season_no, episode_no from media_file where item_id=? and episode_no>0", mapInt64Must(row, "id"))
+				for _, f := range files {
+					if embyFileSeason(row, f) == season {
+						seen = true
+						break
+					}
+				}
+				if !seen {
 					continue
 				}
-				count += mapInt64Must(row, "ec")
 				if found == nil || (mapInt64Must(found, "has_poster") == 0 && mapInt64Must(row, "has_poster") == 1) {
 					found = row
 				}
@@ -1118,18 +1131,17 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		if s.denyItemAccess(w, r, pub, false) {
 			return
 		}
-		row := s.embyRowByPublic(pub)
+		all, row := s.embyEpisodeFilesForID(r, pub, fid)
 		if row == nil {
 			writeJSON(w, 404, map[string]any{"error": "not found"})
 			return
 		}
-		files := s.catQueryMaps("select * from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(row, "id"))
-		if len(files) == 0 {
+		if len(all) == 0 {
 			writeJSON(w, 404, map[string]any{"error": "not found"})
 			return
 		}
-		dto := s.embyEpisodeDTO(row, files[0], r)
-		dto["MediaSources"] = s.embyMediaSources(r, id, pub, fid)
+		dto := s.embyEpisodeDTOWithFiles(all[0].item, all[0].file, all, r)
+		dto["MediaSources"] = s.embyMediaSourcesForFiles(r, id, all)
 		writeJSON(w, 200, dto)
 		return
 	default:
@@ -1159,6 +1171,105 @@ func embyParseEpisodeID(id string) (pub string, fid int64, ok bool) {
 		return "", 0, false
 	}
 	return rest[:i], fid, true
+}
+
+type embyEpisodeFile struct {
+	item map[string]any
+	file map[string]any
+}
+
+func embyFileSeason(item, file map[string]any) int {
+	season := int(mapInt64Must(file, "season_no"))
+	if season <= 0 {
+		season = int(mapInt64Must(item, "season_no"))
+	}
+	return season
+}
+
+func (s *Server) embyEpisodeFiles(r *http.Request, lib, key string, season, ep int) []embyEpisodeFile {
+	rows := s.embySeriesRows(r, lib, key)
+	out := []embyEpisodeFile{}
+	for _, row := range rows {
+		files := s.catQueryMaps("select * from media_file where item_id=? and episode_no=? order by is_primary desc, id", mapInt64Must(row, "id"), ep)
+		for _, f := range files {
+			if embyFileSeason(row, f) != season {
+				continue
+			}
+			out = append(out, embyEpisodeFile{item: row, file: f})
+		}
+	}
+	return out
+}
+
+func (s *Server) embyEpisodeFilesFor(r *http.Request, item, file map[string]any) []embyEpisodeFile {
+	ep := int(mapInt64Must(file, "episode_no"))
+	if ep <= 0 {
+		return nil
+	}
+	return s.embyEpisodeFiles(r, mapStr(item, "lib"), embySeriesKeyOf(item), embyFileSeason(item, file), ep)
+}
+
+func (s *Server) embyEpisodeFilesForID(r *http.Request, pub string, fid int64) ([]embyEpisodeFile, map[string]any) {
+	row := s.embyRowByPublic(pub)
+	if row == nil {
+		return nil, nil
+	}
+	files := s.catQueryMaps("select * from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(row, "id"))
+	if len(files) == 0 {
+		return nil, row
+	}
+	return s.embyEpisodeFilesFor(r, row, files[0]), row
+}
+
+func (s *Server) embyEpisodeUniq(rows []map[string]any) (map[int]map[int]bool, int) {
+	out := map[int]map[int]bool{}
+	total := 0
+	for _, row := range rows {
+		files := s.catQueryMaps("select season_no, episode_no from media_file where item_id=? and episode_no>0", mapInt64Must(row, "id"))
+		for _, f := range files {
+			sn := embyFileSeason(row, f)
+			ep := int(mapInt64Must(f, "episode_no"))
+			if out[sn] == nil {
+				out[sn] = map[int]bool{}
+			}
+			if !out[sn][ep] {
+				out[sn][ep] = true
+				total++
+			}
+		}
+	}
+	return out, total
+}
+
+func (s *Server) embyEpisodesForRows(r *http.Request, rows []map[string]any) []map[string]any {
+	type agg struct {
+		item  map[string]any
+		file  map[string]any
+		files []embyEpisodeFile
+	}
+	idx := map[[2]int]int{}
+	groups := []*agg{}
+	for _, row := range rows {
+		files := s.catQueryMaps("select * from media_file where item_id=? and episode_no>0 order by is_primary desc, id", mapInt64Must(row, "id"))
+		for _, f := range files {
+			season := embyFileSeason(row, f)
+			ep := int(mapInt64Must(f, "episode_no"))
+			k := [2]int{season, ep}
+			ef := embyEpisodeFile{item: row, file: f}
+			if i, ok := idx[k]; ok {
+				groups[i].files = append(groups[i].files, ef)
+				continue
+			}
+			idx[k] = len(groups)
+			groups = append(groups, &agg{item: row, file: f, files: []embyEpisodeFile{ef}})
+		}
+	}
+	out := make([]map[string]any, 0, len(groups))
+	for _, g := range groups {
+		out = append(out, s.embyEpisodeDTOWithFiles(g.item, g.file, g.files, r))
+	}
+	embySortEpisodes(out)
+	return out
 }
 
 func (s *Server) embyImage(w http.ResponseWriter, r *http.Request, id, kind string) {
@@ -1235,7 +1346,16 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 	if s.denyItemAccess(w, r, pub, true) {
 		return
 	}
-	sources := s.embyMediaSources(r, id, pub, only)
+	sources := []map[string]any{}
+	if strings.HasPrefix(id, "ep_") {
+		all, _ := s.embyEpisodeFilesForID(r, pub, only)
+		if len(all) > 0 {
+			sources = s.embyMediaSourcesForFiles(r, id, all)
+		}
+	}
+	if len(sources) == 0 {
+		sources = s.embyMediaSources(r, id, pub, only)
+	}
 	writeJSON(w, 200, map[string]any{
 		"MediaSources": sources, "PlaySessionId": newOpaqueID(), "ErrorCode": "NoError",
 	})
@@ -1248,13 +1368,23 @@ func (s *Server) embyMediaSources(r *http.Request, embyID, pub string, onlyFileI
 	}
 	itemID := mapInt64Must(row, "id")
 	files := s.catQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
-	out := []map[string]any{}
-	tok := embyTokenFromRequest(r)
+	efs := []embyEpisodeFile{}
 	for _, f := range files {
 		fid := mapInt64Must(f, "id")
 		if onlyFileID > 0 && fid != onlyFileID {
 			continue
 		}
+		efs = append(efs, embyEpisodeFile{item: row, file: f})
+	}
+	return s.embyMediaSourcesForFiles(r, embyID, efs)
+}
+
+func (s *Server) embyMediaSourcesForFiles(r *http.Request, embyID string, files []embyEpisodeFile) []map[string]any {
+	out := []map[string]any{}
+	tok := embyTokenFromRequest(r)
+	for _, ef := range files {
+		f := ef.file
+		fid := mapInt64Must(f, "id")
 		host := mapStr(f, "host_path")
 		pr := s.mediaProbeCached(fid, host)
 		container := strings.TrimPrefix(filepath.Ext(host), ".")
@@ -1296,45 +1426,65 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.embyRequireAuth(w, r) {
 		return
 	}
-	pub, fid, ok := "", int64(0), false
-	switch {
-	case strings.HasPrefix(id, "ep_"):
-		pub, fid, ok = embyParseEpisodeID(id)
-	case strings.HasPrefix(id, "mv_"):
-		pub = strings.TrimPrefix(id, "mv_")
-		ok = true
-	default:
-		pub = id
-		ok = true
-	}
-	if !ok || pub == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
-		return
-	}
-	if s.denyItemAccess(w, r, pub, true) {
-		return
-	}
+	hp := ""
 	q := r.URL.Query()
-	if fid == 0 {
-		if ms := strings.TrimSpace(q.Get("MediaSourceId")); ms != "" {
+	ms := strings.TrimSpace(q.Get("MediaSourceId"))
+	if strings.HasPrefix(id, "ep_") {
+		pub, fid, ok := embyParseEpisodeID(id)
+		if !ok {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		if s.denyItemAccess(w, r, pub, true) {
+			return
+		}
+		all, _ := s.embyEpisodeFilesForID(r, pub, fid)
+		if len(all) == 0 {
+			writeJSON(w, 404, map[string]any{"error": "no source"})
+			return
+		}
+		target := all[0]
+		if ms != "" {
+			if want, _ := strconv.ParseInt(ms, 10, 64); want > 0 {
+				for _, ef := range all {
+					if mapInt64Must(ef.file, "id") == want {
+						target = ef
+						break
+					}
+				}
+			}
+		}
+		if s.denyItemAccess(w, r, mapStr(target.item, "public_id"), true) {
+			return
+		}
+		hp = mapStr(target.file, "host_path")
+	} else {
+		pub := id
+		if strings.HasPrefix(id, "mv_") {
+			pub = strings.TrimPrefix(id, "mv_")
+		}
+		if s.denyItemAccess(w, r, pub, true) {
+			return
+		}
+		row := s.embyRowByPublic(pub)
+		if row == nil {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		itemID := mapInt64Must(row, "id")
+		fid := int64(0)
+		if ms != "" {
 			fid, _ = strconv.ParseInt(ms, 10, 64)
 		}
-	}
-	row := s.embyRowByPublic(pub)
-	if row == nil {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
-		return
-	}
-	itemID := mapInt64Must(row, "id")
-	var hp string
-	if fid > 0 {
-		if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, itemID); len(rows) > 0 {
-			hp = mapStr(rows[0], "host_path")
+		if fid > 0 {
+			if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, itemID); len(rows) > 0 {
+				hp = mapStr(rows[0], "host_path")
+			}
 		}
-	}
-	if hp == "" {
-		if rows := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemID); len(rows) > 0 {
-			hp = mapStr(rows[0], "host_path")
+		if hp == "" {
+			if rows := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemID); len(rows) > 0 {
+				hp = mapStr(rows[0], "host_path")
+			}
 		}
 	}
 	if hp == "" {
@@ -1396,45 +1546,75 @@ func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep 
 	case string:
 		ticks, _ = strconv.ParseInt(v, 10, 64)
 	}
-	pub, fid, ok := "", int64(0), false
+	ms := strings.TrimSpace(fmt.Sprint(get("MediaSourceId", "mediaSourceId")))
+	if ms == "<nil>" {
+		ms = ""
+	}
+	pub, ver := "", ""
 	if strings.HasPrefix(itemID, "ep_") {
-		pub, fid, ok = embyParseEpisodeID(itemID)
+		p, fid, ok := embyParseEpisodeID(itemID)
+		if !ok || p == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if s.denyItemAccess(w, r, p, true) {
+			return
+		}
+		all, _ := s.embyEpisodeFilesForID(r, p, fid)
+		if len(all) == 0 {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		target := all[0]
+		if ms != "" {
+			if want, _ := strconv.ParseInt(ms, 10, 64); want > 0 {
+				for _, ef := range all {
+					if mapInt64Must(ef.file, "id") == want {
+						target = ef
+						break
+					}
+				}
+			}
+		}
+		if !s.itemAccessAllowed(r, mapStr(target.item, "public_id"), true) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		pub = mapStr(target.item, "public_id")
+		ver = filepath.Base(mapStr(target.file, "host_path"))
 	} else if strings.HasPrefix(itemID, "mv_") {
 		pub = strings.TrimPrefix(itemID, "mv_")
-		ok = true
-	}
-	if !ok || pub == "" {
+		if !s.itemAccessAllowed(r, pub, true) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		row := s.embyRowByPublic(pub)
+		if row == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		var host string
+		if ms != "" {
+			if fid, _ := strconv.ParseInt(ms, 10, 64); fid > 0 {
+				if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(row, "id")); len(rows) > 0 {
+					host = mapStr(rows[0], "host_path")
+				}
+			}
+		}
+		if host == "" {
+			if rows := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", mapInt64Must(row, "id")); len(rows) > 0 {
+				host = mapStr(rows[0], "host_path")
+			}
+		}
+		ver = filepath.Base(host)
+	} else {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if !s.itemAccessAllowed(r, pub, true) {
+	if pub == "" {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	row := s.embyRowByPublic(pub)
-	if row == nil {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if fid == 0 {
-		if ms := strings.TrimSpace(fmt.Sprint(get("MediaSourceId", "mediaSourceId"))); ms != "" && ms != "<nil>" {
-			fid, _ = strconv.ParseInt(ms, 10, 64)
-		}
-	}
-	itemIDNum := mapInt64Must(row, "id")
-	var host string
-	if fid > 0 {
-		if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, itemIDNum); len(rows) > 0 {
-			host = mapStr(rows[0], "host_path")
-		}
-	}
-	if host == "" {
-		if rows := s.catQueryMaps("select id,host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemIDNum); len(rows) > 0 {
-			fid = mapInt64Must(rows[0], "id")
-			host = mapStr(rows[0], "host_path")
-		}
-	}
-	ver := filepath.Base(host)
 	stopped := strings.HasSuffix(ep, "/Stopped")
 	s.catalogProgressSave(pub, ver, ticks, 0, stopped, s.reqUserKey(r))
 	w.WriteHeader(http.StatusNoContent)
@@ -1483,6 +1663,7 @@ func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
 	}
 	c := s.catUsable()
 	items := []map[string]any{}
+	seenID := map[string]bool{}
 	if c == nil {
 		writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
 		return
@@ -1505,12 +1686,91 @@ func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
 		}
 		var dto map[string]any
 		if mapInt64Must(files[0], "episode_no") > 0 {
-			dto = s.embyEpisodeDTO(row, files[0], r)
+			all := s.embyEpisodeFilesFor(r, row, files[0])
+			if len(all) > 0 {
+				dto = s.embyEpisodeDTOWithFiles(all[0].item, all[0].file, all, r)
+			} else {
+				dto = s.embyEpisodeDTO(row, files[0], r)
+			}
 		} else {
 			dto = s.embyMovieDTO(row, r)
 		}
 		dto["UserData"] = map[string]any{"PlaybackPositionTicks": mapInt64Must(pr, "position_ms") * 10000, "Played": false}
+		if id, _ := dto["Id"].(string); id != "" {
+			if seenID[id] {
+				continue
+			}
+			seenID[id] = true
+		}
 		items = append(items, dto)
+	}
+	writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": len(items), "StartIndex": 0, "HasMore": false})
+}
+
+func (s *Server) embyNextUp(w http.ResponseWriter, r *http.Request) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	limit := parseLimit(r.URL.Query().Get("Limit"), 20)
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	c := s.catUsable()
+	items := []map[string]any{}
+	if c == nil {
+		writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
+		return
+	}
+	userKey := s.reqUserKey(r)
+	where := []string{"pp.user_key=?", "pp.position_ms>0", "i.deleted_at=0", "l.enabled=1"}
+	args := []any{userKey}
+	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
+	rows := c.queryMaps(`select pp.item_id,pp.media_file_id,pp.position_ms,i.public_id as pub from play_progress pp
+		join item i on i.id=pp.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by pp.updated_at desc limit 100`, args...)
+	seenSeries := map[string]bool{}
+	for _, pr := range rows {
+		if len(items) >= limit {
+			break
+		}
+		row := s.embyRowByPublic(mapStr(pr, "pub"))
+		if row == nil {
+			continue
+		}
+		files := s.catQueryMaps("select * from media_file where id=? and item_id=? limit 1", mapInt64Must(pr, "media_file_id"), mapInt64Must(row, "id"))
+		if len(files) == 0 || mapInt64Must(files[0], "episode_no") <= 0 {
+			continue
+		}
+		lib := mapStr(row, "lib")
+		key := embySeriesKeyOf(row)
+		sk := lib + "\x00" + key
+		if seenSeries[sk] {
+			continue
+		}
+		seenSeries[sk] = true
+		seriesRows := s.embySeriesRows(r, lib, key)
+		eps := s.embyEpisodesForRows(r, seriesRows)
+		season := embyFileSeason(row, files[0])
+		epNo := int(mapInt64Must(files[0], "episode_no"))
+		cur := -1
+		for i, ep := range eps {
+			sn, _ := ep["ParentIndexNumber"].(int)
+			en, _ := ep["IndexNumber"].(int)
+			if sn == season && en == epNo {
+				cur = i
+				break
+			}
+		}
+		if cur < 0 {
+			continue
+		}
+		for i := cur + 1; i < len(eps); i++ {
+			ud, _ := eps[i]["UserData"].(map[string]any)
+			if played, _ := ud["Played"].(bool); played {
+				continue
+			}
+			items = append(items, eps[i])
+			break
+		}
 	}
 	writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": len(items), "StartIndex": 0, "HasMore": false})
 }
@@ -1536,6 +1796,38 @@ func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, 
 		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		return
 	}
+	userKey := s.reqUserKey(r)
+	if strings.HasPrefix(id, "ep_") {
+		pub, fid, ok := embyParseEpisodeID(id)
+		if !ok {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		if s.denyItemAccess(w, r, pub, false) {
+			return
+		}
+		all, _ := s.embyEpisodeFilesForID(r, pub, fid)
+		if len(all) == 0 {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		seen := map[string]bool{}
+		for _, ef := range all {
+			epub := mapStr(ef.item, "public_id")
+			efid := mapInt64Must(ef.file, "id")
+			key := epub + ":" + strconv.FormatInt(efid, 10)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			if !s.itemAccessAllowed(r, epub, false) {
+				continue
+			}
+			s.catalogAction(epub, act, efid, userKey)
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "action": act, "id": id})
+		return
+	}
 	pub, fid, ok := embyResolveActionItem(id)
 	if !ok {
 		writeJSON(w, 404, map[string]any{"error": "not found"})
@@ -1544,7 +1836,7 @@ func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, 
 	if s.denyItemAccess(w, r, pub, false) {
 		return
 	}
-	if !s.catalogAction(pub, act, fid, s.reqUserKey(r)) {
+	if !s.catalogAction(pub, act, fid, userKey) {
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 		return
 	}

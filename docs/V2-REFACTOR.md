@@ -211,3 +211,11 @@
 - 客户端能力/配置：`POST/GET /emby/Sessions/Capabilities*` 返回 204；`GET /emby/System/Configuration` 与 `/Public` 返回最小配置 JSON；`POST /emby/Items/{id}/Refresh` 返回 204。
 - 保留已有 `Sessions/Playing*` 进度上报、`Users/{uid}/Items/Resume`、`FavoriteItems`、`Shows/NextUp` 占位。
 - 测试：`TestEmbyCompatUserActionsAndCapabilities` 覆盖已看/未看、收藏/取消收藏、Capabilities、Refresh 与公开配置；全量 `internal/server` 通过。
+
+## Step 6 多版本集合并与 NextUp（2026-12-19）
+
+- 多版本集：同一 `series_key` 下不同文件夹（如 `Season 1 2016P` 与 `Season 1 2016P 高码率`）的同季同集合并为一个 Episode；`Id` 取首个版本，`MediaSourceCount` 为版本数。
+- `PlaybackInfo` / `Items/{id}` / `Videos/{id}/stream` 支持 `MediaSourceId` 选择任意版本；进度上报按实际 `MediaSourceId` 写对应版本的 `play_progress`。
+- 已看/未看、收藏/取消收藏对合并集的全部版本一起写入；`Series` 的 `ChildCount` 按季数、`RecursiveItemCount` 按唯一集数计算。
+- `Shows/NextUp`：读取用户 `play_progress`，按最近播放剧集找到当前集，返回下一集（跳过已看），受库 ACL 限制。
+- 测试：`TestEmbyCompatMultiVersionAndNextUp` 覆盖两版本合并、2 个 MediaSources、双版本已看回写、第二版本进度与 NextUp 到 E02；全量 `internal/server` 通过。

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 )
 
@@ -274,5 +275,111 @@ func TestEmbyCompatUserActionsAndCapabilities(t *testing.T) {
 	}
 	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Items/"+epID+"/Refresh", tok, nil, nil); code != 204 {
 		t.Fatalf("Items/Refresh = %d", code)
+	}
+}
+
+func TestEmbyCompatMultiVersionAndNextUp(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	var itemID, libID int64
+	var root, relDir, title, sortTitle, seriesKey string
+	var season int
+	if err := srv.cat.db.QueryRow(`select id,library_id,rel_dir,title,sort_title,series_key,season_no from item where title='剧A' limit 1`).Scan(&itemID, &libID, &relDir, &title, &sortTitle, &seriesKey, &season); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.cat.db.QueryRow(`select root_path from library where id=?`, libID).Scan(&root); err != nil {
+		t.Fatal(err)
+	}
+	// Add a second version folder for 剧A/S01E01.
+	ver2Pub := "ver2publicid000000000000000000000000000000"
+	res, err := srv.cat.db.Exec(`insert into item(public_id,library_id,rel_dir,title,sort_title,series_key,season_no,has_poster,poster_ver,deleted_at) values(?,?,?,?,?,?,?,0,1,0)`, ver2Pub, libID, relDir+" 高码率", title, sortTitle, seriesKey, season)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ver2Item, _ := res.LastInsertId()
+	e1Ver2Path := filepath.Join(root, "剧A", "高码率", "S01E01.mp4")
+	writeTestFile(t, e1Ver2Path, "a1v2")
+	if _, err := srv.cat.db.Exec(`insert into media_file(item_id,rel_path,host_path,kind,size,is_primary,season_no,episode_no) values(?,?,?,'video',4,1,1,1)`, ver2Item, "剧A/高码率/S01E01.mp4", e1Ver2Path); err != nil {
+		t.Fatal(err)
+	}
+	var ver2File int64
+	_ = srv.cat.db.QueryRow(`select id from media_file where item_id=? and episode_no=1`, ver2Item).Scan(&ver2File)
+	// Add S01E02 to the primary item.
+	e2Path := filepath.Join(root, "剧A", "S01E02.mp4")
+	writeTestFile(t, e2Path, "a2")
+	if _, err := srv.cat.db.Exec(`insert into media_file(item_id,rel_path,host_path,kind,size,is_primary,season_no,episode_no) values(?,?,?,'video',2,1,1,2)`, itemID, "剧A/S01E02.mp4", e2Path); err != nil {
+		t.Fatal(err)
+	}
+
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{"Username": "admin", "Pw": "secret-pass"}, nil)
+	if code != 200 {
+		t.Fatalf("login = %d %v", code, login)
+	}
+	tok := login["AccessToken"].(string)
+	uid := login["User"].(map[string]any)["Id"].(string)
+	_, list, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=50", tok, nil, nil)
+	var seriesID string
+	for _, raw := range list["Items"].([]any) {
+		it := raw.(map[string]any)
+		if it["Name"] == "剧A" {
+			seriesID = it["Id"].(string)
+			break
+		}
+	}
+	if seriesID == "" {
+		t.Fatalf("series 剧A not found: %#v", list)
+	}
+	_, eps, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Shows/"+seriesID+"/Episodes", tok, nil, nil)
+	epItems := eps["Items"].([]any)
+	if len(epItems) != 2 {
+		t.Fatalf("merged episodes = %d, want 2: %#v", len(epItems), epItems)
+	}
+	e1 := epItems[0].(map[string]any)
+	if e1["IndexNumber"].(float64) != 1 || e1["MediaSourceCount"].(float64) != 2 {
+		t.Fatalf("episode1 = %#v", e1)
+	}
+	epID := e1["Id"].(string)
+	_, pi, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Items/"+epID+"/PlaybackInfo", tok, nil, nil)
+	if sources := pi["MediaSources"].([]any); len(sources) != 2 {
+		t.Fatalf("MediaSources = %d, want 2", len(sources))
+	}
+	_, detail, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Items/"+epID, tok, nil, nil)
+	if sources := detail["MediaSources"].([]any); len(sources) != 2 {
+		t.Fatalf("detail MediaSources = %d, want 2", len(sources))
+	}
+
+	// Mark played should update both versions.
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("mark played = %d", code)
+	}
+	var playedCount int
+	_ = srv.cat.db.QueryRow(`select count(*) from media_user mu join item i on i.id=mu.item_id where i.series_key=? and mu.media_file_id in (select id from media_file where episode_no=1) and mu.played=1 and mu.user_key=?`, seriesKey, uid).Scan(&playedCount)
+	if playedCount != 2 {
+		t.Fatalf("played rows = %d, want 2", playedCount)
+	}
+	if code, _, _, _ := embyTestReq(t, "DELETE", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("mark unplayed = %d", code)
+	}
+
+	// Progress on the second version drives NextUp to episode 2.
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing", tok, map[string]any{
+		"ItemId": epID, "PositionTicks": int64(5_000_000), "MediaSourceId": ver2File,
+	}, nil); code != http.StatusNoContent {
+		t.Fatalf("Sessions/Playing = %d", code)
+	}
+	var pos int64
+	_ = srv.cat.db.QueryRow(`select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?`, ver2Item, ver2File, uid).Scan(&pos)
+	if pos != 500 {
+		t.Fatalf("progress on second version = %d, want 500", pos)
+	}
+	_, next, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Shows/NextUp?UserId="+uid, tok, nil, nil)
+	nextItems := next["Items"].([]any)
+	if len(nextItems) != 1 {
+		t.Fatalf("NextUp items = %d, want 1: %#v", len(nextItems), next)
+	}
+	if idx := nextItems[0].(map[string]any)["IndexNumber"].(float64); idx != 2 {
+		t.Fatalf("NextUp episode = %v, want 2", idx)
 	}
 }
