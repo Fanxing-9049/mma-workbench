@@ -185,3 +185,12 @@
 - Step 0 设计定稿：`docs/MULTIUSER-PERMISSIONS.md`
 - 方案：保留 SQLite，采用 RBAC + 媒体库 ACL；内置 `owner` / `admin` / `user`；现有 `user_key` 语义改为 `user.id`
 - 本阶段未改业务代码、数据库和 9216 部署；验收通过后进入 Step 1（schema 迁移 + 认证/权限中间件）
+
+## Step 3 catalog 精进（2026-12-19）
+
+- `item` 新增 `series_key`、`season_no`、`episode_no`；`media_file` 新增 `season_no`、`episode_no`。多季目录的 `season_no` 取自 `Season N`，`series_key` 为去掉季后缀的规范化标题。
+- 新增 `media_probe` 表缓存 ffprobe 元数据（宽高、时长、码率、视频/音频编码、容器、错误）；播放时按文件 mtime 懒探测并回写 `media_file.width/height`，详情页一次查询批量读取。
+- 列表 `media_count` / `episode_count` 由每行两次查询改为整页一次 `group by item_id` 聚合；`episode_no>0` 直接判定集数。
+- 空扫描保护：整库扫描发现 0 个含视频目录且库里仍有活跃条目时跳过 reconcile，记录 `lastScanErr`，避免挂载点为空时误删整库索引。
+- 旧库启动时自动迁移并一次性回填派生字段（`catalog_derived_version=1`），无需全量重扫。
+- 测试：`TestCatalogV2DerivedFieldsAndEmptyScanProtection` 覆盖派生字段、多季、探测缓存与空扫描保护；全量 `internal/server` 通过。

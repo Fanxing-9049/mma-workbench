@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -269,6 +270,23 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 		}
 		return nil
 	})
+	if len(seen) == 0 {
+		// An empty root usually means an unmounted disk or a broken mount
+		// rather than an intentional wipe. Keep existing rows instead of
+		// soft-deleting the whole library; a watcher event still handles
+		// individual folder removals.
+		var active int
+		_ = c.db.QueryRow("select count(*) from item where library_id=? and deleted_at=0", libID).Scan(&active)
+		if active > 0 {
+			msg := fmt.Sprintf("empty scan skipped: 0 folders found, %d active items kept", active)
+			c.statusMu.Lock()
+			c.lastScanErr = msg
+			c.statusMu.Unlock()
+			log.Printf("[catalog] %s (%s)", msg, lib.Name)
+			c.updateLibStat(libID)
+			return
+		}
+	}
 	if n := c.reconcileMissing(libID, seen); n > 0 {
 		changed = true
 	}
@@ -468,6 +486,11 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	tags := jsonStringArray(nfoStrings(nfo, "tags"))
 	genres := jsonStringArray(nfoStrings(nfo, "genres"))
 	actors := jsonStringArray(nfoStrings(nfo, "actors"))
+	itemSeason := 0
+	if se, ok := catalogFolderSeason(filepath.ToSlash(relDir) + "/x"); ok {
+		itemSeason = se
+	}
+	seriesKey := catalogSeriesKey(title, relDir)
 
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -494,15 +517,15 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		pubID = catalogHashID(lib.Name, relDir)
 	}
 	if isNew {
-		err = tx.QueryRow(`insert into item(public_id,library_id,rel_dir,title,sort_title,num,year,premiere_date,studio,runtime,overview,tags,genres,actors,original,series,label,publisher,date_created,updated_at,nfo_mtime,has_poster,has_overview,deleted_at)
-			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) returning id`,
+		err = tx.QueryRow(`insert into item(public_id,library_id,rel_dir,title,sort_title,num,year,premiere_date,studio,runtime,overview,tags,genres,actors,original,series,series_key,season_no,episode_no,label,publisher,date_created,updated_at,nfo_mtime,has_poster,has_overview,deleted_at)
+			values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0) returning id`,
 			pubID, libID, relDir, title, title, num, year, premiere, mapStr(nfo, "studio"), mapStr(nfo, "runtime"), ov,
-			tags, genres, actors, mapStr(nfo, "original"), mapStr(nfo, "series"), mapStr(nfo, "label"), mapStr(nfo, "publisher"),
+			tags, genres, actors, mapStr(nfo, "original"), mapStr(nfo, "series"), seriesKey, itemSeason, 0, mapStr(nfo, "label"), mapStr(nfo, "publisher"),
 			dateCreated, now, nfoMtime, hasPoster, hasOv).Scan(&itemID)
 	} else {
-		_, err = tx.Exec(`update item set title=?,sort_title=?,num=?,year=?,premiere_date=?,studio=?,runtime=?,overview=?,tags=?,genres=?,actors=?,original=?,series=?,label=?,publisher=?,updated_at=?,nfo_mtime=?,has_poster=?,has_overview=?,poster_ver=poster_ver+1,deleted_at=0 where id=?`,
+		_, err = tx.Exec(`update item set title=?,sort_title=?,num=?,year=?,premiere_date=?,studio=?,runtime=?,overview=?,tags=?,genres=?,actors=?,original=?,series=?,series_key=?,season_no=?,label=?,publisher=?,updated_at=?,nfo_mtime=?,has_poster=?,has_overview=?,poster_ver=poster_ver+1,deleted_at=0 where id=?`,
 			title, title, num, year, premiere, mapStr(nfo, "studio"), mapStr(nfo, "runtime"), ov,
-			tags, genres, actors, mapStr(nfo, "original"), mapStr(nfo, "series"), mapStr(nfo, "label"), mapStr(nfo, "publisher"),
+			tags, genres, actors, mapStr(nfo, "original"), mapStr(nfo, "series"), seriesKey, itemSeason, mapStr(nfo, "label"), mapStr(nfo, "publisher"),
 			now, nfoMtime, hasPoster, hasOv, itemID)
 	}
 	if err != nil {
@@ -547,6 +570,13 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			hasSub = 1
 		}
 		container := strings.TrimPrefix(filepath.Ext(v), ".")
+		epSeason, epNo := itemSeason, 0
+		if se, ep, ok := catalogEpisodeInfoLoose(filepath.ToSlash(filepath.Join(relDir, v))); ok {
+			epSeason, epNo = se, ep
+			if itemSeason > 0 {
+				epSeason = itemSeason
+			}
+		}
 		mid := oldByRel[relKey]
 		if mid == 0 {
 			// A file path can exist on a soft-deleted item; clean it up so the
@@ -556,6 +586,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 				if existingItemID == itemID {
 					mid = existingFileID
 				} else if existingDel > 0 {
+					_, _ = tx.Exec("delete from media_probe where media_file_id=?", existingFileID)
 					_, _ = tx.Exec("delete from subtitle where media_file_id=?", existingFileID)
 					_, _ = tx.Exec("delete from media_file where id=?", existingFileID)
 				} else {
@@ -564,15 +595,16 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			}
 		}
 		if mid > 0 {
-			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,is_primary=?,has_sub=? where id=?`,
-				v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), isPrimary, hasSub, mid); e != nil {
+			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,season_no=?,episode_no=?,is_primary=?,has_sub=? where id=?`,
+				v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, mid); e != nil {
 				log.Printf("[catalog] update media_file %s: %v", hostPath, e)
 				continue
 			}
+			_, _ = tx.Exec("delete from media_probe where media_file_id=? and probed_mtime<>?", mid, mt)
 			_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
 		} else {
-			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,is_primary,has_sub)
-				values(?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), isPrimary, hasSub).Scan(&mid); e != nil {
+			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,season_no,episode_no,is_primary,has_sub)
+				values(?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub).Scan(&mid); e != nil {
 				log.Printf("[catalog] insert media_file %s: %v", hostPath, e)
 				continue
 			}
@@ -592,6 +624,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		if keepFiles[rel] {
 			continue
 		}
+		_, _ = tx.Exec("delete from media_probe where media_file_id=?", mid)
 		_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
 		_, _ = tx.Exec("delete from media_file where id=?", mid)
 	}

@@ -415,19 +415,30 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 	itemSeason, hasItemSeason := catalogItemFolderSeason(it)
 	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, mapInt64Must(it, "poster_ver"))
 	versions := []map[string]any{}
+	probes := s.mediaProbesForFiles(files)
 	var primaryHost string
-	var width, height, size int64
+	var width, height, size, durationMs int64
 	for _, f := range files {
 		fid := mapInt64Must(f, "id")
+		pr := probes[fid]
+		fw, fh := mapInt64Must(f, "width"), mapInt64Must(f, "height")
+		if fw == 0 && pr.Width > 0 {
+			fw = pr.Width
+		}
+		if fh == 0 && pr.Height > 0 {
+			fh = pr.Height
+		}
 		subs := s.catQueryMaps("select * from subtitle where media_file_id=?", fid)
 		host := mapStr(f, "host_path")
 		if primaryHost == "" {
 			primaryHost = host
-			width, height, size = mapInt64Must(f, "width"), mapInt64Must(f, "height"), mapInt64Must(f, "size")
+			width, height, size = fw, fh, mapInt64Must(f, "size")
+			durationMs = pr.DurationMs
 		}
 		v := map[string]any{
 			"id": pub, "file": mapStr(f, "rel_path"), "label": catalogFileLabel(f, episodeMode),
-			"kind": mapStr(f, "kind"), "size": mapInt64Must(f, "size"), "width": mapInt64Must(f, "width"), "height": mapInt64Must(f, "height"),
+			"kind": mapStr(f, "kind"), "size": mapInt64Must(f, "size"), "width": fw, "height": fh,
+			"duration_ms": pr.DurationMs, "vcodec": pr.VCodec, "acodec": pr.ACodec,
 			"extZh": len(subs) > 0, "current": mapInt64Must(f, "is_primary") == 1,
 		}
 		vNum := catalogVersionNum(f, itemNum)
@@ -487,7 +498,7 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		"num":  catFirst(mapStr(it, "num"), numOf(mapStr(it, "title"))),
 		"tags": jsonStrArr(mapStr(it, "tags")), "genres": jsonStrArr(mapStr(it, "genres")), "actors": jsonStrArr(mapStr(it, "actors")),
 		"path": primaryHost, "folder": filepath.Dir(primaryHost), "poster": poster, "backdrop": backdrop,
-		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "width": width, "height": height,
+		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "width": width, "height": height, "duration_ms": durationMs,
 		"original": mapStr(it, "original"), "series": mapStr(it, "series"), "label": mapStr(it, "label"), "publisher": mapStr(it, "publisher"),
 		"size": size, "versions": versions, "episode_mode": episodeMode,
 		"favorite": fav == 1, "played": played == 1,
@@ -591,15 +602,27 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 	if c := s.catUsable(); c != nil {
 		_ = c.db.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, mapInt64Must(chosen, "id"), userKey).Scan(&pos)
 	}
-	vcodec, acodec, tag := probeMediaCodec(hostFile)
+	pr := s.mediaProbeCached(mapInt64Must(chosen, "id"), hostFile)
+	vcodec, acodec, tag := pr.VCodec, pr.ACodec, pr.CodecTag
+	playW, playH := mapInt64Must(chosen, "width"), mapInt64Must(chosen, "height")
+	if playW == 0 && pr.Width > 0 {
+		playW = pr.Width
+	}
+	if playH == 0 && pr.Height > 0 {
+		playH = pr.Height
+	}
+	playContainer := mapStr(chosen, "container")
+	if playContainer == "" {
+		playContainer = pr.Container
+	}
 	selNum := catalogVersionNum(chosen, itemNum)
 	selTag := catalogVersionTag(chosen)
 	selPoster, selScope := s.catalogVersionPoster(pub, mapInt64Must(chosen, "id"), itemPoster)
 	return map[string]any{
 		"ok": true, "id": pub, "name": mapStr(it, "title"), "lib": mapStr(it, "lib"), "src": src,
 		"codec": vcodec, "acodec": acodec, "codec_tag": tag,
-		"width": mapInt64Must(chosen, "width"), "height": mapInt64Must(chosen, "height"),
-		"container": mapStr(chosen, "container"), "duration_ticks": int64(0), "position_ticks": pos * 10000,
+		"width": playW, "height": playH,
+		"container": playContainer, "duration_ms": pr.DurationMs, "duration_ticks": int64(0), "position_ticks": pos * 10000,
 		"file": filepath.Base(hostFile), "versions": versions, "episode_mode": episodeMode, "offline": true, "subtitles": subsOut,
 		"num": selNum, "version_tag": selTag, "poster": selPoster, "poster_scope": selScope,
 	}, nil

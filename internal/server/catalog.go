@@ -53,6 +53,9 @@ CREATE TABLE IF NOT EXISTS item(
   actors TEXT,
   original TEXT,
   series TEXT,
+  series_key TEXT DEFAULT '',
+  season_no INTEGER DEFAULT 0,
+  episode_no INTEGER DEFAULT 0,
   label TEXT,
   publisher TEXT,
   date_created INTEGER DEFAULT 0,
@@ -83,6 +86,8 @@ CREATE TABLE IF NOT EXISTS media_file(
   height INTEGER DEFAULT 0,
   container TEXT,
   version_label TEXT,
+  season_no INTEGER DEFAULT 0,
+  episode_no INTEGER DEFAULT 0,
   is_primary INTEGER DEFAULT 0,
   has_sub INTEGER DEFAULT 0,
   UNIQUE(item_id, rel_path)
@@ -183,6 +188,20 @@ CREATE TABLE IF NOT EXISTS media_user(
   PRIMARY KEY(item_id, media_file_id, user_key)
 );
 CREATE INDEX IF NOT EXISTS idx_cat_media_user_file ON media_user(media_file_id, user_key);
+CREATE TABLE IF NOT EXISTS media_probe(
+  media_file_id INTEGER PRIMARY KEY,
+  width INTEGER DEFAULT 0,
+  height INTEGER DEFAULT 0,
+  duration_ms INTEGER DEFAULT 0,
+  bitrate INTEGER DEFAULT 0,
+  video_codec TEXT DEFAULT '',
+  audio_codec TEXT DEFAULT '',
+  codec_tag TEXT DEFAULT '',
+  container TEXT DEFAULT '',
+  probed_mtime INTEGER DEFAULT 0,
+  probed_at INTEGER DEFAULT 0,
+  error TEXT DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 `
 
@@ -286,6 +305,9 @@ func (s *Server) ensureCatalog() *Catalog {
 			c.lastScanErr = err.Error()
 			close(c.ready)
 			return
+		}
+		if err := ensureCatalogV2Schema(db); err != nil {
+			log.Printf("[catalog] v2 schema migration failed: %v", err)
 		}
 		// The state/RBAC migration may run before the catalog tables exist on a
 		// fresh database; apply the catalog-dependent parts again here.
@@ -908,6 +930,8 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 		"has_poster_file": hasPoster,
 		"poster":          "/api/emby/poster?id=" + id + "&v=" + strconv.FormatInt(mapInt64Must(r, "poster_ver"), 10),
 		"local":           true,
+		"series_key":      mapStr(r, "series_key"),
+		"season_no":       mapInt64Must(r, "season_no"),
 	}
 	eligible, info, linked := c.s.mdcItemState(map[string]any{
 		"lib": mapStr(r, "lib"), "rel_dir": mapStr(r, "rel_dir"),
@@ -987,18 +1011,26 @@ func (c *Catalog) items(lib, filter, term string, page, size int, allowed map[st
 	rows := c.queryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
 		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
+	// One aggregate query for the whole page instead of two queries per row.
+	counts := map[int64][2]int{}
+	if len(rows) > 0 {
+		ids := make([]any, 0, len(rows))
+		ph := make([]string, 0, len(rows))
+		for _, r := range rows {
+			id, _ := mapInt64(r, "id")
+			ids = append(ids, id)
+			ph = append(ph, "?")
+		}
+		for _, cr := range c.queryMaps("select item_id, count(*) as mc, coalesce(sum(case when episode_no>0 then 1 else 0 end),0) as ec from media_file where item_id in ("+strings.Join(ph, ",")+") group by item_id", ids...) {
+			counts[mapInt64Must(cr, "item_id")] = [2]int{int(mapInt64Must(cr, "mc")), int(mapInt64Must(cr, "ec"))}
+		}
+	}
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		it := c.catalogItemMap(r)
 		id, _ := mapInt64(r, "id")
-		var mc, ec int
-		_ = c.db.QueryRow("select count(*) from media_file where item_id=?", id).Scan(&mc)
-		mfs := c.queryMaps("select rel_path from media_file where item_id=?", id)
-		for _, mf := range mfs {
-			if _, _, ok := catalogEpisodeInfo(mapStr(mf, "rel_path")); ok {
-				ec++
-			}
-		}
+		cc := counts[id]
+		mc, ec := cc[0], cc[1]
 		it["media_count"] = mc
 		it["episode_count"] = ec
 		it["is_series"] = mc > 0 && ec > 0
