@@ -426,7 +426,7 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 		return
 	}
 	if strings.HasPrefix(parent, "se_") {
-		s.embySeasonEpisodes(w, r, strings.TrimPrefix(parent, "se_"), start, limit)
+		s.embySeasonEpisodes(w, r, parent, start, limit)
 		return
 	}
 	rows := s.embyQueryRows(r, libName, term, "", "i.sort_title, i.id")
@@ -585,6 +585,45 @@ func embyParseSeriesID(id string) (lib, key string, ok bool) {
 	return parts[0], parts[1], true
 }
 
+func embySeasonNo(row map[string]any) int {
+	return int(mapInt64Must(row, "season_no"))
+}
+
+func embySeasonName(season int) string {
+	if season <= 0 {
+		return "Specials"
+	}
+	return fmt.Sprintf("Season %d", season)
+}
+
+func embySeasonID(lib, key string, season int) string {
+	return "se_" + base64.RawURLEncoding.EncodeToString([]byte(lib+"\x00"+key)) + "." + strconv.Itoa(season)
+}
+
+func embyParseSeasonID(id string) (lib, key string, season int, ok bool) {
+	if !strings.HasPrefix(id, "se_") {
+		return "", "", 0, false
+	}
+	rest := strings.TrimPrefix(id, "se_")
+	i := strings.LastIndex(rest, ".")
+	if i <= 0 {
+		return "", "", 0, false
+	}
+	n, err := strconv.Atoi(rest[i+1:])
+	if err != nil || n < 0 {
+		return "", "", 0, false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(rest[:i])
+	if err != nil {
+		return "", "", 0, false
+	}
+	parts := strings.SplitN(string(b), "\x00", 2)
+	if len(parts) != 2 {
+		return "", "", 0, false
+	}
+	return parts[0], parts[1], n, true
+}
+
 func (s *Server) embySeriesRows(r *http.Request, lib, key string) []map[string]any {
 	c := s.catUsable()
 	if c == nil || key == "" {
@@ -672,24 +711,53 @@ func embyDate(unix int64) string {
 	return time.Unix(unix, 0).Format("2006-01-02T15:04:05.0000000Z")
 }
 
-func (s *Server) embySeasonDTO(row map[string]any, r *http.Request) map[string]any {
+func (s *Server) embySeasonDTO(row map[string]any, r *http.Request, count int64) map[string]any {
 	lib := mapStr(row, "lib")
 	key := embySeriesKeyOf(row)
 	sid := embySeriesID(lib, key)
-	season := int(mapInt64Must(row, "season_no"))
-	if season <= 0 {
-		season = 1
+	season := embySeasonNo(row)
+	name := embySeasonName(season)
+	if count < 0 {
+		count = mapInt64Must(row, "ec")
 	}
 	return map[string]any{
-		"Name": fmt.Sprintf("Season %d", season), "SortName": fmt.Sprintf("Season %d", season),
-		"Id": "se_" + mapStr(row, "public_id"), "Type": "Season", "ServerId": s.embyCompatServerID(),
+		"Name": name, "SortName": name,
+		"Id": embySeasonID(lib, key, season), "Type": "Season", "ServerId": s.embyCompatServerID(),
 		"SeriesId": sid, "SeriesName": embySeriesNameOf(row), "IndexNumber": season,
 		"ParentId": sid, "LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(row, "overview"), "ProductionYear": mapInt64Must(row, "year"),
-		"ChildCount": mapInt64Must(row, "ec"), "RecursiveItemCount": mapInt64Must(row, "ec"),
+		"ChildCount": count, "RecursiveItemCount": count,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "Played": false},
 	}
+}
+
+func (s *Server) embySeasonsForRows(rows []map[string]any, r *http.Request) []map[string]any {
+	type agg struct {
+		row   map[string]any
+		count int64
+	}
+	acc := map[int]*agg{}
+	order := []int{}
+	for _, row := range rows {
+		sn := embySeasonNo(row)
+		a, ok := acc[sn]
+		if !ok {
+			a = &agg{row: row}
+			acc[sn] = a
+			order = append(order, sn)
+		}
+		a.count += mapInt64Must(row, "ec")
+		if mapInt64Must(a.row, "has_poster") == 0 && mapInt64Must(row, "has_poster") == 1 {
+			a.row = row
+		}
+	}
+	sort.Ints(order)
+	out := []map[string]any{}
+	for _, sn := range order {
+		out = append(out, s.embySeasonDTO(acc[sn].row, r, acc[sn].count))
+	}
+	return out
 }
 
 func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]any {
@@ -717,9 +785,6 @@ func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *htt
 	if season <= 0 {
 		season = int(mapInt64Must(item, "season_no"))
 	}
-	if season <= 0 {
-		season = 1
-	}
 	ep := int(mapInt64Must(file, "episode_no"))
 	userKey := s.reqUserKey(r)
 	ud := s.embyEpisodeUserData(mapInt64Must(item, "id"), fid, userKey)
@@ -730,9 +795,9 @@ func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *htt
 	return map[string]any{
 		"Name": name, "SortName": fmt.Sprintf("%04d", ep),
 		"Id": "ep_" + pub + "_" + strconv.FormatInt(fid, 10), "Type": "Episode", "ServerId": s.embyCompatServerID(),
-		"SeriesId": sid, "SeriesName": embySeriesNameOf(item), "SeasonId": "se_" + pub,
-		"SeasonName": fmt.Sprintf("Season %d", season), "IndexNumber": ep, "ParentIndexNumber": season,
-		"ParentId": "se_" + pub, "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
+		"SeriesId": sid, "SeriesName": embySeriesNameOf(item), "SeasonId": embySeasonID(lib, key, season),
+		"SeasonName": embySeasonName(season), "IndexNumber": ep, "ParentIndexNumber": season,
+		"ParentId": embySeasonID(lib, key, season), "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(item, "overview"), "ProductionYear": mapInt64Must(item, "year"),
 		"MediaSourceCount": 1, "LocationType": "FileSystem",
 		"Container": strings.TrimPrefix(filepath.Ext(mapStr(file, "host_path")), "."),
@@ -863,10 +928,7 @@ func (s *Server) embySeriesSeasons(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	rows := s.embySeriesRows(r, lib, key)
-	out := []map[string]any{}
-	for _, row := range rows {
-		out = append(out, s.embySeasonDTO(row, r))
-	}
+	out := s.embySeasonsForRows(rows, r)
 	writeJSON(w, 200, map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0, "HasMore": false})
 }
 
@@ -882,25 +944,31 @@ func (s *Server) embySeriesEpisodes(w http.ResponseWriter, r *http.Request, id s
 	if limit <= 0 {
 		limit = 100
 	}
-	seasonID := strings.TrimPrefix(q.Get("SeasonId"), "se_")
+	seasonFilter := -1
+	legacyPub := ""
+	if raw := q.Get("SeasonId"); raw != "" {
+		if lib2, key2, sn, ok := embyParseSeasonID(raw); ok {
+			if lib2 != lib || key2 != key {
+				writeJSON(w, 200, embyPage([]map[string]any{}, start, limit))
+				return
+			}
+			seasonFilter = sn
+		} else if strings.HasPrefix(raw, "se_") {
+			legacyPub = strings.TrimPrefix(raw, "se_")
+		}
+	}
 	rows := s.embySeriesRows(r, lib, key)
 	eps := []map[string]any{}
 	for _, row := range rows {
-		if seasonID != "" && mapStr(row, "public_id") != seasonID {
+		if legacyPub != "" && mapStr(row, "public_id") != legacyPub {
+			continue
+		}
+		if seasonFilter >= 0 && embySeasonNo(row) != seasonFilter {
 			continue
 		}
 		eps = append(eps, s.embyEpisodesForItem(row, r)...)
 	}
-	sort.SliceStable(eps, func(i, j int) bool {
-		si, _ := eps[i]["ParentIndexNumber"].(int)
-		sj, _ := eps[j]["ParentIndexNumber"].(int)
-		if si == sj {
-			ei, _ := eps[i]["IndexNumber"].(int)
-			ej, _ := eps[j]["IndexNumber"].(int)
-			return ei < ej
-		}
-		return si < sj
-	})
+	embySortEpisodes(eps)
 	writeJSON(w, 200, embyPage(eps, start, limit))
 }
 
@@ -911,20 +979,48 @@ func (s *Server) embySeriesChildren(w http.ResponseWriter, r *http.Request, pare
 		return
 	}
 	rows := s.embySeriesRows(r, lib, key)
-	items := []map[string]any{}
-	for _, row := range rows {
-		items = append(items, s.embySeasonDTO(row, r))
-	}
+	items := s.embySeasonsForRows(rows, r)
 	writeJSON(w, 200, embyPage(items, start, limit))
 }
 
-func (s *Server) embySeasonEpisodes(w http.ResponseWriter, r *http.Request, pub string, start, limit int) {
+func embySortEpisodes(eps []map[string]any) {
+	sort.SliceStable(eps, func(i, j int) bool {
+		si, _ := eps[i]["ParentIndexNumber"].(int)
+		sj, _ := eps[j]["ParentIndexNumber"].(int)
+		if si == sj {
+			ei, _ := eps[i]["IndexNumber"].(int)
+			ej, _ := eps[j]["IndexNumber"].(int)
+			return ei < ej
+		}
+		return si < sj
+	})
+}
+
+func (s *Server) embySeasonEpisodes(w http.ResponseWriter, r *http.Request, seasonID string, start, limit int) {
+	if lib, key, season, ok := embyParseSeasonID(seasonID); ok {
+		rows := s.embySeriesRows(r, lib, key)
+		items := []map[string]any{}
+		for _, row := range rows {
+			if embySeasonNo(row) != season {
+				continue
+			}
+			items = append(items, s.embyEpisodesForItem(row, r)...)
+		}
+		embySortEpisodes(items)
+		writeJSON(w, 200, embyPage(items, start, limit))
+		return
+	}
+	pub := strings.TrimPrefix(seasonID, "se_")
+	if s.denyItemAccess(w, r, pub, true) {
+		return
+	}
 	row := s.embyRowByPublic(pub)
 	if row == nil {
 		writeJSON(w, 200, embyPage([]map[string]any{}, start, limit))
 		return
 	}
 	items := s.embyEpisodesForItem(row, r)
+	embySortEpisodes(items)
 	writeJSON(w, 200, embyPage(items, start, limit))
 }
 
@@ -948,6 +1044,26 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		writeJSON(w, 200, s.embySeriesDTO(g, r))
 		return
 	case strings.HasPrefix(id, "se_"):
+		if lib, key, season, ok := embyParseSeasonID(id); ok {
+			rows := s.embySeriesRows(r, lib, key)
+			var found map[string]any
+			var count int64
+			for _, row := range rows {
+				if embySeasonNo(row) != season {
+					continue
+				}
+				count += mapInt64Must(row, "ec")
+				if found == nil || (mapInt64Must(found, "has_poster") == 0 && mapInt64Must(row, "has_poster") == 1) {
+					found = row
+				}
+			}
+			if found == nil {
+				writeJSON(w, 404, map[string]any{"error": "not found"})
+				return
+			}
+			writeJSON(w, 200, s.embySeasonDTO(found, r, count))
+			return
+		}
 		pub := strings.TrimPrefix(id, "se_")
 		if s.denyItemAccess(w, r, pub, false) {
 			return
@@ -957,7 +1073,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 			writeJSON(w, 404, map[string]any{"error": "not found"})
 			return
 		}
-		writeJSON(w, 200, s.embySeasonDTO(row, r))
+		writeJSON(w, 200, s.embySeasonDTO(row, r, -1))
 		return
 	case strings.HasPrefix(id, "ep_"):
 		pub, fid, ok := embyParseEpisodeID(id)
@@ -1029,7 +1145,18 @@ func (s *Server) embyImage(w http.ResponseWriter, r *http.Request, id, kind stri
 	case strings.HasPrefix(id, "ep_"):
 		pub, _, _ = embyParseEpisodeID(id)
 	case strings.HasPrefix(id, "se_"):
-		pub = strings.TrimPrefix(id, "se_")
+		if lib, key, season, ok := embyParseSeasonID(id); ok {
+			for _, row := range s.embySeriesRows(r, lib, key) {
+				if embySeasonNo(row) == season {
+					pub = mapStr(row, "public_id")
+					if mapInt64Must(row, "has_poster") == 1 {
+						break
+					}
+				}
+			}
+		} else {
+			pub = strings.TrimPrefix(id, "se_")
+		}
 	case strings.HasPrefix(id, "mv_"):
 		pub = strings.TrimPrefix(id, "mv_")
 	default:
