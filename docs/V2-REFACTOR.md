@@ -76,6 +76,8 @@
 - 新增 `web/shared/src`：`dom.ts`（$）、`format.ts`（esc/fmt*）、`api.ts`（带 timeout 的统一请求）、`toast.ts`，viewer/admin 共用
 - 后台 `web/admin/src/gaps.ts`：将查缺补漏工作台（状态、统计、批量重刮、任务轮询、列表渲染）从 `legacy.ts` 抽出为独立模块；通过 `initGaps({ currentPage, ensureLibs, getLibs, openDetail })` 注入外部依赖，避免与 `legacy.ts` 循环依赖
 - 验证：`npm run build`、`tsc --noEmit` 通过；19335 临时实例后台 `/admin` → 查缺补漏页正常加载 31 行条目与统计
+- 后台继续拆出 `tasks.ts`（刮削记录：筛选/分页/批量操作/轮询，导出 `T` 状态）、`actresses.ts`（演员管理，顺带修复搜索框未把关键词写入 `A.q` 的问题）、`data.ts`（数据源与 `diskHtml`）；`legacy.ts` 从约 1820 行降到约 1586 行
+- 验证：三个页面在 19335 临时实例实测渲染正常，筛选/表格切换/演员搜索无报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
