@@ -272,12 +272,19 @@ func findPoster(dir string, files []string) string {
 			return filepath.Join(dir, f)
 		}
 	}
+	// Prefer the vertical poster over the landscape fanart/full jacket.
+	// os.ReadDir sorts names, so "xxx-fanart.jpg" can come before
+	// "xxx-poster.jpg" and must not win the fallback.
 	for _, f := range files {
 		lf := strings.ToLower(f)
-		if strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png") {
-			if strings.Contains(lf, "poster") || strings.Contains(lf, "fanart") {
-				return filepath.Join(dir, f)
-			}
+		if (strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png")) && strings.Contains(lf, "poster") {
+			return filepath.Join(dir, f)
+		}
+	}
+	for _, f := range files {
+		lf := strings.ToLower(f)
+		if (strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png")) && strings.Contains(lf, "fanart") {
+			return filepath.Join(dir, f)
 		}
 	}
 	return ""

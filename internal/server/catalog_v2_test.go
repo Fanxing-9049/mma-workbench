@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestFindPosterPrefersPosterOverFanart(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"x-fanart.jpg", "x-poster.jpg"} {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := filepath.Base(findPoster(dir, []string{"x-fanart.jpg", "x-poster.jpg"}))
+	if got != "x-poster.jpg" {
+		t.Fatalf("findPoster = %q, want x-poster.jpg", got)
+	}
+	if got := filepath.Base(preferPosterPath(filepath.Join(dir, "x-fanart.jpg"))); got != "x-poster.jpg" {
+		t.Fatalf("preferPosterPath = %q", got)
+	}
+}
+
 func TestCatalogSeriesKeyForSeasonFolder(t *testing.T) {
 	if got := catalogSeriesTitle("第 1 季", "沧元图 (2023)/Season 1"); got != "沧元图 (2023)" {
 		t.Fatalf("series title = %q", got)

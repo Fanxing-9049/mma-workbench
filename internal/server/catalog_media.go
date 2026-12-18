@@ -353,6 +353,34 @@ func (s *Server) catalogVersionPoster(pub string, fid int64, fallback string) (s
 	return fallback, "item"
 }
 
+// preferPosterPath repairs legacy artwork rows that pointed at a landscape
+// fanart/full-jacket image: use the sibling poster image when present.
+func preferPosterPath(p string) string {
+	low := strings.ToLower(filepath.Base(p))
+	if !strings.Contains(low, "fanart") {
+		return p
+	}
+	dir := filepath.Dir(p)
+	base := filepath.Base(p)
+	// Case-insensitive replace of "fanart" with "poster" in the file name.
+	if i := strings.Index(strings.ToLower(base), "fanart"); i >= 0 {
+		cand := filepath.Join(dir, base[:i]+"poster"+base[i+len("fanart"):])
+		if fileExists(cand) {
+			return cand
+		}
+	}
+	names := []string{}
+	if ents, err := os.ReadDir(dir); err == nil {
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+	}
+	if cand := findPoster(dir, names); cand != "" {
+		return cand
+	}
+	return p
+}
+
 func (s *Server) catArtworkPath(pub, kind string) string {
 	it := s.catItemByPublic(pub)
 	if it == nil {
@@ -372,6 +400,9 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 	rows := s.catQueryMaps("select rel_path from artwork where item_id=? and kind=? limit 1", itemID, kind)
 	if len(rows) > 0 {
 		if p := filepath.Join(folder, mapStr(rows[0], "rel_path")); fileExists(p) {
+			if kind == "poster" {
+				return preferPosterPath(p)
+			}
 			return p
 		}
 	}
