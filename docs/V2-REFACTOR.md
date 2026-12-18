@@ -91,6 +91,8 @@
 - 验证：19335 临时实例 MDCNG 总览正常（10 条最近刮削、36 张 rail 卡片），点击行打开任务详情弹窗，关闭正常，无 JS 报错
 - 后台再拆出 `libraries.ts`（`ensureLibs`/`saveLibraries`、`libManagerHtml`、媒体库拖拽排序、文件夹选择器 `FM`/`fmLoad`/`openFolderPicker`/`wireFolderPicker`），`LIBS` 状态收进模块并导出 `getLibs`；`legacy.ts` 降到约 188 行
 - 验证：19335 临时实例设置页媒体库管理 31 行正常，文件夹选择器可打开（4 个根、27 个目录）并正常关闭，无 JS 报错
+- 后台入口拆分为 `shell.ts`（主题、路由/PAGES、顶栏磁盘、动作/统计、SSE 实时刷新）与 `main.ts`（各模块 init 装配与启动），删除 `legacy.ts`
+- 验证：19335 临时实例后台 9 个页面全部正常渲染，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
