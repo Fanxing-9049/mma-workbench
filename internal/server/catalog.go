@@ -287,6 +287,14 @@ func (s *Server) ensureCatalog() *Catalog {
 			close(c.ready)
 			return
 		}
+		// The state/RBAC migration may run before the catalog tables exist on a
+		// fresh database; apply the catalog-dependent parts again here.
+		if err := s.ensureLibraryPublicIDs(db); err != nil {
+			log.Printf("[rbac] library public_id migration failed: %v", err)
+		}
+		if err := s.migrateDefaultUserData(db); err != nil {
+			log.Printf("[rbac] default user migration failed: %v", err)
+		}
 		if _, err := db.Exec(catalogSchemaFTS); err != nil {
 			// Older SQLite builds may lack the trigram tokenizer; fall back to
 			// the default SQLite tokenizer so search still works.
@@ -474,10 +482,10 @@ func (c *Catalog) syncLibraries() error {
 	for _, l := range libs {
 		keep[l.Name] = true
 		root := c.s.resolveHostPath(l.Path)
-		if _, err := tx.Exec(`insert into library(name,source,root_path,host_root,enabled,created_at)
-			values(?,?,?,?,1,?)
+		if _, err := tx.Exec(`insert into library(name,source,root_path,host_root,enabled,created_at,public_id)
+			values(?,?,?,?,1,?,?)
 			on conflict(name) do update set source=excluded.source,root_path=excluded.root_path,host_root=excluded.host_root,enabled=1`,
-			l.Name, l.Source, l.Path, root, now); err != nil {
+			l.Name, l.Source, l.Path, root, now, newOpaqueID()); err != nil {
 			return err
 		}
 	}
@@ -898,8 +906,8 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 		"has_poster": hasPoster, "has_overview": hasOverview,
 		"has_nfo":         mapInt64Must(r, "nfo_mtime") > 0 || hasOverview,
 		"has_poster_file": hasPoster,
-		"poster": "/api/emby/poster?id=" + id + "&v=" + strconv.FormatInt(mapInt64Must(r, "poster_ver"), 10),
-		"local":  true,
+		"poster":          "/api/emby/poster?id=" + id + "&v=" + strconv.FormatInt(mapInt64Must(r, "poster_ver"), 10),
+		"local":           true,
 	}
 	eligible, info, linked := c.s.mdcItemState(map[string]any{
 		"lib": mapStr(r, "lib"), "rel_dir": mapStr(r, "rel_dir"),
@@ -914,7 +922,7 @@ func mapInt64Must(m map[string]any, k string) int64 {
 	return v
 }
 
-func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any {
+func (c *Catalog) items(lib, filter, term string, page, size int, allowed map[string]bool) map[string]any {
 	if page < 1 {
 		page = 1
 	}
@@ -924,7 +932,16 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	if size > 60 {
 		size = 60
 	}
-	key := fmt.Sprintf("%s|%s|%s|%d|%d", lib, filter, term, page, size)
+	allowedKey := "*"
+	if allowed != nil {
+		names := make([]string, 0, len(allowed))
+		for n := range allowed {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		allowedKey = strings.Join(names, ",")
+	}
+	key := fmt.Sprintf("%s|%s|%s|%d|%d|%s", lib, filter, term, page, size, allowedKey)
 	c.itemsCacheMu.Lock()
 	if hit, ok := c.itemsCache[key]; ok && time.Since(hit.at) < 30*time.Second {
 		c.itemsCacheMu.Unlock()
@@ -939,6 +956,7 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 		where = append(where, "l.name=?")
 		args = append(args, lib)
 	}
+	where, args = appendAllowedLibFilter(where, args, "l.name", allowed)
 	switch filter {
 	case "any":
 		where = append(where, "(i.has_poster=0 or i.has_overview=0)")
@@ -1064,7 +1082,7 @@ func (s *Server) handleCatalogItems(w http.ResponseWriter, r *http.Request) {
 		page = 1
 	}
 	size := parseLimit(q.Get("size"), 24)
-	writeJSON(w, 200, c.items(lib, filter, term, page, size))
+	writeJSON(w, 200, c.items(lib, filter, term, page, size, s.allowedLibraries(r)))
 }
 
 // handleCatalogWatch toggles the fsnotify watcher and persists catalog.watch.

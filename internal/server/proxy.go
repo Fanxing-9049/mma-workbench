@@ -113,6 +113,13 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "host not allowed"})
 		return
 	}
+	if u := currentAuthUser(r); u != nil && !u.IsAdmin && !u.IsOwner {
+		lib := s.libraryOfStrmURL(up)
+		if lib == "" || !s.canPlayLibrary(u, lib) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+			return
+		}
+	}
 	rng := r.Header.Get("Range")
 	var resp *http.Response
 	if strings.Contains(pu.Path, "/api/strm302/") {

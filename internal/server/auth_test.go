@@ -89,13 +89,23 @@ func TestAuthLoginSessionPersistLogout(t *testing.T) {
 	if cookie == nil || cookie.Value == "" {
 		t.Fatalf("missing session cookie")
 	}
-	sessPath := filepath.Join(dir, "mma_sessions.json")
-	st, err := os.Stat(sessPath)
-	if err != nil {
-		t.Fatalf("session file: %v", err)
+	var userCount, sessCount int
+	var storedHash string
+	if st := s.ensureAuthStore(); st == nil || st.db == nil {
+		t.Fatalf("auth store unavailable")
+	} else {
+		if err := st.db.QueryRow(`select count(*) from users where username='admin' and is_owner=1`).Scan(&userCount); err != nil {
+			t.Fatalf("query users: %v", err)
+		}
+		if err := st.db.QueryRow(`select count(*), coalesce(max(token_hash),'') from session_token`).Scan(&sessCount, &storedHash); err != nil {
+			t.Fatalf("query session_token: %v", err)
+		}
 	}
-	if st.Mode().Perm() != 0o600 {
-		t.Fatalf("session file mode = %o", st.Mode().Perm())
+	if userCount != 1 || sessCount != 1 {
+		t.Fatalf("users=%d sessions=%d", userCount, sessCount)
+	}
+	if storedHash == "" || storedHash == cookie.Value || len(storedHash) != 64 {
+		t.Fatalf("session token must be stored as sha256 hash, got %q", storedHash)
 	}
 
 	// authenticated me + capabilities

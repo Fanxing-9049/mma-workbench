@@ -14,5 +14,8 @@ func (s *Server) Close() {
 			_ = s.cat.db.Close()
 		}
 	}
+	if s.auth != nil && s.auth.db != nil {
+		_ = s.auth.db.Close()
+	}
 	s.closeDBs()
 }

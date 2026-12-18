@@ -140,6 +140,8 @@ type Server struct {
 
 	authMu       sync.Mutex
 	authSessions map[string]int64
+	authOnce     sync.Once
+	auth         *authStore
 
 	events *eventHub
 
@@ -164,7 +166,7 @@ func New(cfg Config) *Server {
 		events:       newEventHub(),
 	}
 	s.initHTTPClients()
-	s.loadAuthSessions()
+	s.ensureAuthStore()
 	return s
 }
 

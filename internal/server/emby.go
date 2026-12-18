@@ -686,7 +686,7 @@ func (s *Server) embyOverview(force bool) map[string]any {
 }
 
 // embyItems mirrors _emby_items(q): paged listing of Emby library items with 120s cache.
-func (s *Server) embyItems(q url.Values) (int, any) {
+func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 	lib := strings.TrimSpace(q.Get("lib"))
 	f := q.Get("filter")
 	if f == "" {
@@ -699,7 +699,7 @@ func (s *Server) embyItems(q url.Values) (int, any) {
 	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
 	size := parseClampedInt(q.Get("size"), 24, 1, 60)
 	if c := s.ensureCatalog(); c.usableNow() {
-		return 200, c.items(lib, f, term, page, size)
+		return 200, c.items(lib, f, term, page, size, allowed)
 	}
 	ck := fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%d", lib, f, term, page, size)
 	now := time.Now()

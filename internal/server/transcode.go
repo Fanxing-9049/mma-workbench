@@ -157,6 +157,19 @@ func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err
 
 // handleTranscode converts any codec to H.264/AAC fragmented MP4 as a browser fallback.
 func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
+	if u := currentAuthUser(r); u != nil && !u.IsAdmin && !u.IsOwner {
+		q := r.URL.Query()
+		lib := strings.TrimSpace(q.Get("lib"))
+		if lib == "" {
+			if it := s.catItemByPublic(q.Get("id")); it != nil {
+				lib = mapStr(it, "lib")
+			}
+		}
+		if lib == "" || !s.canPlayLibrary(u, lib) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+			return
+		}
+	}
 	input, isURL, err := s.transcodeSource(r)
 	if err != nil {
 		writeJSON(w, 404, map[string]any{"error": err.Error()})

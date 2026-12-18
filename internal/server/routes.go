@@ -37,6 +37,12 @@ func (s *Server) Handler() http.Handler {
 			s.handleGet(w, r)
 		case http.MethodPost:
 			s.handlePost(w, r)
+		case http.MethodPatch, http.MethodPut, http.MethodDelete:
+			if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+				s.handleAdmin(w, r)
+				return
+			}
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		default:
 			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		}
@@ -138,6 +144,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		s.serveDist(w, r, "admin", strings.TrimPrefix(u, "/admin/"))
 		return
 	}
+	if strings.HasPrefix(u, "/api/admin/") {
+		s.handleAdmin(w, r)
+		return
+	}
 	switch u {
 	case "/", "/index.html":
 		s.serveViewer(w, r)
@@ -197,28 +207,28 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		page := parseLimit(q.Get("page"), 1)
 		size := parseLimit(q.Get("size"), 60)
-		writeJSON(w, 200, s.catalogFavorites(page, size, strings.TrimSpace(q.Get("q"))))
+		writeJSON(w, 200, s.catalogFavorites(page, size, strings.TrimSpace(q.Get("q")), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
 	case "/api/play/history":
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "total": 0, "today": 0})
 			return
 		}
-		writeJSON(w, 200, s.catalogPlayHistory(parseLimit(q.Get("limit"), 50)))
+		writeJSON(w, 200, s.catalogPlayHistory(parseLimit(q.Get("limit"), 50), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
 	case "/api/home/continue":
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
 			return
 		}
-		writeJSON(w, 200, s.catalogHomeContinue(parseLimit(q.Get("limit"), 20)))
+		writeJSON(w, 200, s.catalogHomeContinue(parseLimit(q.Get("limit"), 20), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
 	case "/api/home/hero":
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
 			return
 		}
-		writeJSON(w, 200, s.catalogHomeHero(parseLimit(q.Get("limit"), 8)))
+		writeJSON(w, 200, s.catalogHomeHero(parseLimit(q.Get("limit"), 8), s.allowedLibraries(r)))
 		return
 	case "/api/stream":
 		s.handleCatalogStream(w, r)
@@ -263,12 +273,15 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.featuresInfo())
 		return
 	case "/api/libs":
-		writeJSON(w, 200, s.libsState())
+		writeJSON(w, 200, map[string]any{"libraries": s.filteredLibraries(r)})
 		return
 	case "/api/fs/list":
 		writeJSON(w, 200, s.fsBrowse(firstOr(q, "root", "/")))
 		return
 	case "/api/lib/poster":
+		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
+			return
+		}
 		b := s.libPosterBytes(q.Get("lib"), q.Get("d"))
 		if b == nil {
 			writeJSON(w, 404, map[string]any{"error": "no poster"})
@@ -278,7 +291,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/api/home/lib_latest":
 		if s.catUsable() != nil {
-			writeJSON(w, 200, s.catalogHomeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18)))
+			writeJSON(w, 200, s.catalogHomeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18), s.allowedLibraries(r)))
 			return
 		}
 		writeJSON(w, 200, s.homeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18)))
@@ -315,7 +328,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, s.homeMdcLatest(parseLimit(q.Get("limit"), 18)))
 	case "/api/home/latest":
 		if s.catUsable() != nil {
-			writeJSON(w, 200, s.catalogHomeLatest(parseLimit(q.Get("limit"), 24)))
+			writeJSON(w, 200, s.catalogHomeLatest(parseLimit(q.Get("limit"), 24), s.allowedLibraries(r)))
 			return
 		}
 		writeJSON(w, 200, s.homeLatest(parseLimit(q.Get("limit"), 24)))
@@ -345,6 +358,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.denyItemAccess(w, r, iid, false) {
+			return
+		}
 		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
 			writeJSON(w, 200, s.catalogPlaylist(iid, parseLimit(q.Get("limit"), 60)))
 			return
@@ -356,8 +372,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.denyItemAccess(w, r, iid, true) {
+			return
+		}
 		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
-			d, err := s.catalogPlay(iid, q.Get("ver"))
+			d, err := s.catalogPlay(iid, q.Get("ver"), s.reqUserKey(r))
 			if err != nil {
 				writeJSON(w, 404, map[string]any{"error": err.Error()})
 				return
@@ -381,8 +400,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.denyItemAccess(w, r, iid, false) {
+			return
+		}
 		if s.catUsable() != nil {
-			if d := s.catalogDetail(iid); d != nil {
+			if d := s.catalogDetail(iid, s.reqUserKey(r)); d != nil {
 				writeJSON(w, 200, d)
 				return
 			}
@@ -397,6 +419,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			return
+		}
+		if s.denyItemAccess(w, r, iid, false) {
 			return
 		}
 		kind := q.Get("kind")
@@ -427,6 +452,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.denyItemAccess(w, r, iid, true) {
+			return
+		}
 		msid := q.Get("msid")
 		base := s.embyPublicBase(r)
 		loc := base + "/Videos/" + iid + "/stream?Static=true&MediaSourceId=" + pyQuote(msid, "") + "&api_key=" + pyQuote(s.embyToken(), "")
@@ -436,6 +464,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/overview":
 		writeJSON(w, 200, s.embyOverview(q.Get("force") == "1"))
 	case "/api/lib/play":
+		if s.denyLibraryAccess(w, r, q.Get("lib"), true) {
+			return
+		}
 		d, err := s.folderPlay(q.Get("lib"), q.Get("rel"), q.Get("ver"))
 		if err != nil {
 			writeJSON(w, 404, map[string]any{"error": err.Error()})
@@ -443,6 +474,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, d)
 	case "/api/lib/detail":
+		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
+			return
+		}
 		d := s.folderDetail(q.Get("lib"), q.Get("rel"))
 		if e, ok := d["error"]; ok && e != nil && e != "" {
 			writeJSON(w, 404, d)
@@ -450,6 +484,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, d)
 	case "/api/lib/file":
+		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
+			return
+		}
 		b := s.folderFileBytes(q.Get("lib"), q.Get("rel"), q.Get("p"))
 		if b == nil {
 			writeJSON(w, 404, map[string]any{"error": "not found"})
@@ -462,6 +499,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeBytes(w, 200, b, ct)
 	case "/api/lib/items":
 		lib := strings.TrimSpace(q.Get("lib"))
+		if s.denyLibraryAccess(w, r, lib, false) {
+			return
+		}
 		page := parseClampedInt(q.Get("page"), 1, 1, 100000)
 		size := parseClampedInt(q.Get("size"), 60, 1, 60)
 		d, ok := s.folderLibraryItems(lib, page, size)
@@ -471,12 +511,15 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, d)
 	case "/api/emby/items":
-		status, payload := s.embyItems(q)
+		status, payload := s.embyItems(q, s.allowedLibraries(r))
 		writeAny(w, status, payload)
 	case "/api/emby/poster":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			return
+		}
+		if s.denyItemAccess(w, r, iid, false) {
 			return
 		}
 		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
@@ -906,6 +949,14 @@ func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 		writeRaw(w, 404, "text/plain", []byte(`{"error":"not found"}`))
 		return
 	}
+	if lib := s.libraryOfHostPath(hp); lib != "" {
+		if s.denyLibraryAccess(w, r, lib, true) {
+			return
+		}
+	} else if u := currentAuthUser(r); u != nil && !u.IsAdmin && !u.IsOwner {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+		return
+	}
 	f, err := os.Open(hp)
 	if err != nil {
 		writeText(w, 404, "not found")
@@ -1000,6 +1051,10 @@ func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 // ---- POST routes ----
 
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/admin/") {
+		s.handleAdmin(w, r)
+		return
+	}
 	switch r.URL.Path {
 	case "/api/login":
 		s.handleLogin(w, r)
@@ -1317,10 +1372,13 @@ func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "bad id"})
 		return
 	}
+	if s.denyItemAccess(w, r, iid, false) {
+		return
+	}
 	if s.catUsable() != nil && s.catItemByPublic(iid) != nil &&
 		(act == "favorite" || act == "unfavorite" || act == "played" || act == "unplayed") {
 		fileID := mapInt64Must(req, "file_id")
-		if s.catalogAction(iid, act, fileID) {
+		if s.catalogAction(iid, act, fileID, s.reqUserKey(r)) {
 			writeJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true, "file_id": fileID})
 			return
 		}
@@ -1345,11 +1403,14 @@ func (s *Server) handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "bad id"})
 		return
 	}
+	if s.denyItemAccess(w, r, iid, true) {
+		return
+	}
 	if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
 		ticks := mapInt64Must(req, "ticks")
 		durTicks := mapInt64Must(req, "duration_ticks")
 		stopped, _ := req["stopped"].(bool)
-		s.catalogProgressSave(iid, pyStr(req["ver"]), ticks, durTicks, stopped)
+		s.catalogProgressSave(iid, pyStr(req["ver"]), ticks, durTicks, stopped, s.reqUserKey(r))
 		writeJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
 		return
 	}
