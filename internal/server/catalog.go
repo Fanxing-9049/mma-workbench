@@ -506,27 +506,41 @@ func (c *Catalog) syncLibraries() error {
 		// A disabled/removed library must release media_file.host_path rows,
 		// otherwise a new library pointing at an overlapping path can never
 		// index those files (host_path is globally unique).
-		itemRows, e := tx.Query("select id from item where library_id=?", lr.id)
+		// Skip rows already soft-deleted and stripped by an earlier startup.
+		// Re-processing all 160 historical rows on every boot only burns a
+		// write transaction and spams the "cleaned" log.
+		itemRows, e := tx.Query(`select id, deleted_at from item where library_id=? and (
+			deleted_at=0
+			or exists(select 1 from media_file mf where mf.item_id=item.id)
+			or exists(select 1 from artwork a where a.item_id=item.id)
+		)`, lr.id)
 		if e != nil {
 			return e
 		}
-		var ids []int64
+		type itemRow struct {
+			id        int64
+			deletedAt int64
+		}
+		var items []itemRow
 		for itemRows.Next() {
-			var id int64
-			if itemRows.Scan(&id) == nil {
-				ids = append(ids, id)
+			var it itemRow
+			if itemRows.Scan(&it.id, &it.deletedAt) == nil {
+				items = append(items, it)
 			}
 		}
 		itemRows.Close()
-		for _, id := range ids {
-			c.deleteItemMediaFilesTx(tx, id)
-			if _, e := tx.Exec("delete from artwork where item_id=?", id); e != nil {
+		for _, it := range items {
+			c.deleteItemMediaFilesTx(tx, it.id)
+			if _, e := tx.Exec("delete from artwork where item_id=?", it.id); e != nil {
 				return e
 			}
-			if _, e := tx.Exec("update item set deleted_at=? where id=? and deleted_at=0", now, id); e != nil {
-				return e
+			if it.deletedAt == 0 {
+				if _, e := tx.Exec("update item set deleted_at=? where id=? and deleted_at=0", now, it.id); e != nil {
+					return e
+				}
+				removed++
 			}
-			if _, e := tx.Exec("delete from item_fts where rowid=?", id); e != nil {
+			if _, e := tx.Exec("delete from item_fts where rowid=?", it.id); e != nil {
 				return e
 			}
 		}
@@ -535,9 +549,6 @@ func (c *Catalog) syncLibraries() error {
 		}
 		if _, e := tx.Exec("update library set enabled=0 where id=?", lr.id); e != nil {
 			return e
-		}
-		if len(ids) > 0 {
-			removed += len(ids)
 		}
 	}
 	if err := tx.Commit(); err != nil {

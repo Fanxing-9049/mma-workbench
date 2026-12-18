@@ -173,3 +173,5 @@
 - 启动耗时优化：catalog bootstrap 拆出维护任务（cleanupDeletedMedia/ftsEnsure）到 ready 之后后台执行；正常启动只做 sync/scan/stats，实测 181–293ms 就绪（此前冷盘可达 16–25s，主要耗在 604MB 库上的 fts 计数 10.5s 与孤儿清理 4.3s）；fts 版本升级仍同步阻塞以保搜索可用，维护耗时单独日志记录
 
 - 搜索超时修复：长词（≥3 字）的 FTS 查询改为 `FROM item_fts f CROSS JOIN item i ...` 让 FTS5 先出候选行；此前 `i.id in (select rowid from item_fts ...)` 在无 lib 过滤时被 SQLite 规划成扫描全部 17 万 item 并逐行探测 FTS，`q=AGMX-242` 无 lib 实测 8.5s、直查 SQL 超过 60s，修复后 0.005s；`/api/gaps/items` 同步修复（0.007s）
+
+- 停用库清理去重：`syncLibraries` 只处理仍启用、仍有 media_file 或 artwork 的行，已软删且清理过的历史行直接跳过；启动不再反复打印 `cleaned 160 items from disabled libraries`，sync 阶段降到 23ms，历史停用库 artwork 一次性清空
