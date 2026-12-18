@@ -1,11 +1,6 @@
 // @ts-nocheck
+import { $, esc, fmtDur, fmtBytes, fmtNum, fmtTime, api, toast } from "../../shared/src/index";
 /* ================= base helpers ================= */
-const $ = id => document.getElementById(id);
-const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const fmtDur = d => d == null ? "" : (d >= 60 ? (d/60).toFixed(1) + "m" : d.toFixed(1) + "s");
-const fmtBytes = b => { if (b == null) return "—"; const u = ["B","KB","MB","GB","TB"]; let i = 0, v = b; while (v >= 1024 && i < u.length - 1){ v /= 1024; i++; } return (i === 0 ? v : v.toFixed(1)) + " " + u[i]; };
-const fmtNum = n => n == null ? "—" : Number(n).toLocaleString("en-US");
-const fmtTime = s => s ? String(s).replace("T", " ").slice(5, 19) : "";
 /* ---------- 服务端登录 ---------- */
 (function(){
   const gate = $("loginGate"), form = $("loginForm"), err = $("lgErr");
@@ -32,13 +27,6 @@ const fmtTime = s => s ? String(s).replace("T", " ").slice(5, 19) : "";
     }
   });
 })();
-async function api(url, opt){ const r = await fetch(url, opt); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || d.error || ("HTTP " + r.status)); return d; }
-
-let toastTimer;
-function toast(msg, bad){
-  const t = $("toast"); t.textContent = msg; t.className = "toast show" + (bad ? " bad" : "");
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = "toast", 3000);
-}
 
 /* ================= state ================= */
 let STATS = {total:0, status:{}, missing:{}, today:{}};

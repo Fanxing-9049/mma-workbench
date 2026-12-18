@@ -71,6 +71,13 @@
 - 双跑结果：`/api/stats`、`/api/gaps/stats`、`/api/gaps/items`、`/api/home/*`、`/api/favorites`、`/api/play/history`、`/api/catalog/items`、`/api/emby/detail`、`/api/emby/play` 的条数/字段与 v1 一致
 - 切换：备份 v1 二进制为 `/vol1/hermes/tools/mma-go-standalone.v1.01.15.bak`，部署 v2 二进制并重启 `mma-9216`（同一 `mma.yaml`）
 
+## Phase 6 前端模块化（进行中）
+
+- 新增 `web/shared/src`：`dom.ts`（$）、`format.ts`（esc/fmt*）、`api.ts`（带 timeout 的统一请求）、`toast.ts`，viewer/admin 共用
+- 后台 `web/admin/src/gaps.ts`：将查缺补漏工作台（状态、统计、批量重刮、任务轮询、列表渲染）从 `legacy.ts` 抽出为独立模块；通过 `initGaps({ currentPage, ensureLibs, getLibs, openDetail })` 注入外部依赖，避免与 `legacy.ts` 循环依赖
+- 验证：`npm run build`、`tsc --noEmit` 通过；19335 临时实例后台 `/admin` → 查缺补漏页正常加载 31 行条目与统计
+- 未发布新版本，9216 暂未重新部署本步改动
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |
