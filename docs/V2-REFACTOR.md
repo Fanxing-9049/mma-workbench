@@ -112,6 +112,9 @@
 - 新增 `web/viewer/src/actresses.ts`（约 37 行，`A` 状态、`renderActresses`/`loadActresses`）与 `web/viewer/src/data.ts`（约 21 行，`renderData`，`initData` 注入 `setCfg`/`renderTopDisk`/`diskHtml`）
 - `web/viewer/src/legacy.ts` 从约 865 行降到约 809 行
 - 验证：19335 临时实例 `#/actresses` 正常（共 34,192 位，首屏列表正常）；`#/data` 正常（存储空间 446.6 GB / 889.7 GB、路径映射表正常）；页面无应用报错
+- 新增 `web/viewer/src/settings.ts`（约 60 行）：`CFG_NAMES`、`featPanelHtml`、`renderSettings`；`initSettings` 注入 capabilities/stats 读写、`applyCapabilities`、`currentPage`、`ensureLibs`、`libManagerHtml`、`wireLibManager`、`mdcPages`
+- `web/viewer/src/legacy.ts` 从约 809 行降到约 754 行
+- 验证：19335 临时实例 `#/settings` 正常渲染运行信息（v1.01.15、配置文件路径）、功能开关、媒体库管理（共 31 个）、添加媒体库，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
