@@ -490,7 +490,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	if se, ok := catalogFolderSeason(filepath.ToSlash(relDir) + "/x"); ok {
 		itemSeason = se
 	}
-	seriesKey := catalogSeriesKey(title, relDir)
+	seriesKey := catalogSeriesKeyForItem(title, relDir)
 
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()

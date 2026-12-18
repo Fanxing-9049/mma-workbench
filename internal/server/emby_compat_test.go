@@ -1,0 +1,212 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
+
+func embyTestReq(t *testing.T, method, url, token string, body any, headers map[string]string) (int, map[string]any, http.Header, []byte) {
+	t.Helper()
+	var rd *bytes.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	} else {
+		rd = bytes.NewReader(nil)
+	}
+	req, err := http.NewRequest(method, url, rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if token != "" {
+		req.Header.Set("X-Emby-Token", token)
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(buf.Bytes(), &out)
+	return resp.StatusCode, out, resp.Header, buf.Bytes()
+}
+
+func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Public endpoints need no token.
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Info/Public", "", nil, nil); code != 200 {
+		t.Fatalf("System/Info/Public = %d", code)
+	}
+	if code, _, _, body := embyTestReq(t, "GET", ts.URL+"/emby/System/Ping", "", nil, nil); code != 200 || string(body) != "Emby Server" {
+		t.Fatalf("System/Ping = %d %q", code, body)
+	}
+	if code, out, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/Public", "", nil, nil); code != 200 {
+		t.Fatalf("Users/Public = %d %v", code, out)
+	}
+
+	// Login uses MMA credentials and returns an Emby AccessToken.
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, map[string]string{"X-Emby-Device-Id": "test-device", "X-Emby-Client": "go-test"})
+	if code != 200 {
+		t.Fatalf("AuthenticateByName = %d %v", code, login)
+	}
+	tok, _ := login["AccessToken"].(string)
+	user, _ := login["User"].(map[string]any)
+	uid, _ := user["Id"].(string)
+	if tok == "" || uid == "" {
+		t.Fatalf("login missing token/user: %#v", login)
+	}
+
+	// Unauthenticated protected endpoint must be rejected.
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Views", "", nil, nil); code != 401 {
+		t.Fatalf("Views without token = %d, want 401", code)
+	}
+	code, views, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Views", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Views = %d %v", code, views)
+	}
+	viewItems, _ := views["Items"].([]any)
+	if len(viewItems) != 2 {
+		t.Fatalf("Views items = %d, want 2", len(viewItems))
+	}
+
+	// Library top-level list returns Series entries.
+	code, list, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=50", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Items = %d %v", code, list)
+	}
+	items, _ := list["Items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("Items = %d, want 2: %#v", len(items), list)
+	}
+	first, _ := items[0].(map[string]any)
+	seriesID, _ := first["Id"].(string)
+	if seriesID == "" || first["Type"] != "Series" {
+		t.Fatalf("first item = %#v", first)
+	}
+
+	// Series -> Seasons -> Episodes.
+	code, seasons, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Shows/"+seriesID+"/Seasons", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Seasons = %d %v", code, seasons)
+	}
+	seasonItems, _ := seasons["Items"].([]any)
+	if len(seasonItems) != 1 {
+		t.Fatalf("Seasons = %d, want 1", len(seasonItems))
+	}
+	code, eps, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Shows/"+seriesID+"/Episodes", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Episodes = %d %v", code, eps)
+	}
+	epItems, _ := eps["Items"].([]any)
+	if len(epItems) != 1 {
+		t.Fatalf("Episodes = %d, want 1", len(epItems))
+	}
+	ep, _ := epItems[0].(map[string]any)
+	epID, _ := ep["Id"].(string)
+	if epID == "" || ep["Type"] != "Episode" {
+		t.Fatalf("episode = %#v", ep)
+	}
+
+	// Detail and PlaybackInfo.
+	if code, detail, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Items/"+epID, tok, nil, nil); code != 200 || detail["Type"] != "Episode" {
+		t.Fatalf("Episode detail = %d %v", code, detail)
+	}
+	code, pi, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Items/"+epID+"/PlaybackInfo", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("PlaybackInfo = %d %v", code, pi)
+	}
+	sources, _ := pi["MediaSources"].([]any)
+	if len(sources) != 1 {
+		t.Fatalf("MediaSources = %d, want 1", len(sources))
+	}
+	src, _ := sources[0].(map[string]any)
+	if src["SupportsDirectPlay"] != true || src["SupportsTranscoding"] != false {
+		t.Fatalf("MediaSource = %#v", src)
+	}
+
+	// Range stream through the Emby path.
+	req, _ := http.NewRequest("GET", ts.URL+"/emby/Videos/"+epID+"/stream?Static=true", nil)
+	req.Header.Set("X-Emby-Token", tok)
+	req.Header.Set("Range", "bytes=0-0")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := new(bytes.Buffer)
+	_, _ = buf.ReadFrom(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusPartialContent || buf.Len() != 1 {
+		t.Fatalf("stream = %d len=%d body=%q", resp.StatusCode, buf.Len(), buf.String())
+	}
+
+	// Progress reporting writes play_progress for the Emby user.
+	code, _, _, _ = embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing", tok, map[string]any{
+		"ItemId": epID, "PositionTicks": int64(5_000_000), "MediaSourceId": src["Id"],
+	}, nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("Sessions/Playing = %d", code)
+	}
+	var pos int64
+	_ = srv.cat.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=(select id from item where public_id=(select public_id from item where title='剧A' limit 1)) and media_file_id=(select id from media_file where host_path like '%剧A%S01E01.mp4' limit 1) and user_key=?", uid).Scan(&pos)
+	if pos != 500 {
+		t.Fatalf("play_progress position_ms = %d, want 500", pos)
+	}
+	code, _, _, _ = embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing/Stopped", tok, map[string]any{"ItemId": epID}, nil)
+	if code != http.StatusNoContent {
+		t.Fatalf("Sessions/Playing/Stopped = %d", code)
+	}
+}
+
+func TestEmbyCompatImageAndFormLogin(t *testing.T) {
+	srv, _ := setupCatalogTestServer(t, false)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	// Auth is disabled in this fixture; browse and image should work without a token.
+	code, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+	if code != 200 {
+		t.Fatalf("catalog items = %d", code)
+	}
+	items := page["items"].([]any)
+	pub := ""
+	for _, x := range items {
+		it := x.(map[string]any)
+		if it["has_poster"] == true {
+			pub = it["id"].(string)
+			break
+		}
+	}
+	if pub == "" {
+		t.Fatal("no item with poster in test fixture")
+	}
+	if code, _, hdr, _ := embyTestReq(t, "GET", ts.URL+"/emby/Items/mv_"+pub+"/Images/Primary", "", nil, nil); code != 200 || len(hdr.Get("Content-Type")) == 0 {
+		t.Fatalf("Primary image = %d %v", code, hdr)
+	}
+	// Form-encoded login path (Emby for iOS style) should not crash and should reject empty creds.
+	req, _ := http.NewRequest("POST", ts.URL+"/emby/Users/AuthenticateByName", bytes.NewBufferString("Username=nobody&Pw=bad"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 401 {
+		t.Fatalf("form login bad creds = %d, want 401", resp.StatusCode)
+	}
+}

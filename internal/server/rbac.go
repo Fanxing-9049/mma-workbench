@@ -725,6 +725,32 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		p := r.URL.Path
+		if ep, isEmby := normalizeEmbyPath(p); isEmby {
+			if embyPublicPath(ep) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			tok := embyTokenFromRequest(r)
+			var u *AuthUser
+			if tok != "" {
+				u = s.embyUserByToken(tok)
+			}
+			if s.authEnabled() {
+				if u == nil {
+					writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+					return
+				}
+				if !u.Can(permEmbyAccess) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					return
+				}
+				r = withAuthUser(r, u)
+			} else if u != nil {
+				r = withAuthUser(r, u)
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
 		switch {
 		case p == "/healthz", p == "/api/login", p == "/api/me", p == "/api/logout":
 			next.ServeHTTP(w, r)

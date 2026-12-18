@@ -7,6 +7,18 @@ import (
 	"testing"
 )
 
+func TestCatalogSeriesKeyForSeasonFolder(t *testing.T) {
+	if got := catalogSeriesTitle("第 1 季", "沧元图 (2023)/Season 1"); got != "沧元图 (2023)" {
+		t.Fatalf("series title = %q", got)
+	}
+	if got := catalogSeriesKeyForItem("第 1 季", "沧元图 (2023)/Specials"); got != "沧元图 (2023)" {
+		t.Fatalf("series key = %q", got)
+	}
+	if got := catalogSeriesKeyForItem("某剧 第二季", "某剧 第二季"); got != "某剧" {
+		t.Fatalf("season suffix key = %q", got)
+	}
+}
+
 func TestCatalogV2DerivedFieldsAndEmptyScanProtection(t *testing.T) {
 	srv, libRoot := setupCatalogTestServer(t, false)
 	c := srv.cat

@@ -1,0 +1,1360 @@
+package server
+
+import (
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+const embyCompatVersion = "10.8.13"
+
+// normalizeEmbyPath strips /emby prefixes and reports whether the request is
+// an Emby compatibility path (either /emby/... or a root-level Emby route).
+func normalizeEmbyPath(raw string) (string, bool) {
+	p := path.Clean("/" + strings.TrimLeft(raw, "/"))
+	was := false
+	for strings.HasPrefix(p, "/emby/") || p == "/emby" {
+		was = true
+		p = strings.TrimPrefix(p, "/emby")
+		if p == "" {
+			p = "/"
+		}
+	}
+	if !was {
+		switch {
+		case p == "/Items", strings.HasPrefix(p, "/Items/"),
+			strings.HasPrefix(p, "/Users/"), strings.HasPrefix(p, "/System/"),
+			strings.HasPrefix(p, "/Videos/"), strings.HasPrefix(p, "/Shows/"),
+			strings.HasPrefix(p, "/Sessions/"):
+			was = true
+		}
+	}
+	return p, was
+}
+
+func embyPublicPath(p string) bool {
+	switch p {
+	case "/System/Ping", "/System/Info/Public", "/System/Info", "/Users/Public", "/Users/AuthenticateByName":
+		return true
+	}
+	return false
+}
+
+func embyTokenFromRequest(r *http.Request) string {
+	for _, h := range []string{"X-Emby-Token", "X-MediaBrowser-Token", "X-Emby-Api-Key"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			return v
+		}
+	}
+	for _, h := range []string{"X-Emby-Authorization", "Authorization"} {
+		v := strings.TrimSpace(r.Header.Get(h))
+		if v == "" {
+			continue
+		}
+		low := strings.ToLower(v)
+		if i := strings.Index(low, "token="); i >= 0 {
+			rest := strings.TrimLeft(v[i+len("token="):], " \"")
+			if j := strings.IndexAny(rest, "\","); j >= 0 {
+				rest = rest[:j]
+			}
+			rest = strings.TrimSpace(rest)
+			if rest != "" {
+				return rest
+			}
+		}
+	}
+	q := r.URL.Query()
+	for _, k := range []string{"api_key", "X-Emby-Token", "x-emby-token"} {
+		if v := strings.TrimSpace(q.Get(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (s *Server) embyUserByToken(tok string) *AuthUser {
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return nil
+	}
+	st := s.ensureAuthStore()
+	if st == nil || st.db == nil {
+		return nil
+	}
+	now := time.Now().Unix()
+	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
+		from session_token t join users u on u.id=t.user_id left join role r on r.id=u.role_id
+		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, sessionHash(tok), now)
+	u, err := scanAuthUser(st.db, row)
+	if err != nil {
+		return nil
+	}
+	_, _ = st.db.Exec(`update session_token set last_seen_at=? where token_hash=?`, now, sessionHash(tok))
+	return u
+}
+
+func (s *Server) embyCompatServerID() string {
+	sum := sha1.Sum([]byte("mma|" + s.stateDBPath()))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *Server) embyUserDTO(u *AuthUser) map[string]any {
+	if u == nil {
+		return map[string]any{}
+	}
+	admin := u.IsOwner || u.IsAdmin
+	return map[string]any{
+		"Id": u.ID, "Name": u.Username, "DisplayName": catFirst(u.DisplayName, u.Username),
+		"HasPassword": true, "ServerId": s.embyCompatServerID(),
+		"PrimaryImageTag": "",
+		"Policy": map[string]any{
+			"IsAdministrator": admin, "IsHidden": false, "IsDisabled": !u.Enabled,
+			"EnableAllFolders": admin, "EnabledFolders": []string{},
+			"EnableRemoteControlOfOtherUsers": false, "EnableSharedDeviceControl": false,
+			"EnableAllDevices": true, "EnableContentDownloading": true,
+		},
+		"Configuration": map[string]any{"PlayDefaultAudioTrack": true, "SubtitleLanguagePreference": "chi"},
+	}
+}
+
+func embyCORS(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin != "" {
+		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Allow-Credentials", "true")
+		w.Header().Set("Vary", "Origin")
+	}
+	w.Header().Set("Access-Control-Allow-Private-Network", "true")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Emby-Token, X-Emby-Authorization, X-MediaBrowser-Token, X-Emby-Api-Key, Authorization, Range")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
+}
+
+func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep string) {
+	if embyCORS(w, r) {
+		return
+	}
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !s.authEnabled() {
+		// no auth: handlers behave as owner
+	}
+	switch {
+	case ep == "/System/Ping":
+		if r.Method != http.MethodGet && r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			return
+		}
+		writeText(w, 200, "Emby Server")
+		return
+	case ep == "/System/Info/Public" || ep == "/System/Info":
+		s.embySystemInfo(w, r)
+		return
+	case ep == "/Users/Public":
+		writeJSON(w, 200, []any{})
+		return
+	case ep == "/Users/AuthenticateByName":
+		s.embyAuthenticate(w, r)
+		return
+	case ep == "/Sessions/Playing" || ep == "/Sessions/Playing/Progress" || ep == "/Sessions/Playing/Stopped":
+		s.embySessionProgress(w, r, ep)
+		return
+	case ep == "/Items":
+		s.embyItemsList(w, r, "")
+		return
+	case strings.HasPrefix(ep, "/Items/"):
+		s.embyItemsRoute(w, r, strings.TrimPrefix(ep, "/Items/"))
+		return
+	case strings.HasPrefix(ep, "/Videos/"):
+		s.embyVideosRoute(w, r, strings.TrimPrefix(ep, "/Videos/"))
+		return
+	case strings.HasPrefix(ep, "/Users/"):
+		s.embyUsersRoute(w, r, strings.TrimPrefix(ep, "/Users/"))
+		return
+	case strings.HasPrefix(ep, "/Shows/"):
+		s.embyShowsRoute(w, r, strings.TrimPrefix(ep, "/Shows/"))
+		return
+	}
+	writeJSON(w, 404, map[string]any{"error": "not found"})
+}
+
+func (s *Server) embySystemInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"Id": s.embyCompatServerID(), "ServerName": "MMA", "Version": embyCompatVersion,
+		"ProductName": "Emby Server", "OperatingSystem": "Linux", "StartupWizardCompleted": true,
+		"LocalAddress": "", "WanAddress": "", "HasPendingRestart": false,
+	})
+}
+
+func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	}
+	body, tooBig := readBody(r, 8192)
+	if tooBig {
+		writeJSON(w, 413, map[string]any{"error": "too large"})
+		return
+	}
+	username, pw := "", ""
+	ctype := strings.ToLower(r.Header.Get("Content-Type"))
+	if strings.Contains(ctype, "application/x-www-form-urlencoded") {
+		vals, _ := url.ParseQuery(string(body))
+		username = catFirst(vals.Get("Username"), vals.Get("username"), vals.Get("user"))
+		pw = catFirst(vals.Get("Pw"), vals.Get("pw"), vals.Get("Password"), vals.Get("pass"))
+	} else {
+		m, ok := parseJSONBody(body)
+		if !ok {
+			m = map[string]any{}
+		}
+		pick := func(keys ...string) string {
+			for _, k := range keys {
+				if v, ok := m[k].(string); ok && v != "" {
+					return v
+				}
+			}
+			return ""
+		}
+		username = pick("Username", "username", "user")
+		pw = pick("Pw", "pw", "Password", "password", "pass")
+	}
+	if username == "" {
+		username = catFirst(r.URL.Query().Get("Username"), r.URL.Query().Get("user"))
+		pw = catFirst(pw, r.URL.Query().Get("Pw"), r.URL.Query().Get("pass"))
+	}
+	st := s.ensureAuthStore()
+	if st == nil || st.db == nil {
+		writeJSON(w, 500, map[string]any{"error": "state db unavailable"})
+		return
+	}
+	u, hash, err := s.userByUsername(st.db, username)
+	if err != nil || u == nil || !u.Enabled {
+		time.Sleep(150 * time.Millisecond)
+		s.audit(r, nil, "login_failed", "user", strings.TrimSpace(username), "emby unknown or disabled user")
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil {
+		time.Sleep(150 * time.Millisecond)
+		s.audit(r, nil, "login_failed", "user", u.ID, "emby bad password")
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
+		return
+	}
+	devID := catFirst(r.Header.Get("X-Emby-Device-Id"), r.Header.Get("X-Emby-DeviceId"))
+	devName := catFirst(r.Header.Get("X-Emby-Device-Name"), r.Header.Get("X-Emby-Device"), r.UserAgent())
+	client := catFirst(r.Header.Get("X-Emby-Client"), "Emby Compat")
+	tok, err := s.createSession(st.db, u, "emby", devID, devName, client)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": "session create failed"})
+		return
+	}
+	now := time.Now().Unix()
+	_, _ = st.db.Exec(`update users set last_login_at=?, updated_at=? where id=?`, now, now, u.ID)
+	s.audit(r, u, "login", "user", u.ID, "emby login")
+	writeJSON(w, 200, map[string]any{
+		"AccessToken": tok,
+		"ServerId":    s.embyCompatServerID(),
+		"User":        s.embyUserDTO(u),
+		"SessionInfo": map[string]any{
+			"Id": newOpaqueID(), "UserId": u.ID, "UserName": u.Username,
+			"DeviceId": devID, "DeviceName": devName, "Client": client,
+			"PlayableMediaTypes": []string{"Video"}, "SupportedCommands": []string{"Play", "Pause", "Stop", "Seek"},
+		},
+	})
+}
+
+func (s *Server) embyRequireAuth(w http.ResponseWriter, r *http.Request) bool {
+	if !s.authEnabled() {
+		return true
+	}
+	u := currentAuthUser(r)
+	if u == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		return false
+	}
+	if !u.Can(permEmbyAccess) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		return false
+	}
+	return true
+}
+
+func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	uid := parts[0]
+	if uid == "Me" {
+		if u := currentAuthUser(r); u != nil {
+			uid = u.ID
+		}
+	}
+	if len(parts) == 1 {
+		u := currentAuthUser(r)
+		if u == nil || (u.ID != uid && !u.IsAdmin && !u.IsOwner) {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		writeJSON(w, 200, s.embyUserDTO(u))
+		return
+	}
+	sub := strings.Join(parts[1:], "/")
+	switch {
+	case sub == "Views":
+		s.embyViews(w, r)
+	case sub == "Items":
+		s.embyItemsList(w, r, "")
+	case sub == "Items/Latest":
+		s.embyLatest(w, r)
+	case sub == "Items/Resume":
+		s.embyResume(w, r)
+	case strings.HasPrefix(sub, "Items/"):
+		s.embyItemsRoute(w, r, strings.TrimPrefix(sub, "Items/"))
+	case sub == "FavoriteItems":
+		s.embyFavoriteItems(w, r)
+	default:
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+	}
+}
+
+func (s *Server) embyViews(w http.ResponseWriter, r *http.Request) {
+	c := s.catUsable()
+	libs := s.filteredLibraries(r)
+	out := []map[string]any{}
+	for _, l := range libs {
+		pid := ""
+		if c != nil {
+			if rows := c.queryMaps("select public_id from library where name=? limit 1", l.Name); len(rows) > 0 {
+				pid = mapStr(rows[0], "public_id")
+			}
+		}
+		if pid == "" {
+			pid = embyLibID(l.Name)
+		}
+		out = append(out, map[string]any{
+			"Name": l.Name, "Id": "lib_" + pid, "Guid": "",
+			"Type": "CollectionFolder", "CollectionType": "movies",
+			"ServerId": s.embyCompatServerID(), "ImageTags": map[string]any{}, "BackdropImageTags": []string{},
+		})
+	}
+	writeJSON(w, 200, map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0, "HasMore": false})
+}
+
+func embyLibID(name string) string {
+	sum := sha1.Sum([]byte("lib|" + name))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (s *Server) embyLibNameByPublicID(pid string) string {
+	c := s.catUsable()
+	if c == nil || pid == "" {
+		return ""
+	}
+	if rows := c.queryMaps("select name from library where public_id=? limit 1", pid); len(rows) > 0 {
+		return mapStr(rows[0], "name")
+	}
+	return ""
+}
+
+func (s *Server) embyLibPublicID(name string) string {
+	c := s.catUsable()
+	if c == nil || name == "" {
+		return ""
+	}
+	if rows := c.queryMaps("select public_id from library where name=? limit 1", name); len(rows) > 0 {
+		return mapStr(rows[0], "public_id")
+	}
+	return ""
+}
+
+func (s *Server) embyUsersRoutePlaceholder() {}
+
+func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	if parent == "" {
+		parent = q.Get("ParentId")
+	}
+	start := parseLimit(q.Get("StartIndex"), 0)
+	if start < 0 {
+		start = 0
+	}
+	limit := parseLimit(q.Get("Limit"), 50)
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	types := strings.ToLower(q.Get("IncludeItemTypes"))
+	term := strings.TrimSpace(catFirst(q.Get("SearchTerm"), q.Get("NameStartsWith"), q.Get("q")))
+	libName := ""
+	if strings.HasPrefix(parent, "lib_") {
+		libName = s.embyLibNameByPublicID(strings.TrimPrefix(parent, "lib_"))
+	}
+	if strings.HasPrefix(parent, "sr_") {
+		s.embySeriesChildren(w, r, parent, start, limit)
+		return
+	}
+	if strings.HasPrefix(parent, "se_") {
+		s.embySeasonEpisodes(w, r, strings.TrimPrefix(parent, "se_"), start, limit)
+		return
+	}
+	rows := s.embyQueryRows(r, libName, term, "", "i.sort_title, i.id")
+	if strings.Contains(types, "episode") {
+		eps := []map[string]any{}
+		for _, row := range rows {
+			if mapInt64Must(row, "ec") == 0 {
+				continue
+			}
+			for _, ep := range s.embyEpisodesForItem(row, r) {
+				eps = append(eps, ep)
+			}
+		}
+		sort.SliceStable(eps, func(i, j int) bool {
+			ni, _ := eps[i]["Name"].(string)
+			nj, _ := eps[j]["Name"].(string)
+			return strings.ToLower(ni) < strings.ToLower(nj)
+		})
+		writeJSON(w, 200, embyPage(eps, start, limit))
+		return
+	}
+	all := []map[string]any{}
+	if types == "" || strings.Contains(types, "movie") {
+		for _, row := range rows {
+			if mapInt64Must(row, "ec") == 0 {
+				all = append(all, s.embyMovieDTO(row, r))
+			}
+		}
+	}
+	if types == "" || strings.Contains(types, "series") {
+		for _, g := range embyGroupSeries(rows) {
+			all = append(all, s.embySeriesDTO(g, r))
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		ni, _ := all[i]["SortName"].(string)
+		nj, _ := all[j]["SortName"].(string)
+		if ni == nj {
+			ni, _ = all[i]["Name"].(string)
+			nj, _ = all[j]["Name"].(string)
+		}
+		return strings.ToLower(ni) < strings.ToLower(nj)
+	})
+	writeJSON(w, 200, embyPage(all, start, limit))
+}
+
+func embyPage(items []map[string]any, start, limit int) map[string]any {
+	total := len(items)
+	if start > total {
+		start = total
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	page := items[start:end]
+	if page == nil {
+		page = []map[string]any{}
+	}
+	return map[string]any{"Items": page, "TotalRecordCount": total, "StartIndex": start, "HasMore": end < total}
+}
+
+func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order string) []map[string]any {
+	c := s.catUsable()
+	if c == nil || c.db == nil {
+		return nil
+	}
+	where := []string{"i.deleted_at=0", "l.enabled=1"}
+	args := []any{}
+	if libName != "" {
+		where = append(where, "l.name=?")
+		args = append(args, libName)
+	}
+	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
+	if term != "" {
+		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
+		where = append(where, "(i.title like ? or i.num like ?)")
+		args = append(args, like, like)
+	}
+	if only == "movie" {
+		where = append(where, "coalesce(m.ec,0)=0")
+	} else if only == "series" {
+		where = append(where, "coalesce(m.ec,0)>0")
+	}
+	if order == "" {
+		order = "i.sort_title, i.id"
+	}
+	q := `select i.id,i.public_id,i.title,i.sort_title,i.num,i.year,i.premiere_date,i.overview,i.genres,i.has_poster,i.poster_ver,i.rel_dir,i.series_key,i.season_no,i.nfo_mtime,
+		l.name as lib, l.public_id as lib_pid, coalesce(m.mc,0) as mc, coalesce(m.ec,0) as ec
+		from item i join library l on l.id=i.library_id
+		left join (select item_id,count(*) as mc,sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
+		where ` + strings.Join(where, " and ") + ` order by ` + order
+	return c.queryMaps(q, args...)
+}
+
+func (s *Server) embyRowByPublic(pub string) map[string]any {
+	c := s.catUsable()
+	if c == nil || pub == "" {
+		return nil
+	}
+	rows := c.queryMaps(`select i.*, l.name as lib, l.public_id as lib_pid,
+		(select count(*) from media_file mf where mf.item_id=i.id) as mc,
+		(select coalesce(sum(case when mf.episode_no>0 then 1 else 0 end),0) from media_file mf where mf.item_id=i.id) as ec
+		from item i join library l on l.id=i.library_id where i.public_id=? and i.deleted_at=0 limit 1`, pub)
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows[0]
+}
+
+func embySeriesKeyOf(row map[string]any) string {
+	if k := strings.TrimSpace(mapStr(row, "series_key")); k != "" {
+		return k
+	}
+	return catalogSeriesKeyForItem(mapStr(row, "title"), mapStr(row, "rel_dir"))
+}
+
+func embySeriesNameOf(row map[string]any) string {
+	return catalogSeriesTitle(mapStr(row, "title"), mapStr(row, "rel_dir"))
+}
+
+func embySeriesID(lib, key string) string {
+	return "sr_" + base64.RawURLEncoding.EncodeToString([]byte(lib+"\x00"+key))
+}
+
+func embyParseSeriesID(id string) (lib, key string, ok bool) {
+	if !strings.HasPrefix(id, "sr_") {
+		return "", "", false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(id, "sr_"))
+	if err != nil {
+		return "", "", false
+	}
+	parts := strings.SplitN(string(b), "\x00", 2)
+	if len(parts) != 2 {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
+}
+
+func (s *Server) embySeriesRows(r *http.Request, lib, key string) []map[string]any {
+	c := s.catUsable()
+	if c == nil || key == "" {
+		return nil
+	}
+	where := []string{"i.deleted_at=0", "l.enabled=1", "i.series_key=?", "l.name=?"}
+	args := []any{key, lib}
+	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
+	rows := c.queryMaps(`select i.*, l.name as lib, l.public_id as lib_pid,
+		(select count(*) from media_file mf where mf.item_id=i.id) as mc,
+		(select coalesce(sum(case when mf.episode_no>0 then 1 else 0 end),0) from media_file mf where mf.item_id=i.id) as ec
+		from item i join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by i.season_no, i.id`, args...)
+	return rows
+}
+
+type embySeriesGroup struct {
+	key  string
+	rows []map[string]any
+}
+
+func embyGroupSeries(rows []map[string]any) []embySeriesGroup {
+	idx := map[string]int{}
+	out := []embySeriesGroup{}
+	for _, row := range rows {
+		if mapInt64Must(row, "ec") == 0 {
+			continue
+		}
+		lib := mapStr(row, "lib")
+		key := embySeriesKeyOf(row)
+		gk := lib + "\x00" + key
+		if i, ok := idx[gk]; ok {
+			out[i].rows = append(out[i].rows, row)
+			continue
+		}
+		idx[gk] = len(out)
+		out = append(out, embySeriesGroup{key: gk, rows: []map[string]any{row}})
+	}
+	return out
+}
+
+func (s *Server) embyImageTag(row map[string]any) string {
+	v := mapInt64Must(row, "poster_ver")
+	if v == 0 {
+		v = 1
+	}
+	return strconv.FormatInt(v, 10)
+}
+
+func (s *Server) embySeriesDTO(g embySeriesGroup, r *http.Request) map[string]any {
+	rows := g.rows
+	sort.SliceStable(rows, func(i, j int) bool {
+		si, sj := mapInt64Must(rows[i], "season_no"), mapInt64Must(rows[j], "season_no")
+		if si == sj {
+			return mapInt64Must(rows[i], "id") < mapInt64Must(rows[j], "id")
+		}
+		return si < sj
+	})
+	rep := rows[0]
+	lib := mapStr(rep, "lib")
+	key := embySeriesKeyOf(rep)
+	sid := embySeriesID(lib, key)
+	episodes := 0
+	for _, row := range rows {
+		episodes += int(mapInt64Must(row, "ec"))
+	}
+	year, _ := mapInt64(rep, "year")
+	sname := embySeriesNameOf(rep)
+	out := map[string]any{
+		"Name": sname, "SortName": sname,
+		"Id": sid, "Type": "Series", "ServerId": s.embyCompatServerID(),
+		"LibraryId": "lib_" + catFirst(mapStr(rep, "lib_pid"), embyLibID(lib)),
+		"Overview":  mapStr(rep, "overview"), "Genres": jsonStrArr(mapStr(rep, "genres")),
+		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(rep, "premiere_date")),
+		"ChildCount": len(rows), "RecursiveItemCount": episodes,
+		"ImageTags": map[string]any{"Primary": s.embyImageTag(rep)}, "BackdropImageTags": []string{},
+		"UserData": map[string]any{"PlayedPercentage": 0, "UnplayedItemCount": 0, "Played": false},
+	}
+	return out
+}
+
+func embyDate(unix int64) string {
+	if unix <= 0 {
+		return ""
+	}
+	return time.Unix(unix, 0).Format("2006-01-02T15:04:05.0000000Z")
+}
+
+func (s *Server) embySeasonDTO(row map[string]any, r *http.Request) map[string]any {
+	lib := mapStr(row, "lib")
+	key := embySeriesKeyOf(row)
+	sid := embySeriesID(lib, key)
+	season := int(mapInt64Must(row, "season_no"))
+	if season <= 0 {
+		season = 1
+	}
+	return map[string]any{
+		"Name": fmt.Sprintf("Season %d", season), "SortName": fmt.Sprintf("Season %d", season),
+		"Id": "se_" + mapStr(row, "public_id"), "Type": "Season", "ServerId": s.embyCompatServerID(),
+		"SeriesId": sid, "SeriesName": embySeriesNameOf(row), "IndexNumber": season,
+		"ParentId": sid, "LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
+		"Overview": mapStr(row, "overview"), "ProductionYear": mapInt64Must(row, "year"),
+		"ChildCount": mapInt64Must(row, "ec"), "RecursiveItemCount": mapInt64Must(row, "ec"),
+		"ImageTags": map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
+		"UserData": map[string]any{"PlayedPercentage": 0, "Played": false},
+	}
+}
+
+func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]any {
+	lib := mapStr(row, "lib")
+	year, _ := mapInt64(row, "year")
+	return map[string]any{
+		"Name": mapStr(row, "title"), "SortName": catFirst(mapStr(row, "sort_title"), mapStr(row, "title")),
+		"Id": "mv_" + mapStr(row, "public_id"), "Type": "Movie", "ServerId": s.embyCompatServerID(),
+		"LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
+		"Overview":  mapStr(row, "overview"), "Genres": jsonStrArr(mapStr(row, "genres")),
+		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(row, "premiere_date")),
+		"MediaSourceCount": mapInt64Must(row, "mc"),
+		"ImageTags":        map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
+		"UserData": map[string]any{"Played": false, "PlaybackPositionTicks": 0},
+	}
+}
+
+func (s *Server) embyEpisodeDTO(item map[string]any, file map[string]any, r *http.Request) map[string]any {
+	pub := mapStr(item, "public_id")
+	fid := mapInt64Must(file, "id")
+	lib := mapStr(item, "lib")
+	key := embySeriesKeyOf(item)
+	sid := embySeriesID(lib, key)
+	season := int(mapInt64Must(file, "season_no"))
+	if season <= 0 {
+		season = int(mapInt64Must(item, "season_no"))
+	}
+	if season <= 0 {
+		season = 1
+	}
+	ep := int(mapInt64Must(file, "episode_no"))
+	userKey := s.reqUserKey(r)
+	ud := s.embyEpisodeUserData(mapInt64Must(item, "id"), fid, userKey)
+	name := catalogFileLabel(file, true)
+	if name == "" || name == "默认" {
+		name = fmt.Sprintf("Episode %d", ep)
+	}
+	return map[string]any{
+		"Name": name, "SortName": fmt.Sprintf("%04d", ep),
+		"Id": "ep_" + pub + "_" + strconv.FormatInt(fid, 10), "Type": "Episode", "ServerId": s.embyCompatServerID(),
+		"SeriesId": sid, "SeriesName": embySeriesNameOf(item), "SeasonId": "se_" + pub,
+		"SeasonName": fmt.Sprintf("Season %d", season), "IndexNumber": ep, "ParentIndexNumber": season,
+		"ParentId": "se_" + pub, "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
+		"Overview": mapStr(item, "overview"), "ProductionYear": mapInt64Must(item, "year"),
+		"MediaSourceCount": 1, "LocationType": "FileSystem",
+		"Container": strings.TrimPrefix(filepath.Ext(mapStr(file, "host_path")), "."),
+		"Size":      mapInt64Must(file, "size"),
+		"Path":      mapStr(file, "host_path"),
+		"ImageTags": map[string]any{"Primary": s.embyImageTag(item)}, "BackdropImageTags": []string{},
+		"UserData": ud,
+	}
+}
+
+func (s *Server) embyEpisodeUserData(itemID, fileID int64, userKey string) map[string]any {
+	out := map[string]any{"Played": false, "PlaybackPositionTicks": 0}
+	c := s.catUsable()
+	if c == nil {
+		return out
+	}
+	var played int64
+	_ = c.db.QueryRow("select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey).Scan(&played)
+	out["Played"] = played == 1
+	var pos int64
+	_ = c.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey).Scan(&pos)
+	out["PlaybackPositionTicks"] = pos * 10000
+	return out
+}
+
+func (s *Server) embyEpisodesForItem(item map[string]any, r *http.Request) []map[string]any {
+	itemID := mapInt64Must(item, "id")
+	files := s.catQueryMaps("select * from media_file where item_id=? order by season_no, episode_no, id", itemID)
+	out := []map[string]any{}
+	for _, f := range files {
+		if mapInt64Must(f, "episode_no") <= 0 {
+			continue
+		}
+		out = append(out, s.embyEpisodeDTO(item, f, r))
+	}
+	return out
+}
+
+func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	id := parts[0]
+	if len(parts) == 1 {
+		s.embyItemDetail(w, r, id)
+		return
+	}
+	sub := strings.Join(parts[1:], "/")
+	switch {
+	case sub == "PlaybackInfo":
+		s.embyPlaybackInfo(w, r, id)
+	case sub == "Download":
+		s.embyStream(w, r, id)
+	case strings.HasPrefix(sub, "Images/"):
+		kind := strings.TrimPrefix(sub, "Images/")
+		if i := strings.Index(kind, "/"); i >= 0 {
+			kind = kind[:i]
+		}
+		s.embyImage(w, r, id, kind)
+	default:
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+	}
+}
+
+func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	id := parts[0]
+	sub := ""
+	if len(parts) > 1 {
+		sub = strings.Join(parts[1:], "/")
+	}
+	switch {
+	case strings.HasPrefix(sub, "stream"):
+		s.embyStream(w, r, id)
+	case sub == "PlaybackInfo":
+		s.embyPlaybackInfo(w, r, id)
+	default:
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+	}
+}
+
+func (s *Server) embyShowsRoute(w http.ResponseWriter, r *http.Request, rest string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	parts := strings.Split(strings.Trim(rest, "/"), "/")
+	if len(parts) == 0 || parts[0] == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	if parts[0] == "NextUp" {
+		writeJSON(w, 200, map[string]any{"Items": []any{}, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
+		return
+	}
+	id := parts[0]
+	sub := ""
+	if len(parts) > 1 {
+		sub = strings.Join(parts[1:], "/")
+	}
+	switch sub {
+	case "Seasons":
+		s.embySeriesSeasons(w, r, id)
+	case "Episodes":
+		s.embySeriesEpisodes(w, r, id)
+	case "":
+		s.embyItemDetail(w, r, id)
+	default:
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+	}
+}
+
+func (s *Server) embySeriesSeasons(w http.ResponseWriter, r *http.Request, id string) {
+	lib, key, ok := embyParseSeriesID(id)
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "series not found"})
+		return
+	}
+	rows := s.embySeriesRows(r, lib, key)
+	out := []map[string]any{}
+	for _, row := range rows {
+		out = append(out, s.embySeasonDTO(row, r))
+	}
+	writeJSON(w, 200, map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0, "HasMore": false})
+}
+
+func (s *Server) embySeriesEpisodes(w http.ResponseWriter, r *http.Request, id string) {
+	lib, key, ok := embyParseSeriesID(id)
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "series not found"})
+		return
+	}
+	q := r.URL.Query()
+	start := parseLimit(q.Get("StartIndex"), 0)
+	limit := parseLimit(q.Get("Limit"), 100)
+	if limit <= 0 {
+		limit = 100
+	}
+	seasonID := strings.TrimPrefix(q.Get("SeasonId"), "se_")
+	rows := s.embySeriesRows(r, lib, key)
+	eps := []map[string]any{}
+	for _, row := range rows {
+		if seasonID != "" && mapStr(row, "public_id") != seasonID {
+			continue
+		}
+		eps = append(eps, s.embyEpisodesForItem(row, r)...)
+	}
+	sort.SliceStable(eps, func(i, j int) bool {
+		si, _ := eps[i]["ParentIndexNumber"].(int)
+		sj, _ := eps[j]["ParentIndexNumber"].(int)
+		if si == sj {
+			ei, _ := eps[i]["IndexNumber"].(int)
+			ej, _ := eps[j]["IndexNumber"].(int)
+			return ei < ej
+		}
+		return si < sj
+	})
+	writeJSON(w, 200, embyPage(eps, start, limit))
+}
+
+func (s *Server) embySeriesChildren(w http.ResponseWriter, r *http.Request, parent string, start, limit int) {
+	lib, key, ok := embyParseSeriesID(parent)
+	if !ok {
+		writeJSON(w, 200, embyPage([]map[string]any{}, start, limit))
+		return
+	}
+	rows := s.embySeriesRows(r, lib, key)
+	items := []map[string]any{}
+	for _, row := range rows {
+		items = append(items, s.embySeasonDTO(row, r))
+	}
+	writeJSON(w, 200, embyPage(items, start, limit))
+}
+
+func (s *Server) embySeasonEpisodes(w http.ResponseWriter, r *http.Request, pub string, start, limit int) {
+	row := s.embyRowByPublic(pub)
+	if row == nil {
+		writeJSON(w, 200, embyPage([]map[string]any{}, start, limit))
+		return
+	}
+	items := s.embyEpisodesForItem(row, r)
+	writeJSON(w, 200, embyPage(items, start, limit))
+}
+
+func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	switch {
+	case strings.HasPrefix(id, "sr_"):
+		lib, key, ok := embyParseSeriesID(id)
+		if !ok {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		rows := s.embySeriesRows(r, lib, key)
+		if len(rows) == 0 {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		g := embySeriesGroup{rows: rows}
+		writeJSON(w, 200, s.embySeriesDTO(g, r))
+		return
+	case strings.HasPrefix(id, "se_"):
+		pub := strings.TrimPrefix(id, "se_")
+		if s.denyItemAccess(w, r, pub, false) {
+			return
+		}
+		row := s.embyRowByPublic(pub)
+		if row == nil {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		writeJSON(w, 200, s.embySeasonDTO(row, r))
+		return
+	case strings.HasPrefix(id, "ep_"):
+		pub, fid, ok := embyParseEpisodeID(id)
+		if !ok {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		if s.denyItemAccess(w, r, pub, false) {
+			return
+		}
+		row := s.embyRowByPublic(pub)
+		if row == nil {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		files := s.catQueryMaps("select * from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(row, "id"))
+		if len(files) == 0 {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		dto := s.embyEpisodeDTO(row, files[0], r)
+		dto["MediaSources"] = s.embyMediaSources(r, id, pub, fid)
+		writeJSON(w, 200, dto)
+		return
+	default:
+		pub := strings.TrimPrefix(id, "mv_")
+		if s.denyItemAccess(w, r, pub, false) {
+			return
+		}
+		row := s.embyRowByPublic(pub)
+		if row == nil {
+			writeJSON(w, 404, map[string]any{"error": "not found"})
+			return
+		}
+		dto := s.embyMovieDTO(row, r)
+		dto["MediaSources"] = s.embyMediaSources(r, "mv_"+pub, pub, 0)
+		writeJSON(w, 200, dto)
+	}
+}
+
+func embyParseEpisodeID(id string) (pub string, fid int64, ok bool) {
+	rest := strings.TrimPrefix(id, "ep_")
+	i := strings.LastIndex(rest, "_")
+	if i <= 0 {
+		return "", 0, false
+	}
+	fid, err := strconv.ParseInt(rest[i+1:], 10, 64)
+	if err != nil || fid <= 0 {
+		return "", 0, false
+	}
+	return rest[:i], fid, true
+}
+
+func (s *Server) embyImage(w http.ResponseWriter, r *http.Request, id, kind string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	kindLow := strings.ToLower(kind)
+	pub := ""
+	switch {
+	case strings.HasPrefix(id, "sr_"):
+		lib, key, ok := embyParseSeriesID(id)
+		if ok {
+			rows := s.embySeriesRows(r, lib, key)
+			if len(rows) > 0 {
+				pub = mapStr(rows[0], "public_id")
+			}
+		}
+	case strings.HasPrefix(id, "ep_"):
+		pub, _, _ = embyParseEpisodeID(id)
+	case strings.HasPrefix(id, "se_"):
+		pub = strings.TrimPrefix(id, "se_")
+	case strings.HasPrefix(id, "mv_"):
+		pub = strings.TrimPrefix(id, "mv_")
+	default:
+		pub = id
+	}
+	if pub == "" {
+		writeText(w, 404, "not found")
+		return
+	}
+	if s.denyItemAccess(w, r, pub, false) {
+		return
+	}
+	if kindLow == "primary" || kindLow == "poster" {
+		s.handleCatalogPoster(w, r, pub, "")
+		return
+	}
+	if kindLow == "backdrop" || kindLow == "thumb" {
+		s.handleCatalogImage(w, r, pub, "backdrop")
+		return
+	}
+	writeText(w, 404, "not found")
+}
+
+func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	pub := ""
+	only := int64(0)
+	switch {
+	case strings.HasPrefix(id, "ep_"):
+		pub, only, _ = embyParseEpisodeID(id)
+	case strings.HasPrefix(id, "mv_"):
+		pub = strings.TrimPrefix(id, "mv_")
+	default:
+		pub = id
+	}
+	if pub == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	if s.denyItemAccess(w, r, pub, true) {
+		return
+	}
+	sources := s.embyMediaSources(r, id, pub, only)
+	writeJSON(w, 200, map[string]any{
+		"MediaSources": sources, "PlaySessionId": newOpaqueID(), "ErrorCode": "NoError",
+	})
+}
+
+func (s *Server) embyMediaSources(r *http.Request, embyID, pub string, onlyFileID int64) []map[string]any {
+	row := s.embyRowByPublic(pub)
+	if row == nil {
+		return []map[string]any{}
+	}
+	itemID := mapInt64Must(row, "id")
+	files := s.catQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
+	out := []map[string]any{}
+	tok := embyTokenFromRequest(r)
+	for _, f := range files {
+		fid := mapInt64Must(f, "id")
+		if onlyFileID > 0 && fid != onlyFileID {
+			continue
+		}
+		host := mapStr(f, "host_path")
+		pr := s.mediaProbeCached(fid, host)
+		container := strings.TrimPrefix(filepath.Ext(host), ".")
+		if container == "" {
+			container = pr.Container
+		}
+		streams := []map[string]any{}
+		if pr.VCodec != "" {
+			streams = append(streams, map[string]any{
+				"Type": "Video", "Index": 0, "Codec": pr.VCodec, "Tag": pr.CodecTag,
+				"Width": pr.Width, "Height": pr.Height, "DisplayTitle": pr.VCodec,
+				"IsDefault": true,
+			})
+		}
+		if pr.ACodec != "" {
+			streams = append(streams, map[string]any{
+				"Type": "Audio", "Index": 1, "Codec": pr.ACodec, "DisplayTitle": pr.ACodec,
+				"IsDefault": true,
+			})
+		}
+		streamURL := "/emby/Videos/" + url.PathEscape(embyID) + "/stream?Static=true&MediaSourceId=" + strconv.FormatInt(fid, 10)
+		if tok != "" {
+			streamURL += "&api_key=" + url.QueryEscape(tok)
+		}
+		out = append(out, map[string]any{
+			"Id": strconv.FormatInt(fid, 10), "Name": filepath.Base(host), "Path": host,
+			"Protocol": "File", "Type": "Default", "Container": container,
+			"Size": mapInt64Must(f, "size"), "Bitrate": pr.Bitrate,
+			"SupportsDirectPlay": true, "SupportsDirectStream": true, "SupportsTranscoding": false,
+			"DirectStreamUrl": streamURL,
+			"RunTimeTicks":    pr.DurationMs * 10000,
+			"MediaStreams":    streams,
+		})
+	}
+	return out
+}
+
+func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	pub, fid, ok := "", int64(0), false
+	switch {
+	case strings.HasPrefix(id, "ep_"):
+		pub, fid, ok = embyParseEpisodeID(id)
+	case strings.HasPrefix(id, "mv_"):
+		pub = strings.TrimPrefix(id, "mv_")
+		ok = true
+	default:
+		pub = id
+		ok = true
+	}
+	if !ok || pub == "" {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	if s.denyItemAccess(w, r, pub, true) {
+		return
+	}
+	q := r.URL.Query()
+	if fid == 0 {
+		if ms := strings.TrimSpace(q.Get("MediaSourceId")); ms != "" {
+			fid, _ = strconv.ParseInt(ms, 10, 64)
+		}
+	}
+	row := s.embyRowByPublic(pub)
+	if row == nil {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	itemID := mapInt64Must(row, "id")
+	var hp string
+	if fid > 0 {
+		if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, itemID); len(rows) > 0 {
+			hp = mapStr(rows[0], "host_path")
+		}
+	}
+	if hp == "" {
+		if rows := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemID); len(rows) > 0 {
+			hp = mapStr(rows[0], "host_path")
+		}
+	}
+	if hp == "" {
+		writeJSON(w, 404, map[string]any{"error": "no source"})
+		return
+	}
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		u := readStrm(hp)
+		if u == "" {
+			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			return
+		}
+		r2 := r.Clone(r.Context())
+		r2.URL = &url.URL{Path: "/api/emby/media", RawQuery: url.Values{"u": {u}}.Encode()}
+		s.handleEmbyMedia(w, r2)
+		return
+	}
+	r2 := r.Clone(r.Context())
+	r2.URL = &url.URL{Path: "/api/local/stream", RawQuery: url.Values{"p": {hp}}.Encode()}
+	s.handleLocalStream(w, r2)
+}
+
+func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	}
+	body, tooBig := readBody(r, 16384)
+	if tooBig {
+		writeJSON(w, 413, map[string]any{"error": "too large"})
+		return
+	}
+	m, ok := parseJSONBody(body)
+	if !ok {
+		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		return
+	}
+	get := func(keys ...string) any {
+		for _, k := range keys {
+			if v, ok := m[k]; ok && v != nil {
+				return v
+			}
+		}
+		return nil
+	}
+	itemID := strings.TrimSpace(fmt.Sprint(catFirst(fmt.Sprint(get("ItemId", "itemId")), "")))
+	if itemID == "<nil>" {
+		itemID = ""
+	}
+	ticks := int64(0)
+	switch v := get("PositionTicks", "positionTicks").(type) {
+	case float64:
+		ticks = int64(v)
+	case int64:
+		ticks = v
+	case string:
+		ticks, _ = strconv.ParseInt(v, 10, 64)
+	}
+	pub, fid, ok := "", int64(0), false
+	if strings.HasPrefix(itemID, "ep_") {
+		pub, fid, ok = embyParseEpisodeID(itemID)
+	} else if strings.HasPrefix(itemID, "mv_") {
+		pub = strings.TrimPrefix(itemID, "mv_")
+		ok = true
+	}
+	if !ok || pub == "" {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if !s.itemAccessAllowed(r, pub, true) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	row := s.embyRowByPublic(pub)
+	if row == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if fid == 0 {
+		if ms := strings.TrimSpace(fmt.Sprint(get("MediaSourceId", "mediaSourceId"))); ms != "" && ms != "<nil>" {
+			fid, _ = strconv.ParseInt(ms, 10, 64)
+		}
+	}
+	itemIDNum := mapInt64Must(row, "id")
+	var host string
+	if fid > 0 {
+		if rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, itemIDNum); len(rows) > 0 {
+			host = mapStr(rows[0], "host_path")
+		}
+	}
+	if host == "" {
+		if rows := s.catQueryMaps("select id,host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemIDNum); len(rows) > 0 {
+			fid = mapInt64Must(rows[0], "id")
+			host = mapStr(rows[0], "host_path")
+		}
+	}
+	ver := filepath.Base(host)
+	stopped := strings.HasSuffix(ep, "/Stopped")
+	s.catalogProgressSave(pub, ver, ticks, 0, stopped, s.reqUserKey(r))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) embyLatest(w http.ResponseWriter, r *http.Request) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	limit := parseLimit(r.URL.Query().Get("Limit"), 20)
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	rows := s.embyQueryRows(r, "", "", "", "i.date_created desc, i.id desc")
+	items := []map[string]any{}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		var dto map[string]any
+		if mapInt64Must(row, "ec") > 0 {
+			lib := mapStr(row, "lib")
+			key := embySeriesKeyOf(row)
+			sid := embySeriesID(lib, key)
+			if seen[sid] {
+				continue
+			}
+			seen[sid] = true
+			dto = s.embySeriesDTO(embySeriesGroup{rows: []map[string]any{row}}, r)
+		} else {
+			dto = s.embyMovieDTO(row, r)
+		}
+		items = append(items, dto)
+		if len(items) >= limit {
+			break
+		}
+	}
+	writeJSON(w, 200, items)
+}
+
+func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	limit := parseLimit(r.URL.Query().Get("Limit"), 20)
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	c := s.catUsable()
+	items := []map[string]any{}
+	if c == nil {
+		writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
+		return
+	}
+	userKey := s.reqUserKey(r)
+	where := []string{"pp.user_key=?", "pp.position_ms>0", "i.deleted_at=0", "l.enabled=1"}
+	args := []any{userKey}
+	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
+	rows := c.queryMaps(`select pp.item_id,pp.media_file_id,pp.position_ms,i.public_id as pub from play_progress pp
+		join item i on i.id=pp.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by pp.updated_at desc limit ?`, append(args, limit)...)
+	for _, pr := range rows {
+		row := s.embyRowByPublic(mapStr(pr, "pub"))
+		if row == nil {
+			continue
+		}
+		fid := mapInt64Must(pr, "media_file_id")
+		files := s.catQueryMaps("select * from media_file where id=? limit 1", fid)
+		if len(files) == 0 {
+			continue
+		}
+		var dto map[string]any
+		if mapInt64Must(files[0], "episode_no") > 0 {
+			dto = s.embyEpisodeDTO(row, files[0], r)
+		} else {
+			dto = s.embyMovieDTO(row, r)
+		}
+		dto["UserData"] = map[string]any{"PlaybackPositionTicks": mapInt64Must(pr, "position_ms") * 10000, "Played": false}
+		items = append(items, dto)
+	}
+	writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": len(items), "StartIndex": 0, "HasMore": false})
+}
+
+func (s *Server) embyFavoriteItems(w http.ResponseWriter, r *http.Request) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	c := s.catUsable()
+	items := []map[string]any{}
+	if c == nil {
+		writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
+		return
+	}
+	where := []string{"iu.user_key=?", "iu.favorite=1", "i.deleted_at=0", "l.enabled=1"}
+	args := []any{s.reqUserKey(r)}
+	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
+	rows := c.queryMaps(`select i.public_id as pub from item_user iu join item i on i.id=iu.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by iu.updated_at desc`, args...)
+	for _, fr := range rows {
+		row := s.embyRowByPublic(mapStr(fr, "pub"))
+		if row == nil {
+			continue
+		}
+		if mapInt64Must(row, "ec") > 0 {
+			items = append(items, s.embySeriesDTO(embySeriesGroup{rows: []map[string]any{row}}, r))
+		} else {
+			items = append(items, s.embyMovieDTO(row, r))
+		}
+	}
+	writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": len(items), "StartIndex": 0, "HasMore": false})
+}

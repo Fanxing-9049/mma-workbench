@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const catalogDerivedVersion = "1"
+const catalogDerivedVersion = "2"
 
 var catSeriesSeasonSuffix = regexp.MustCompile(`(?i)\s*(?:第\s*[0-9一二三四五六七八九十百]+\s*季|season\s*\d+|s\d{1,3})\s*$`)
 
@@ -28,6 +28,25 @@ func catalogSeriesKey(title, relDir string) string {
 	s = catSeriesSeasonSuffix.ReplaceAllString(s, "")
 	s = strings.Join(strings.Fields(s), " ")
 	return s
+}
+
+// catalogSeriesTitle picks the show folder name for items inside a Season N
+// directory so all seasons share the same series identity even when an NFO
+// title is just "第 1 季".
+func catalogSeriesTitle(title, relDir string) string {
+	p := filepath.ToSlash(strings.TrimSpace(relDir))
+	base := filepath.Base(p)
+	if base != "." && base != "/" && isSeasonFolderName(base) {
+		parent := filepath.Base(filepath.Dir(p))
+		if parent != "." && parent != "/" && parent != "" {
+			return parent
+		}
+	}
+	return title
+}
+
+func catalogSeriesKeyForItem(title, relDir string) string {
+	return catalogSeriesKey(catalogSeriesTitle(title, relDir), relDir)
 }
 
 func catalogTableHasColumn(db *sql.DB, table, col string) (bool, error) {
@@ -122,7 +141,7 @@ func backfillCatalogDerived(db *sql.DB) error {
 		if se, ok := catalogFolderSeason(filepath.ToSlash(r.relDir) + "/x"); ok {
 			r.seasonNo = se
 		}
-		r.series = catalogSeriesKey(r.title, r.relDir)
+		r.series = catalogSeriesKeyForItem(r.title, r.relDir)
 		items = append(items, r)
 	}
 	rows.Close()

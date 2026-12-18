@@ -194,3 +194,13 @@
 - 空扫描保护：整库扫描发现 0 个含视频目录且库里仍有活跃条目时跳过 reconcile，记录 `lastScanErr`，避免挂载点为空时误删整库索引。
 - 旧库启动时自动迁移并一次性回填派生字段（`catalog_derived_version=1`），无需全量重扫。
 - 测试：`TestCatalogV2DerivedFieldsAndEmptyScanProtection` 覆盖派生字段、多季、探测缓存与空扫描保护；全量 `internal/server` 通过。
+
+## Step 4 Emby 兼容层（2026-12-19）
+
+- 新增 `internal/server/emby_compat.go`，对外提供 `/emby/*` 及根路径 `/System/*`、`/Users/*`、`/Items/*`、`/Videos/*`、`/Shows/*`、`/Sessions/*`；路径规范化支持 `/emby/emby/...`、双斜杠前缀。
+- 认证复用 MMA 用户体系：`POST /Users/AuthenticateByName` 支持 JSON 与表单，校验 bcrypt，签发 `session_token(kind=emby)`，返回 `AccessToken/User/SessionInfo`；支持 `X-Emby-Token`、`X-MediaBrowser-Token`、`X-Emby-Api-Key`、`Authorization`/`X-Emby-Authorization` 的 `Token=`、`api_key` 查询参数；校验 `emby.access` 权限。
+- 只读浏览：`System/Info/Public`、`System/Info`、`System/Ping`、`Users/Public`、`Users/{uid}`、`Users/{uid}/Views`、`Users/{uid}/Items`、`Items/{id}`、`Latest`、`Resume`、`FavoriteItems`、`Shows/{id}/Seasons`、`Shows/{id}/Episodes`、`Shows/NextUp`。
+- 虚拟层级：`mv_<item public_id>` 电影、`se_<item public_id>` 季、`sr_<base64(lib\x00series_key)>` 剧集、`ep_<item public_id>_<media_file id>` 单集；多季按 `series_key` 聚合，季文件夹取父目录名作为剧名。
+- 图片与播放：`Items/{id}/Images/{Primary|Backdrop}`；`Items/{id}/PlaybackInfo` 返回 `MediaSources`（DirectPlay/DirectStream=true、Transcoding=false）；`Videos/{id}/stream` 支持 Range，本地走 `handleLocalStream`、strm 走 `handleEmbyMedia` 代理；进度 `/Sessions/Playing*` 写入 `play_progress/play_history/media_user`。
+- CORS：回显 Origin + credentials、允许私有网络预检；OPTIONS 返回 204。
+- 测试：`TestEmbyCompatAuthBrowseAndPlay`、`TestEmbyCompatImageAndFormLogin` 覆盖登录、token 保护、Views/Items/Seasons/Episodes、图片、PlaybackInfo、Range 流与进度写入；全量 `internal/server` 通过。

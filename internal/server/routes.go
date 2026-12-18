@@ -32,6 +32,10 @@ func (s *Server) Handler() http.Handler {
 				writeJSON(w, 500, map[string]any{"error": fmt.Sprint(rec)})
 			}
 		}()
+		if ep, ok := normalizeEmbyPath(r.URL.Path); ok {
+			s.handleEmbyCompat(w, r, ep)
+			return
+		}
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
 			s.handleGet(w, r)
