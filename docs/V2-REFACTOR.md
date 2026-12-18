@@ -175,3 +175,5 @@
 - 搜索超时修复：长词（≥3 字）的 FTS 查询改为 `FROM item_fts f CROSS JOIN item i ...` 让 FTS5 先出候选行；此前 `i.id in (select rowid from item_fts ...)` 在无 lib 过滤时被 SQLite 规划成扫描全部 17 万 item 并逐行探测 FTS，`q=AGMX-242` 无 lib 实测 8.5s、直查 SQL 超过 60s，修复后 0.005s；`/api/gaps/items` 同步修复（0.007s）
 
 - 停用库清理去重：`syncLibraries` 只处理仍启用、仍有 media_file 或 artwork 的行，已软删且清理过的历史行直接跳过；启动不再反复打印 `cleaned 160 items from disabled libraries`，sync 阶段降到 23ms，历史停用库 artwork 一次性清空
+
+- 已删除条目 artwork 清理：后台 maintenance 增加 `delete from artwork where item_id in (select id from item where deleted_at>0)`，首次清理 44,442 行（耗时约 6s，后台执行不影响启动），freelist 增到 4155 页（约 16MB）；后续启动 cleanup 回到 229ms；文件体积不会自动缩小，需要压缩时需停服 VACUUM

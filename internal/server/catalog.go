@@ -712,6 +712,11 @@ func (c *Catalog) cleanupDeletedMedia() {
 		n += del(`delete from play_history where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
 		n += del(`delete from media_file where item_id in (select id from item where deleted_at>0)`)
 	}
+	var hasDeletedArtwork int
+	_ = tx.QueryRow(`select exists(select 1 from item i join artwork a on a.item_id=i.id where i.deleted_at>0 limit 1)`).Scan(&hasDeletedArtwork)
+	if hasDeletedArtwork == 1 {
+		n += del(`delete from artwork where item_id in (select id from item where deleted_at>0)`)
+	}
 	orphan := func(table string) bool {
 		var x int
 		_ = tx.QueryRow("select exists(select 1 from " + table + " t where not exists(select 1 from media_file mf where mf.id=t.media_file_id)) limit 1").Scan(&x)
@@ -734,7 +739,7 @@ func (c *Catalog) cleanupDeletedMedia() {
 		return
 	}
 	if n > 0 {
-		log.Printf("[catalog] cleanup removed %d stale media rows", n)
+		log.Printf("[catalog] cleanup removed %d stale media/artwork rows", n)
 	}
 }
 
