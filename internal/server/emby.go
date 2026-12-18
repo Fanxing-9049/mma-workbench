@@ -617,6 +617,9 @@ func (s *Server) embyLibCounts(lib Library) (map[string]any, error) {
 }
 
 func (s *Server) embyOverview(force bool) map[string]any {
+	if c := s.ensureCatalog(); c.usableNow() {
+		return c.overview()
+	}
 	s.embyOVMu.Lock()
 	if !force && s.embyOVSet && time.Since(s.embyOVAt) < 120*time.Second {
 		v := s.embyOVV.data
@@ -1118,7 +1121,7 @@ func (s *Server) homeLibLatest(libname string, limit int) map[string]any {
 	if lib == nil {
 		return map[string]any{"items": []any{}, "lib": libname, "ts": unixFloat(time.Now()), "sid": ""}
 	}
-	if lib.Source == "folder" {
+	if lib.Source != "emby" {
 		return s.scanFolderLibrary(*lib, limit)
 	}
 	s.homeLibMu.Lock()

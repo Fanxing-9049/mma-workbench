@@ -1,6 +1,4 @@
 // @ts-nocheck
-// Migrated from the v1 inline script; split into modules incrementally.
-
 /* ================= base helpers ================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -8,6 +6,32 @@ const fmtDur = d => d == null ? "" : (d >= 60 ? (d/60).toFixed(1) + "m" : d.toFi
 const fmtBytes = b => { if (b == null) return "—"; const u = ["B","KB","MB","GB","TB"]; let i = 0, v = b; while (v >= 1024 && i < u.length - 1){ v /= 1024; i++; } return (i === 0 ? v : v.toFixed(1)) + " " + u[i]; };
 const fmtNum = n => n == null ? "—" : Number(n).toLocaleString("en-US");
 const fmtTime = s => s ? String(s).replace("T", " ").slice(5, 19) : "";
+/* ---------- 服务端登录 ---------- */
+(function(){
+  const gate = $("loginGate"), form = $("loginForm"), err = $("lgErr");
+  if (!gate || !form) return;
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const u = $("lgUser").value.trim(), p = $("lgPass").value;
+    const btn = form.querySelector("button[type=submit]");
+    if (err) err.classList.remove("show");
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch("/api/login", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({user: u, pass: p})
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || !d.ok) throw new Error(d.error || "用户名或密码错误");
+      location.reload();
+    } catch (ex) {
+      if (err){ err.textContent = ex.message || "用户名或密码错误"; err.classList.add("show"); }
+      if (btn) btn.disabled = false;
+      $("lgPass").focus(); $("lgPass").select();
+    }
+  });
+})();
 async function api(url, opt){ const r = await fetch(url, opt); const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.message || d.error || ("HTTP " + r.status)); return d; }
 
 let toastTimer;
@@ -27,6 +51,8 @@ const L = { level:"all", tid:"", page:1, size:50 };
 
 const PAGES = {
   overview: ["", "首页", renderOverview],
+  favorites:["", "收藏", renderFavorites],
+  continue: ["", "继续播放", renderContinue],
   emby:     ["工作空间", "Emby 媒体库", renderEmby],
   mdc:      ["MDCNG", "总览", renderMdc],
   tasks:    ["MDCNG", "刮削记录", renderTasks],
@@ -35,6 +61,8 @@ const PAGES = {
   settings: ["系统管理", "设置", renderSettings],
   logs:     ["系统管理", "日志", renderLogs],
   lib:      ["首页", "媒体库", renderLib],
+  movie:    ["", "详情", renderMovie],
+  search:   ["", "搜索", renderSearch],
 };
 
 /* ================= theme ================= */
@@ -50,8 +78,26 @@ if (_mq.addEventListener) _mq.addEventListener("change", () => { if (THM === "sy
 applyTheme();
 
 /* ================= router ================= */
-function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; return PAGES[h] ? h : "overview"; }
+function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; if (h.startsWith("movie/")) return "movie"; if (h.startsWith("search/")) return "search"; return PAGES[h] ? h : "overview"; }
+function currentMovieRoute(){
+  const h = (location.hash || "").replace(/^#\/?/, "");
+  if (!h.startsWith("movie/")) return { id:"", view:"home", season:null, episode:null };
+  const parts = h.slice(6).split("/");
+  let id = parts[0] || "";
+  try { id = decodeURIComponent(id); } catch(e){}
+  if (parts[1] === "season" && parts[2] !== undefined && parts[2] !== ""){
+    const s = parseInt(parts[2], 10);
+    if (!isNaN(s)) return { id, view:"season", season:s, episode:null };
+  }
+  if (parts[1] === "episode" && parts[2] !== undefined && parts[3] !== undefined){
+    const s = parseInt(parts[2], 10), e = parseInt(parts[3], 10);
+    if (!isNaN(s) && !isNaN(e)) return { id, view:"episode", season:s, episode:e };
+  }
+  return { id, view:"home", season:null, episode:null };
+}
+function currentMovieId(){ return currentMovieRoute().id; }
 function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
+function currentSearchTerm(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("search/")) return ""; try { return decodeURIComponent(h.slice(7)); } catch(e){ return ""; } }
 const MDC_PAGES = ["mdc", "tasks", "actresses", "logs"];
 function applyCapabilities(){
   const on = !!(CAP && CAP.mdc);
@@ -60,6 +106,8 @@ function applyCapabilities(){
 }
 function route(){
   const pg = currentPage();
+  document.body.classList.toggle("pg-overview", pg === "overview");
+  document.body.classList.toggle("pg-movie", pg === "movie");
   if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)){ location.hash = "#/overview"; return; }
   document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   const meta = PAGES[pg];
@@ -71,6 +119,85 @@ function route(){
 document.querySelectorAll(".sitem").forEach(s => s.onclick = () => { location.hash = "#/" + s.dataset.page; });
 if ($("thm")) $("thm").onchange = e => { THM = e.target.value; localStorage.setItem(THM_KEY, THM); applyTheme(); };
 window.addEventListener("hashchange", route);
+const _nsb = $("navSearchBtn"), _nsp = $("searchPop"), _nsi = $("navSearchInput");
+function closeSearchPop(){ if(_nsp) _nsp.classList.remove("open"); if(_nsb) _nsb.classList.remove("open"); }
+if (_nsb && _nsp && _nsi){
+  _nsb.addEventListener("click", () => {
+    const open = !_nsp.classList.contains("open");
+    _nsp.classList.toggle("open", open);
+    _nsb.classList.toggle("open", open);
+    if (open){ _nsi.value = currentSearchTerm() || ""; setTimeout(() => _nsi.focus(), 30); }
+  });
+  _nsi.addEventListener("keydown", e => {
+    if (e.key === "Enter"){
+      e.preventDefault();
+      const q = _nsi.value.trim();
+      if (!q) return;
+      closeSearchPop();
+      location.hash = "#/search/" + encodeURIComponent(q);
+    } else if (e.key === "Escape"){ closeSearchPop(); _nsb.focus(); }
+  });
+  document.addEventListener("mousedown", e => {
+    if (!_nsp.contains(e.target) && !_nsb.contains(e.target)) closeSearchPop();
+  });
+}
+
+/* ================= custom page scrollbar ================= */
+const _ps = $("pageScroll"), _pst = $("pageScrollThumb");
+let _psDrag = false, _psStartY = 0, _psStartTop = 0, _psThumbH = 0;
+function psUpdate(){
+  if (!_ps || !_pst) return;
+  const doc = document.documentElement;
+  const sh = doc.scrollHeight, ch = window.innerHeight;
+  if (sh <= ch + 2){ _ps.classList.remove("show"); return; }
+  _ps.classList.add("show");
+  _psThumbH = Math.max(32, Math.round(ch * ch / sh));
+  _pst.style.height = _psThumbH + "px";
+  const maxScroll = sh - ch, maxTop = ch - _psThumbH;
+  const top = maxScroll > 0 ? (window.scrollY / maxScroll) * maxTop : 0;
+  _pst.style.top = Math.round(Math.max(0, Math.min(maxTop, top))) + "px";
+}
+if (_ps && _pst){
+  window.addEventListener("scroll", psUpdate, {passive:true});
+  window.addEventListener("resize", psUpdate);
+  window.addEventListener("load", psUpdate);
+  document.addEventListener("load", psUpdate, true);
+  _pst.addEventListener("mousedown", e => {
+    e.preventDefault(); e.stopPropagation();
+    _psDrag = true; _psStartY = e.clientY;
+    _psStartTop = parseFloat(_pst.style.top) || 0;
+    _ps.classList.add("drag");
+    document.body.style.userSelect = "none";
+  });
+  window.addEventListener("mousemove", e => {
+    if (!_psDrag) return;
+    const doc = document.documentElement, sh = doc.scrollHeight, ch = window.innerHeight;
+    const maxTop = ch - _psThumbH;
+    if (maxTop <= 0) return;
+    const top = Math.max(0, Math.min(maxTop, _psStartTop + (e.clientY - _psStartY)));
+    window.scrollTo(0, (top / maxTop) * (sh - ch));
+  });
+  window.addEventListener("mouseup", () => {
+    if (!_psDrag) return;
+    _psDrag = false; _ps.classList.remove("drag");
+    document.body.style.userSelect = "";
+  });
+  _ps.addEventListener("mousedown", e => {
+    if (e.target !== _ps) return;
+    const r = _ps.getBoundingClientRect();
+    const y = e.clientY - r.top;
+    const doc = document.documentElement, sh = doc.scrollHeight, ch = window.innerHeight;
+    const maxTop = ch - _psThumbH;
+    if (maxTop <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (y - _psThumbH / 2) / maxTop));
+    window.scrollTo(0, ratio * (sh - ch));
+  });
+  if (window.MutationObserver){
+    const _mc = $("content");
+    if (_mc) new MutationObserver(() => setTimeout(psUpdate, 80)).observe(_mc, {childList:true, subtree:true});
+  }
+  setTimeout(psUpdate, 300);
+}
 
 /* ================= topbar disk ================= */
 function renderTopDisk(){
@@ -122,21 +249,22 @@ async function saveLibraries(libs, msg){
 }
 function libManagerHtml(){
   const libs = (LIBS && LIBS.libraries) || [];
-  const rows = libs.map((l, i) => `<tr>
+  const rows = libs.map((l, i) => `<tr data-librow="${i}" data-libname="${esc(l.name)}">
+    <td><span class="libdrag" data-libdrag="${i}" title="拖动排序" aria-label="拖动排序">⋮⋮</span></td>
     <td><b>${esc(l.name)}</b></td>
-    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : '<span class="tag">文件夹</span>'}</td>
+    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : (l.source === "local" ? '<span class="tag">本地库</span>' : '<span class="tag">文件夹</span>')}</td>
     <td style="word-break:break-all">${esc(l.path)}</td>
     <td><input type="checkbox" data-libedit="home_rail" data-i="${i}" ${l.home_rail ? "checked" : ""}></td>
     <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
     <td style="white-space:nowrap"><button class="btn" data-libpath="${i}">改路径</button> <button class="btn" data-libdel="${i}" style="color:var(--bad)">删除</button></td></tr>`).join("");
   return `<div class="panel" id="mediaLibPanel">
-    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · Emby 库读 library.db，文件夹库直接扫目录</span></h3>
-    <div class="tblwrap"><table class="tbl"><thead><tr><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="6" class="sub">还没有媒体库：在下方「添加媒体库」选「文件夹」并点「浏览…」选到视频根目录即可，不需要 Emby。</td></tr>'}</tbody></table></div>
+    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 拖动左侧 ⋮⋮ 调整库顺序</span></h3>
+    <div class="tblwrap"><table class="tbl"><thead><tr><th style="width:28px"></th><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="7" class="sub">还没有媒体库：在下方「添加媒体库」选「本地库」并点「浏览…」选到视频根目录即可，不需要 Emby。</td></tr>'}</tbody></table></div>
     <h3 style="margin-top:16px">添加媒体库</h3>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
       <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
-      <select id="libNewSrc" class="sel"><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
+      <select id="libNewSrc" class="sel"><option value="local">本地库</option><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
       <input id="libNewPath" class="search" placeholder="点「浏览…」选择文件夹" readonly style="width:300px;cursor:pointer">
       <button class="btn" id="libNewBrowse">浏览…</button>
       <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewHome" checked>首页轮播</label>
@@ -182,10 +310,88 @@ function wireFolderPicker(){
   };
 }
 
+function wireLibDrag(panel){
+  if (!panel) return;
+  const tbody = panel.querySelector("tbody");
+  if (!tbody) return;
+  let drag = null;
+  function cleanup(){
+    if (!drag) return;
+    document.removeEventListener("pointermove", onMove, true);
+    document.removeEventListener("pointerup", onUp, true);
+    document.removeEventListener("pointercancel", onCancel, true);
+    try { drag.handle.releasePointerCapture(drag.pointerId); } catch(_){}
+    drag.tr.classList.remove("libdragging");
+    drag = null;
+  }
+  async function finish(commit){
+    if (!drag) return;
+    const names = [...tbody.querySelectorAll("tr[data-libname]")].map(r => r.dataset.libname);
+    cleanup();
+    if (!commit){ renderSettings(); return; }
+    const oldLibs = (LIBS && LIBS.libraries) || [];
+    const oldNames = oldLibs.map(x => x.name);
+    if (names.join("\u0001") === oldNames.join("\u0001")) return;
+    const byName = {};
+    oldLibs.forEach(l => { byName[l.name] = l; });
+    const nextLibs = names.map(n => byName[n]).filter(Boolean);
+    if (nextLibs.length !== oldLibs.length){ renderSettings(); return; }
+    LIBS = Object.assign({}, LIBS, { libraries: nextLibs });
+    try {
+      const r = await api("/api/libs/reorder", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ names }) });
+      LIBS = r;
+      toast("已保存媒体库顺序");
+      renderSettings();
+    } catch(e){
+      LIBS = Object.assign({}, LIBS, { libraries: oldLibs });
+      toast("保存库顺序失败：" + (e.message || e), true);
+      renderSettings();
+    }
+  }
+  function onMove(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    e.preventDefault();
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const over = el && el.closest && el.closest("tr[data-libname]");
+    if (!over || over === drag.tr || over.parentNode !== tbody) return;
+    const rect = over.getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) tbody.insertBefore(drag.tr, over);
+    else tbody.insertBefore(drag.tr, over.nextSibling);
+  }
+  function onUp(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    finish(true);
+  }
+  function onCancel(e){
+    if (!drag) return;
+    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
+    finish(false);
+  }
+  panel.querySelectorAll("[data-libdrag]").forEach(handle => {
+    handle.addEventListener("pointerdown", e => {
+      if (e.button !== undefined && e.button !== 0) return;
+      const tr = handle.closest("tr[data-libname]");
+      if (!tr) return;
+      if (drag) cleanup();
+      e.preventDefault();
+      e.stopPropagation();
+      drag = { handle, tr, pointerId: e.pointerId };
+      tr.classList.add("libdragging");
+      document.addEventListener("pointermove", onMove, true);
+      document.addEventListener("pointerup", onUp, true);
+      document.addEventListener("pointercancel", onCancel, true);
+      try { handle.setPointerCapture(e.pointerId); } catch(_){}
+    });
+  });
+}
+
 function wireLibManager(){
   const libs = () => ((LIBS && LIBS.libraries) || []).map(x => Object.assign({}, x));
   const panel = $("mediaLibPanel");
   if (!panel) return;
+  wireLibDrag(panel);
   panel.querySelectorAll('[data-libedit]').forEach(cb => cb.onchange = async () => {
     const arr = libs(); const i = +cb.dataset.i;
     arr[i][cb.dataset.libedit] = cb.checked;
@@ -223,14 +429,88 @@ function wireLibManager(){
 
 let LIBSTATE = null;
 const LIBCACHE = new Map();
+let LIBCARD_STYLE = "emby";
+function libCardTitle(it){
+  const raw = String(it.name || "(无名称)");
+  const num = String(it.num || "");
+  if (num && raw.toUpperCase().startsWith(num.toUpperCase())){
+    const rest = raw.slice(num.length).replace(/^[\s\-_:：·]+/, "");
+    if (rest) return rest;
+  }
+  return raw;
+}
+function libCardAttrs(it, st){
+  if (!it.id && it.rel !== undefined){
+    return `href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}"`;
+  }
+  if (it.id){
+    return `href="#/movie/${encodeURIComponent(it.id)}" data-id="${esc(it.id)}"`;
+  }
+  return `href="${esc(it.poster || "#")}" target="_blank" rel="noopener"`;
+}
+function libCardFields(){
+  const raw = CAP && CAP.lib_card_fields != null ? String(CAP.lib_card_fields) : "num,title,date";
+  return new Set(raw.split(",").map(x => x.trim()).filter(Boolean));
+}
+function libCardDate(it){
+  const p = String(it.premiere || "").trim();
+  if (p && p !== "0000-00-00") return p;
+  const y = Number(it.year || 0);
+  return y > 0 ? String(y) : "";
+}
+function libCardHome(it, st){
+  const p = it.poster || "";
+  const img = p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : '<div class="libnoimg">无海报</div>';
+  const num = String(it.num || "");
+  const title = libCardTitle(it);
+  return `<a class="lcard lcard-home" ${libCardAttrs(it, st)} title="${esc(it.name || "(无名称)")}"><div class="rimg">${img}<span class="rcap">${num ? `<span class="rnum">${esc(num)}</span>` : ""}<span class="rtitle">${esc(title)}</span></span></div></a>`;
+}
+function libCardEmby(it, st){
+  const p = it.poster || "";
+  const img = p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : '<div class="libnoimg">无海报</div>';
+  const f = libCardFields();
+  const num = String(it.num || "").trim();
+  const title = libCardTitle(it);
+  const parts = [];
+  if (f.has("num") && num) parts.push(`<span class="rnum">${esc(num)}</span>`);
+  if (f.has("title")) parts.push(`<span class="rtitle">${esc(title)}</span>`);
+  const line1 = parts.length ? `<div class="rline1">${parts.join("")}</div>` : "";
+  const line2 = f.has("date") ? `<div class="rdate">${esc(libCardDate(it) || "—")}</div>` : "";
+  return `<a class="lcard lcard-emby" ${libCardAttrs(it, st)} title="${esc(it.name || "(无名称)")}"><div class="rimg">${img}</div><div class="rbody">${line1}${line2}</div></a>`;
+}
+function libCardForLib(it, st){
+  return libCardEmby(it, st);
+}
+function libStyleSync(){
+  const bar = $("libStyleBar"); if (!bar) return;
+  bar.querySelectorAll("[data-cardstyle]").forEach(b => {
+    const on = b.dataset.cardstyle === LIBCARD_STYLE;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const grid = $("libGrid");
+  if (grid){
+    grid.classList.toggle("style-home", LIBCARD_STYLE === "home");
+    grid.classList.toggle("style-emby", LIBCARD_STYLE === "emby");
+  }
+}
+function libStyleSet(style){
+  LIBCARD_STYLE = style === "emby" ? "emby" : "home";
+  try { localStorage.setItem("mma_libcard_style", LIBCARD_STYLE); } catch(e){}
+  libStyleSync();
+  const grid = $("libGrid");
+  if (grid && LIBSTATE && LIBSTATE.items){
+    grid.innerHTML = LIBSTATE.items.map(it => libCardForLib(it, LIBSTATE)).join("");
+  }
+}
 function libCard(it, st){
   if (!it.id && it.rel !== undefined){
     const p = it.poster || "";
-    return `<a class="lcard" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}" title="${esc(it.name)}"><div class="rimg">${p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : ""}<span class="rlib">${esc(it.lib || st.lib)}</span></div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
+    return `<a class="lcard" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(st.lib)}" title="${esc(it.name)}"><div class="rimg">${p ? `<img src="${esc(p)}" loading="lazy" alt="" draggable="false">` : ""}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib || st.lib)}</span>`}</div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
   }
   const url = it.id ? `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(it.id)}${st.sid ? "&serverId=" + encodeURIComponent(st.sid) : ""}` : (it.poster || "#");
   const pa = it.id ? `data-id="${esc(it.id)}" data-url="${esc(url)}"` : `target="_blank" rel="noopener"`;
-  return `<a class="lcard" href="${esc(url)}" ${pa} title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : ""}<span class="rlib">${esc(it.lib || st.lib)}</span></div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
+  return `<a class="lcard" href="${esc(url)}" ${pa} title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : ""}${it.num ? `<span class="rnumtag">${esc(it.num)}</span>` : `<span class="rlib">${esc(it.lib || st.lib)}</span>`}</div><div class="rtitle">${esc(it.name || "(无名称)")}</div></a>`;
 }
 function libRenderChrome(st){
   const sub = $("libSub");
@@ -258,7 +538,7 @@ async function libLoadNext(reset){
     const wrap = $("libGrid"); if (!wrap) return;
     if (reset) wrap.innerHTML = "";
     if (!items.length && reset) wrap.innerHTML = '<div class="empty" style="grid-column:1/-1">这个库没有内容</div>';
-    else if (items.length) wrap.insertAdjacentHTML("beforeend", items.map(it => libCard(it, st)).join(""));
+    else if (items.length) wrap.insertAdjacentHTML("beforeend", items.map(it => libCardForLib(it, st)).join(""));
     st.items = (st.items || []).concat(items);
     st.page = page;
     st.total = d.total || 0;
@@ -278,11 +558,495 @@ function libScroll(){
   if (el.scrollTop + window.innerHeight >= el.scrollHeight - 300) libLoadNext(false);
 }
 window.addEventListener("scroll", libScroll, { passive: true });
+
+/* ================= 影片详情页 ================= */
+let MV_STATE = null;
+let SERIES_STATE = null;
+/* ================= 剧集：Emby 风格三层（剧集 / 季 / 单集） ================= */
+function seriesSeasonLabel(s){ return Number(s) === 0 ? "特别篇" : "第" + Number(s) + "季"; }
+function seriesBaseName(f){ return String(f || "").split("/").pop(); }
+function seriesGroups(d){
+  const map = new Map();
+  for (const v of (d.versions || [])){
+    const s = Number(v.season);
+    const k = isNaN(s) ? 0 : s;
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(v);
+  }
+  return [...map.entries()].sort((a, b) => {
+    const ka = a[0] === 0 ? 1e9 : a[0], kb = b[0] === 0 ? 1e9 : b[0];
+    return ka - kb;
+  }).map(([season, versions]) => ({ season, versions }));
+}
+function seriesThumb(d, v){
+  if (v && v.poster && v.poster_scope === "version") return v.poster;
+  return d.backdrop || d.poster || "";
+}
+function seriesFileMeta(v){
+  const parts = [];
+  if (v && v.width && v.height) parts.push(v.width + "×" + v.height);
+  if (v && v.size) parts.push(fmtBytes(v.size));
+  if (v && v.kind) parts.push(String(v.kind).toUpperCase());
+  if (v && v.extZh) parts.push("外挂字幕");
+  return parts.join(" · ");
+}
+function seriesSeasonRoute(id, s){ return "#/movie/" + encodeURIComponent(id) + "/season/" + Number(s); }
+function seriesEpisodeRoute(id, v){
+  return "#/movie/" + encodeURIComponent(id) + "/episode/" + Number(v.season || 0) + "/" + Number(v.episode || 0);
+}
+function seriesPlayVersion(d, v){
+  if (!v){ openPlayer(d.id); return; }
+  if (String(v.id) !== String(d.id)) openPlayer(v.id);
+  else if (v.file) openPlayer(d.id, "", v.file);
+  else openPlayer(d.id);
+}
+function seriesBindActions(d, root, rerender){
+  const fav = root.querySelector("[data-se-fav]");
+  const wch = root.querySelector("[data-se-watched]");
+  const paint = (btn, on, onHtml, offHtml) => {
+    if (!btn) return;
+    btn.classList.toggle("on", !!on);
+    btn.innerHTML = on ? onHtml : offHtml;
+  };
+  paint(fav, d.favorite, "✓ 已收藏", "＋ 收藏");
+  paint(wch, d.played, "● 已看", "○ 标为已看");
+  const toggle = async (btn, onAct, act, onHtml, offHtml, key) => {
+    if (!btn || btn.disabled) return;
+    const on = !!d[key];
+    btn.disabled = true;
+    try {
+      await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:d.id, action: on ? onAct : act }) });
+      d[key] = !on;
+      if (key === "played" && d.episode_mode){
+        (d.versions || []).forEach(v => {
+          v.played = d.played;
+          if (d.played){ v.progress_ms = 0; v.progress_pct = 0; }
+        });
+      }
+      paint(btn, d[key], onHtml, offHtml);
+      if (key === "played" && rerender) rerender();
+    } catch(e){ toast("操作失败：" + e.message, true); }
+    btn.disabled = false;
+  };
+  if (fav) fav.onclick = () => toggle(fav, "unfavorite", "favorite", "✓ 已收藏", "＋ 收藏", "favorite");
+  if (wch) wch.onclick = () => toggle(wch, "unplayed", "played", "● 已看", "○ 标为已看", "played");
+}
+function seriesGoBack(d, r){
+  if (r.view === "episode"){
+    location.hash = seriesSeasonRoute(d.id, r.season || 0);
+    return;
+  }
+  if (r.view === "season"){
+    location.hash = "#/movie/" + encodeURIComponent(d.id);
+    return;
+  }
+  location.hash = "#/overview";
+}
+function seriesBindFileActions(d, root, rerender){
+  root.querySelectorAll("[data-se-file-act]").forEach(btn => {
+    btn.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (btn.disabled) return;
+      const fid = Number(btn.dataset.seFileId);
+      const v = (d.versions || []).find(x => Number(x.file_id) === fid);
+      if (!v) return;
+      const key = btn.dataset.seFileAct;
+      const on = key === "played" ? !!v.played : !!v.favorite;
+      const action = key === "played" ? (on ? "unplayed" : "played") : (on ? "unfavorite" : "favorite");
+      btn.disabled = true;
+      try {
+        await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:d.id, action, file_id: fid }) });
+        v[key] = !on;
+        if (key === "played" && v.played){ v.progress_ms = 0; v.progress_pct = 0; }
+        d.played = (d.versions || []).length > 0 && (d.versions || []).every(x => x.played);
+        if (rerender) rerender();
+      } catch(err){ toast("操作失败：" + err.message, true); btn.disabled = false; }
+    };
+  });
+}
+function seriesBindNav(d, root, r){
+  root.querySelectorAll("[data-se-route]").forEach(el => {
+    el.onclick = (e) => {
+      if (e.target.closest("button[data-se-play],button[data-se-file-act]")) return;
+      location.hash = el.dataset.seRoute;
+    };
+  });
+  root.querySelectorAll("[data-se-play]").forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const file = btn.dataset.sePlay || "";
+      const v = (d.versions || []).find(x => x.file === file) || null;
+      seriesPlayVersion(d, v);
+    };
+  });
+  root.querySelectorAll("[data-se-back]").forEach(btn => {
+    btn.onclick = () => seriesGoBack(d, r);
+  });
+  root.querySelectorAll("[data-se-back-season]").forEach(btn => {
+    btn.onclick = () => { location.hash = seriesSeasonRoute(d.id, btn.dataset.seBackSeason || 0); };
+  });
+  seriesBindFileActions(d, root, () => renderSeriesRoute(d, [], currentMovieRoute()));
+}
+/* 键盘回退键（Backspace）逐层返回：单集 → 季 → 剧集 → 首页 */
+document.addEventListener("keydown", e => {
+  if (e.key !== "Backspace" && e.key !== "BrowserBack") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+  if (currentPage() !== "movie") return;
+  const r = currentMovieRoute();
+  if (SERIES_STATE && SERIES_STATE.d && SERIES_STATE.d.id === r.id){
+    e.preventDefault();
+    seriesGoBack(SERIES_STATE.d, r);
+    return;
+  }
+  e.preventDefault();
+  location.hash = "#/overview";
+});
+function seriesPct(v){
+  const p = Number(v && v.progress_pct);
+  return isFinite(p) ? Math.max(0, Math.min(100, p)) : 0;
+}
+function seriesEpActs(v){
+  const fid = (v && v.file_id !== undefined) ? String(v.file_id) : "";
+  return `<span class="se-acts">
+    <button type="button" class="se-ep-act ${v.played ? "on" : ""}" data-se-file-act="played" data-se-file-id="${esc(fid)}" title="${v.played ? "取消已看" : "标记已看"}" aria-label="已看">${v.played ? "✓" : "○"}</button>
+    <button type="button" class="se-ep-act ${v.favorite ? "on" : ""}" data-se-file-act="favorite" data-se-file-id="${esc(fid)}" title="${v.favorite ? "取消收藏" : "收藏"}" aria-label="收藏">${v.favorite ? "♥" : "♡"}</button>
+  </span>`;
+}
+function seriesEpisodeCard(d, v, cur){
+  const pct = seriesPct(v);
+  return `<div class="se-card ${cur ? "cur" : ""}" role="button" tabindex="0" data-se-route="${esc(seriesEpisodeRoute(d.id, v))}">
+    <div class="se-card-img"><img src="${esc(seriesThumb(d, v))}" alt="" loading="lazy">${seriesEpActs(v)}${(!v.played && pct > 0) ? `<div class="se-prog"><i style="width:${pct}%"></i></div>` : ""}</div>
+    <div class="se-card-title">${esc(v.episode_code || v.label || "剧集")}${v.played ? " · 已看" : ""}</div>
+    <div class="se-card-sub">${esc(v.label || seriesBaseName(v.file))}${(!v.played && pct > 0) ? " · " + pct + "%" : ""}</div>
+  </div>`;
+}
+function renderSeriesRoute(d, shots, r){
+  SERIES_STATE = { d, r };
+  const groups = seriesGroups(d);
+  if (r.view === "season") return renderSeriesSeason(d, groups, r, shots);
+  if (r.view === "episode") return renderSeriesEpisode(d, groups, r, shots);
+  return renderSeriesHome(d, groups, r, shots);
+}
+function renderSeriesHome(d, groups, r, shots){
+  const c = $("content");
+  const vs = d.versions || [];
+  const cur = vs.find(v => !v.played && seriesPct(v) > 0) || vs.find(v => v.current) || vs[0] || {};
+  const allTags = [...(d.genres || []), ...(d.tags || [])].filter(Boolean);
+  const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  const tags = uniq(allTags).slice(0, 8);
+  const seasonCount = groups.filter(g => g.season > 0).length;
+  const meta = [d.year, d.lib, seasonCount ? "共" + seasonCount + "季" : "", vs.length ? vs.length + "集" : ""].filter(Boolean);
+  const hero = d.backdrop || d.poster || "";
+  const unwatched = vs.filter(v => !v.played);
+  const rowTitle = unwatched.length ? "尚未观看" : "全部已看";
+  const row = (unwatched.length ? unwatched : vs).slice(0, 12);
+  const curPct = seriesPct(cur);
+  const curRoute = cur.episode !== undefined ? seriesEpisodeRoute(d.id, cur) : "";
+  const curHtml = cur && cur.label ? `<div class="se-current" ${curRoute ? `data-se-route="${esc(curRoute)}"` : ""}>
+    <div class="se-current-img"><img src="${esc(seriesThumb(d, cur))}" alt="" loading="lazy"></div>
+    <div class="se-current-info">
+      <div class="se-current-k">当前集 · ${esc(cur.episode_code || cur.label)}${(!cur.played && curPct > 0) ? " · 已看 " + curPct + "%" : ""}</div>
+      <div class="se-current-t">${esc(cur.label || "")}</div>
+      <div class="se-current-f">${esc(seriesBaseName(cur.file))}</div>
+      <div class="se-current-p">${esc(d.plot || "暂无简介")}</div>
+    </div>
+  </div>` : "";
+  c.innerHTML = `<div class="se-wrap">
+    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+      <div class="se-top"><button class="se-back" type="button" data-se-back aria-label="返回">‹</button><span class="se-crumb">${esc(d.lib || "媒体库")} / ${esc(d.name || "")}</span></div>
+    </div>
+    <div class="se-inner">
+      <div class="se-main">
+        <img class="se-poster" src="${esc(d.poster || "")}" alt="" onerror="this.style.visibility='hidden'">
+        <div class="se-info">
+          <span class="se-kicker">${esc(d.lib || "剧集")}</span>
+          <h1>${esc(d.name || "")}</h1>
+          <div class="se-meta">${meta.map(x => `<span>${esc(x)}</span>`).join("")}</div>
+          ${tags.length ? `<div class="se-tags">${tags.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+          <div class="se-actions">
+            <button class="se-btn primary" type="button" data-se-play="${esc(cur.file || "")}">▶ 播放</button>
+            <button class="se-btn" type="button" data-se-watched>○ 标为已看</button>
+            <button class="se-btn" type="button" data-se-fav>＋ 收藏</button>
+          </div>
+          <p class="se-plot">${esc(d.plot || "暂无简介")}</p>
+        </div>
+      </div>
+      ${curHtml}
+      <div class="se-section">
+        <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + " 集未看" : "共 " + vs.length + " 集"}</small></h2>
+        <div class="se-row">${row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>'}</div>
+      </div>
+      <div class="se-section">
+        <h2>全部剧季 <small>共 ${groups.length} 季</small></h2>
+        <div class="se-row">${groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">
+          <div class="se-season-img"><img src="${esc(d.poster || "")}" alt="" loading="lazy"><span class="se-badge">${g.versions.length}</span></div>
+          <div class="se-season-title">${esc(seriesSeasonLabel(g.season))}</div>
+          <div class="se-season-sub">${g.versions.length} 集</div>
+        </button>`).join("")}</div>
+      </div>
+    </div>
+  </div>`;
+  seriesBindActions(d, c, () => renderSeriesRoute(d, shots, currentMovieRoute()));
+  seriesBindNav(d, c, r);
+}
+function renderSeriesSeason(d, groups, r, shots){
+  const c = $("content");
+  const g = groups.find(x => x.season === r.season);
+  if (!g){ location.hash = "#/movie/" + encodeURIComponent(d.id); return; }
+  const seasonName = seriesSeasonLabel(g.season);
+  const first = g.versions[0] || {};
+  const hero = d.backdrop || d.poster || "";
+  c.innerHTML = `<div class="se-wrap">
+    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+      <div class="se-top"><button class="se-back" type="button" data-se-back aria-label="返回">‹</button><span class="se-crumb">${esc(d.name || "")} / ${esc(seasonName)}</span></div>
+    </div>
+    <div class="se-inner">
+      <div class="se-main">
+        <img class="se-poster" src="${esc(d.poster || "")}" alt="" onerror="this.style.visibility='hidden'">
+        <div class="se-info">
+          <span class="se-kicker">${esc(d.lib || "剧集")}</span>
+          <h1>${esc(d.name || "")}</h1>
+          <div class="se-meta"><span>${esc(seasonName)}</span><span>${g.versions.length} 集</span>${d.year ? `<span>${esc(d.year)}</span>` : ""}</div>
+          <div class="se-actions">
+            <button class="se-btn primary" type="button" data-se-play="${esc(first.file || "")}">▶ 播放本季</button>
+            <button class="se-btn" type="button" data-se-back>‹ 剧集详情</button>
+          </div>
+          <p class="se-plot">${esc(d.plot || "暂无简介")}</p>
+        </div>
+      </div>
+      <div class="se-section">
+        <h2>${esc(seasonName)} · 全部剧集 <small>${g.versions.length} 集</small></h2>
+        <div class="se-ep-list">${g.versions.map(v => {
+          const pct = seriesPct(v);
+          return `<div class="se-ep-row" role="button" tabindex="0" data-se-route="${esc(seriesEpisodeRoute(d.id, v))}">
+          <div class="se-ep-thumb"><img src="${esc(seriesThumb(d, v))}" alt="" loading="lazy"></div>
+          <div class="se-ep-main">
+            <div class="se-ep-title">${v.episode_code ? `<span class="se-ep-code">${esc(v.episode_code)}</span>` : ""}<span>${esc(v.label || "剧集")}</span>${v.played ? `<span class="se-ep-seen">已看</span>` : ""}</div>
+            <div class="se-ep-file">${esc(seriesBaseName(v.file))}</div>
+            <div class="se-ep-meta">${esc(seriesFileMeta(v) || "—")}${(!v.played && pct > 0) ? " · 已看 " + pct + "%" : ""}</div>
+            ${(!v.played && pct > 0) ? `<div class="se-ep-prog"><i style="width:${pct}%"></i></div>` : ""}
+          </div>
+          <div class="se-ep-acts">${seriesEpActs(v)}</div>
+        </div>`;
+        }).join("")}</div>
+      </div>
+    </div>
+  </div>`;
+  seriesBindNav(d, c, r);
+}
+function renderSeriesEpisode(d, groups, r, shots){
+  const c = $("content");
+  let g = groups.find(x => x.season === r.season) || groups[0];
+  if (!g){ location.hash = "#/movie/" + encodeURIComponent(d.id); return; }
+  let idx = g.versions.findIndex(v => Number(v.episode) === Number(r.episode));
+  if (idx < 0) idx = 0;
+  const v = g.versions[idx] || {};
+  const seasonName = seriesSeasonLabel(g.season);
+  const hero = d.backdrop || seriesThumb(d, v) || d.poster || "";
+  const more = g.versions.map(x => seriesEpisodeCard(d, x, x === v)).join("");
+  const epPct = seriesPct(v);
+  const epPlayLabel = (!v.played && epPct > 0) ? "▶ 继续播放 " + epPct + "%" : "▶ 播放";
+  c.innerHTML = `<div class="se-wrap">
+    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+      <div class="se-top"><button class="se-back" type="button" data-se-back-season="${Number(g.season)}" aria-label="返回季页">‹</button><span class="se-crumb">${esc(d.name || "")} / ${esc(seasonName)} / ${esc(v.label || "")}</span></div>
+    </div>
+    <div class="se-inner">
+      <div class="se-info">
+        <span class="se-kicker">${esc(seasonName)}${v.episode_code ? " · " + esc(v.episode_code) : ""}</span>
+        <h1>${esc(v.label || v.episode_code || "剧集")}</h1>
+        <div class="se-meta"><span>${esc(d.name || "")}</span>${d.year ? `<span>${esc(d.year)}</span>` : ""}${v.episode_code ? `<span>${esc(v.episode_code)}</span>` : ""}${v.played ? `<span>已看</span>` : ((!v.played && epPct > 0) ? `<span>已看 ${epPct}%</span>` : "")}</div>
+        <div class="se-actions">
+          <button class="se-btn primary" type="button" data-se-play="${esc(v.file || "")}">${epPlayLabel}</button>
+          <button class="se-btn ${v.played ? "on" : ""}" type="button" data-se-file-act="played" data-se-file-id="${esc(String(v.file_id || ""))}">${v.played ? "✓ 已看" : "○ 标为已看"}</button>
+          <button class="se-btn ${v.favorite ? "on" : ""}" type="button" data-se-file-act="favorite" data-se-file-id="${esc(String(v.file_id || ""))}">${v.favorite ? "♥ 已收藏" : "♡ 收藏"}</button>
+          <button class="se-btn" type="button" data-se-back-season="${Number(g.season)}">‹ 返回${esc(seasonName)}</button>
+        </div>
+      </div>
+      <div class="se-ep-detail">
+        <div>
+          <div class="se-section" style="margin-top:0"><h2>剧情简介</h2><p class="se-ep-plot">${esc(d.plot || "暂无简介")}</p></div>
+        </div>
+        <div class="se-info-card">
+          <h3>媒体源信息</h3>
+          <dl class="se-info-grid">
+            <dt>文件</dt><dd>${esc(seriesBaseName(v.file))}</dd>
+            <dt>大小</dt><dd>${v.size ? fmtBytes(v.size) : "—"}</dd>
+            <dt>分辨率</dt><dd>${v.width && v.height ? esc(v.width + "×" + v.height) : "—"}</dd>
+            <dt>类型</dt><dd>${esc(String(v.kind || "").toUpperCase() || "—")}</dd>
+            <dt>字幕</dt><dd>${v.extZh ? "外挂字幕" : "—"}</dd>
+            <dt>路径</dt><dd>${esc(v.folder || "")}</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="se-section">
+        <h2>更多来自：${esc(seasonName)} <small>${g.versions.length} 集</small></h2>
+        <div class="se-row">${more}</div>
+      </div>
+    </div>
+  </div>`;
+  seriesBindNav(d, c, r);
+}
+
+async function renderMovie(){
+  const id = currentMovieId();
+  const c = $("content");
+  if (!id){ c.innerHTML = '<div class="empty">无效的影片 ID</div>'; return; }
+  c.innerHTML = '<div class="loading">加载中…</div>';
+  let d, shots = [];
+  try { d = await api("/api/emby/detail?id=" + encodeURIComponent(id)); }
+  catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
+  if (currentMovieId() !== id) return;
+  if (d.episode_mode){
+    MV_STATE = null;
+    renderSeriesRoute(d, [], currentMovieRoute());
+    return;
+  }
+  SERIES_STATE = null;
+  try { const sh = await api("/api/emby/shots?id=" + encodeURIComponent(id)); shots = (sh && sh.items) || []; } catch(e){}
+  const vs = d.versions || [];
+  const selIdx = Math.max(0, vs.findIndex(v => v.current));
+  MV_STATE = { d, sel: selIdx };
+  const allTags = [...(d.genres || []), ...(d.tags || [])].filter(Boolean);
+  const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
+  const mvTitle = (d.num && d.name && d.name.startsWith(d.num)) ? d.name.slice(d.num.length).trim() : (d.name || id);
+  const orig = d.original || d.name || "";
+  const flags = [];
+  if (allTags.some(x => /破解/.test(x))) flags.push("破解");
+  if (allTags.some(x => /中字|字幕/.test(x))) flags.push("中字");
+  if (allTags.some(x => /LTX/i.test(x))) flags.push("LTX");
+  const flagText = flags.length ? flags.join(" · ") : (d.lib || "详情");
+  const epMode = !!d.episode_mode;
+  const resText = v => {
+    if (!v) return "";
+    if (epMode && v.file){
+      const base = String(v.file).split("/").pop();
+      return base.replace(/\.[^.]+$/, "");
+    }
+    const h = +v.height || 0;
+    let r = h >= 2000 ? "4K" : (v.width && v.height ? v.width + "×" + v.height : (h >= 1000 ? "1080p" : h >= 700 ? "720p" : ""));
+    const parts = [r, v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")].filter(Boolean);
+    return parts.join(" · ");
+  };
+  const vtag = v => {
+    if (!v) return epMode ? "剧集" : "版本";
+    if (epMode) return v.label || "剧集";
+    if (v.label && /ltx/i.test(v.label)) return "破解 · LTX";
+    if (v.label && /中字|字幕/.test(v.label)) return "中字";
+    if (v.current && allTags.some(x => /中字|字幕/.test(x))) return "中字";
+    return v.label || "版本";
+  };
+  const meta = [d.premiere, d.studio, d.runtime ? d.runtime + " 分钟" : "", d.lib, resText(vs[selIdx]), d.num].filter(Boolean);
+  const verHtml = vs.length ? vs.map((v, i) => `<button class="kb-ver ${epMode ? "kb-ep" : ""} ${i === selIdx ? "on" : ""}" data-i="${i}" title="${esc(v.file || v.label || "")}">
+      <span class="tag"><b>${esc(vtag(v))}</b></span>${epMode ? "" : `<span class="vmediatxt">${esc(resText(v))}</span>`}${v.extZh ? '<span class="kb-ext">外挂字幕</span>' : ""}</button>`).join("") : '<div class="empty">没有找到可播放的文件</div>';
+  const skipTag = /^(系列:|片商:|发行:|破解$|LTX$)/i;
+  const genres = uniq((d.genres || []).concat(d.tags || [])).filter(t => !skipTag.test(t) && t !== d.num && !(d.actors || []).includes(t) && !/^[A-Z]{2,6}$/.test(t)).slice(0, 16);
+  const seriesChips = uniq([d.series, d.label || d.publisher || d.studio]).filter(Boolean);
+  const actorHtml = (d.actors || []).map(n => `<button class="kb-actor" type="button" title="${esc(n)}"><span class="av">${esc((n || "?").slice(0, 1))}<img src="/api/emby/actor?name=${encodeURIComponent(n)}" alt="" loading="lazy" onerror="this.remove()"></span><span>${esc(n)}</span></button>`).join("");
+  const shotHtml = shots.map((x, i) => `<div class="kb-shot" data-src="${esc(x.url)}"><img alt="剧照 ${i + 1}" loading="lazy" src="${esc(x.url)}"></div>`).join("");
+  c.innerHTML = `
+    <div class="kb-wrap">
+      <div class="kb-art">${d.backdrop ? `<img src="${esc(d.backdrop)}" alt="">` : ""}</div>
+      <button class="kb-back" id="kbBack" aria-label="返回">‹</button>
+      <div class="kb-body">
+        <img class="kb-poster" id="kbPoster" src="${esc(d.poster || "")}" alt="" title="点开看大图" onerror="this.style.visibility='hidden'">
+        <div class="kb-main">
+          <span class="kb-tag"><b>${esc(d.num || d.lib || "影片")}</b><i><span>${esc(flagText)}</span></i></span>
+          <h1 class="serif">${esc(mvTitle)}</h1>
+          ${orig ? `<p class="kb-orig">${esc(orig)}</p>` : ""}
+          <div class="kb-meta">${meta.map(x => `<span>${esc(x)}</span>`).join("")}</div>
+          <div class="kb-acts"><button class="kb-play" id="kbPlay">▶ 播放</button></div>
+          <div class="kb-mini">
+            <button id="kbFav"><b>＋</b>收藏</button>
+            <button id="kbWatched"><b>○</b>标为已看</button>
+          </div>
+          ${d.plot ? `<p class="kb-plot">${esc(d.plot)}</p>` : ""}
+          <h3>${epMode ? "剧集" : "版本"} · ${vs.length} ${epMode ? "集" : "个"}</h3>
+          <div id="kbVers" class="kb-vers">${verHtml}</div>
+          ${actorHtml ? `<h3>演员</h3><div class="kb-actors">${actorHtml}</div>` : ""}
+          ${shotHtml ? `<h3>剧照</h3><div class="kb-shots">${shotHtml}</div>` : ""}
+          ${genres.length ? `<h3>类型</h3><div class="kb-chips">${genres.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+          ${seriesChips.length ? `<h3>系列与厂牌</h3><div class="kb-chips">${seriesChips.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
+        </div>
+      </div>
+    </div>`;
+  const playSel = () => {
+    if (!MV_STATE) return;
+    const v = (MV_STATE.d.versions || [])[MV_STATE.sel];
+    const dd = MV_STATE.d;
+    if (!v){ openPlayer(dd.id); return; }
+    if (String(v.id) !== String(dd.id)) openPlayer(v.id);
+    else if (!v.current) openPlayer(dd.id, "", v.file);
+    else openPlayer(dd.id);
+  };
+  $("kbPlay").onclick = playSel;
+  const back = $("kbBack");
+  if (back) back.onclick = () => { if (history.length > 1) history.back(); else location.hash = "#/"; };
+  const vers = $("kbVers");
+  if (vers) vers.querySelectorAll(".kb-ver").forEach(b => b.onclick = () => {
+    MV_STATE.sel = +b.dataset.i;
+    vers.querySelectorAll(".kb-ver").forEach(x => x.classList.toggle("on", x === b));
+    const mt = document.querySelector(".kb-meta span:nth-child(5)");
+    if (mt) mt.textContent = resText(vs[MV_STATE.sel]);
+  });
+  const toggleAct = async (btn, act, onAct, onHtml, offHtml) => {
+    if (!btn || btn.disabled) return;
+    const on = btn.classList.contains("on");
+    btn.disabled = true;
+    try {
+      await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action: on ? onAct : act }) });
+      btn.classList.toggle("on", !on);
+      btn.innerHTML = on ? offHtml : onHtml;
+    } catch(e){ toast("操作失败：" + e.message, true); }
+    btn.disabled = false;
+  };
+  const fav = $("kbFav"), wch = $("kbWatched");
+  if (fav && d.favorite){ fav.classList.add("on"); fav.innerHTML = "<b>✓</b>已收藏"; }
+  if (wch && d.played){ wch.classList.add("on"); wch.innerHTML = "<b>●</b>已看"; }
+  if (fav) fav.onclick = () => toggleAct(fav, "favorite", "unfavorite", "<b>✓</b>已收藏", "<b>＋</b>收藏");
+  if (wch) wch.onclick = () => toggleAct(wch, "played", "unplayed", "<b>●</b>已看", "<b>○</b>标为已看");
+  const light = src => {
+    const el = document.createElement("div");
+    el.className = "kb-light";
+    el.innerHTML = `<img src="${esc(src)}" alt="">`;
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  };
+  const poster = $("kbPoster");
+  if (poster) poster.onclick = () => light(poster.src);
+  document.querySelectorAll(".kb-shot").forEach(x => x.onclick = () => light(x.dataset.src));
+}
+
+async function renderSearch(){
+  const term = currentSearchTerm();
+  const c = $("content");
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SEARCH</div><div class="h1">搜索：${esc(term)}</div><div class="sub" id="searchSub">搜索中…</div></div><div class="panel" style="padding:14px"><div class="lgrid" id="searchGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div>`;
+  const grid = $("searchGrid");
+  if (!term){ if (grid) grid.innerHTML = '<div class="empty" style="grid-column:1/-1">输入番号或标题开始搜索</div>'; return; }
+  try {
+    const r = await api(`/api/emby/items?q=${encodeURIComponent(term)}&filter=all&size=60`);
+    const items = r.items || [];
+    const sub = $("searchSub"); if (sub) sub.textContent = `${fmtNum(r.total || items.length)} 部结果`;
+    if (!grid) return;
+    if (!items.length){ grid.innerHTML = '<div class="empty" style="grid-column:1/-1">没有找到匹配的内容</div>'; return; }
+    grid.innerHTML = items.map(it => libCard(it, {lib:"", sid:r.sid || ""})).join("");
+    grid.addEventListener("click", e => {
+      const a = e.target.closest(".lcard"); if (!a || !a.dataset.id) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault(); location.hash = "#/movie/" + encodeURIComponent(a.dataset.id);
+    });
+  } catch(err) {
+    if (grid) grid.innerHTML = `<div class="empty" style="grid-column:1/-1">搜索失败：${esc(err.message || err)}</div>`;
+  }
+}
+
 async function renderLib(){
   const lib = currentLib();
   const c = $("content");
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">${esc(lib)}</div><div class="sub" id="libSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid" id="libGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div><div id="libMore" style="text-align:center;padding:14px 0 24px"></div>`;
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">${esc(lib)}</div><div class="sub" id="libSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid style-emby" id="libGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div><div id="libMore" style="text-align:center;padding:14px 0 24px"></div>`;
   const st = await ensureLibs();
+  try { const cap = await api("/api/capabilities"); if (cap && cap.lib_card_fields !== undefined) CAP.lib_card_fields = cap.lib_card_fields; } catch(e){}
   const l = ((st && st.libraries) || []).find(x => x.name === lib);
   if (!l){ c.innerHTML = `<div class="empty">没有找到这个库：${esc(lib)}</div>`; return; }
   const grid = $("libGrid");
@@ -297,12 +1061,12 @@ async function renderLib(){
     }
     if (!a.dataset.id) return;
     e.preventDefault();
-    openDetail(a.dataset.id);
+    location.hash = "#/movie/" + encodeURIComponent(a.dataset.id);
   });
   const hit = LIBCACHE.get(lib);
   if (hit && Date.now() - hit.t < 300000 && hit.items && hit.items.length){
     LIBSTATE = { lib, page: hit.page, size: 60, total: hit.total, loaded: hit.items.length, loading: false, done: hit.done, sid: hit.sid, folder: hit.folder, items: hit.items.slice() };
-    if (grid) grid.innerHTML = LIBSTATE.items.map(it => libCard(it, LIBSTATE)).join("");
+    if (grid) grid.innerHTML = LIBSTATE.items.map(it => libCardForLib(it, LIBSTATE)).join("");
     libRenderChrome(LIBSTATE);
   } else {
     LIBSTATE = { lib, page: 0, size: 60, total: 0, loaded: 0, loading: false, done: false, sid: "", folder: (l.source === "folder"), items: [] };
@@ -310,9 +1074,223 @@ async function renderLib(){
   }
   if (LIBSTATE && LIBSTATE.lib === lib) window.scrollTo(0, 0);
 }
+
+/* ---------- 收藏页 ---------- */
+let FAVSTATE = null;
+function favCard(it, st){
+  let html = libCard(it, st);
+  html = html.replace('class="lcard"', 'class="lcard favcard"');
+  html = html.replace('<div class="rimg">', `<div class="rimg"><button class="favbtn" type="button" data-unfav="${esc(it.id)}" title="取消收藏" aria-label="取消收藏">♥</button>`);
+  return html;
+}
+async function favLoadNext(reset){
+  const st = FAVSTATE; if (!st || st.loading || (!reset && st.done)) return;
+  st.loading = true;
+  const page = reset ? 1 : st.page + 1;
+  const more = $("favMore");
+  if (more) more.innerHTML = '<span style="color:var(--dim2);font-size:12px">加载中…</span>';
+  try {
+    const d = await api(`/api/favorites?page=${page}&size=${st.size}`);
+    if (FAVSTATE !== st) return;
+    const items = d.items || [];
+    const wrap = $("favGrid"); if (!wrap) return;
+    if (reset) wrap.innerHTML = "";
+    if (!items.length && reset) wrap.innerHTML = '<div class="empty" style="grid-column:1/-1">还没有收藏影片，去影片详情页点「＋ 收藏」吧</div>';
+    else if (items.length) wrap.insertAdjacentHTML("beforeend", items.map(it => favCard(it, st)).join(""));
+    if (reset) st.items = [];
+    st.items = st.items.concat(items);
+    st.page = page;
+    st.total = d.total || 0;
+    st.loaded = st.items.length;
+    st.done = st.loaded >= st.total || items.length < st.size;
+    const sub = $("favSub");
+    if (sub) sub.textContent = `${fmtNum(st.total)} 部收藏` + (st.loaded < st.total ? ` · 已加载 ${fmtNum(st.loaded)} 部` : "");
+    if (more){
+      more.innerHTML = st.done ? (st.total ? '<span style="color:var(--dim2);font-size:12px">已全部加载</span>' : "")
+        : `<button class="btn" id="favMoreBtn">加载更多（剩余 ${fmtNum(Math.max(0, st.total - st.loaded))}）</button>`;
+      const mb = $("favMoreBtn"); if (mb) mb.onclick = () => favLoadNext(false);
+    }
+  } catch(e){
+    if (more) more.innerHTML = `<span style="color:var(--bad);font-size:12px">加载失败：${esc(e.message)}</span>`;
+  } finally {
+    st.loading = false;
+  }
+}
+async function renderFavorites(){
+  const c = $("content");
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">FAVORITES</div><div class="h1">我的收藏</div><div class="sub" id="favSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid" id="favGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div><div id="favMore" style="text-align:center;padding:14px 0 24px"></div>`;
+  const grid = $("favGrid");
+  if (!grid) return;
+  grid.addEventListener("click", async e => {
+    const ub = e.target.closest("[data-unfav]");
+    if (ub){
+      e.preventDefault(); e.stopPropagation();
+      if (ub.disabled) return;
+      ub.disabled = true;
+      try {
+        await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: ub.dataset.unfav, action: "unfavorite" }) });
+        const card = ub.closest(".lcard"); if (card) card.remove();
+        if (FAVSTATE){
+          const id = ub.dataset.unfav;
+          FAVSTATE.items = (FAVSTATE.items || []).filter(x => String(x.id) !== String(id));
+          FAVSTATE.total = Math.max(0, FAVSTATE.total - 1);
+          FAVSTATE.loaded = Math.max(0, FAVSTATE.loaded - 1);
+          if (FAVSTATE.total === 0){ renderFavorites(); }
+          else {
+            const sub = $("favSub");
+            if (sub) sub.textContent = `${fmtNum(FAVSTATE.total)} 部收藏` + (FAVSTATE.loaded < FAVSTATE.total ? ` · 已加载 ${fmtNum(FAVSTATE.loaded)} 部` : "");
+          }
+        }
+        toast("已取消收藏");
+      } catch(err){ ub.disabled = false; toast("操作失败：" + (err.message || err), true); }
+      return;
+    }
+    const a = e.target.closest(".lcard");
+    if (!a || !a.dataset.id) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    location.hash = "#/movie/" + encodeURIComponent(a.dataset.id);
+  });
+  FAVSTATE = { page: 0, size: 60, total: 0, loaded: 0, loading: false, done: false, items: [] };
+  await favLoadNext(true);
+}
+
+/* ---------- 继续播放完整列表 ---------- */
+function updateContinueMore(){
+  const el = $("continueMore");
+  if (!el) return;
+  const n = Number(window.__continueTotal) || 0;
+  el.style.display = n > 12 ? "" : "none";
+  el.textContent = "全部 " + n + " ›";
+}
+function contCard(it){
+  let html = libCard(it, { lib: "", sid: "" });
+  html = html.replace('class="lcard"', 'class="lcard watchedcard"');
+  const pct = Math.min(100, Math.max(0, Number(it.progress) || 0));
+  html = html.replace('<div class="rimg">', `<div class="rimg"><div class="rprog"><i style="width:${pct}%"></i></div><button class="watchedbtn" type="button" data-watched="${esc(it.id)}" title="标记为已看" aria-label="标记为已看">✓</button>`);
+  return html;
+}
+async function renderContinue(){
+  const c = $("content");
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">CONTINUE WATCHING</div><div class="h1">继续播放</div><div class="sub" id="contSub">加载中…</div></div><div class="panel" style="padding:14px"><div class="lgrid" id="contGrid"><div class="loading" style="grid-column:1/-1">加载中…</div></div></div>`;
+  const grid = $("contGrid");
+  if (!grid) return;
+  let total = 0;
+  grid.addEventListener("click", async e => {
+    const wb = e.target.closest("[data-watched]");
+    if (wb){
+      e.preventDefault(); e.stopPropagation();
+      if (wb.disabled) return;
+      wb.disabled = true;
+      try {
+        await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: wb.dataset.watched, action:"played" }) });
+        const card = wb.closest(".lcard"); if (card) card.remove();
+        total = Math.max(0, total - 1);
+        const sub = $("contSub"); if (sub) sub.textContent = `${total} 部正在观看`;
+        toast("已标记为已看");
+        if (total === 0) grid.innerHTML = '<div class="empty" style="grid-column:1/-1">没有正在观看的影片</div>';
+      } catch(err){ wb.disabled = false; toast("操作失败：" + (err.message || err), true); }
+      return;
+    }
+    const a = e.target.closest(".lcard");
+    if (!a || !a.dataset.id) return;
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    location.hash = "#/movie/" + encodeURIComponent(a.dataset.id);
+  });
+  try {
+    const d = await api("/api/home/continue?limit=200");
+    const items = d.items || [];
+    total = (d.total != null) ? Number(d.total) : items.length;
+    const sub = $("contSub");
+    if (sub) sub.textContent = `${total} 部正在观看`;
+    if (!items.length){
+      grid.innerHTML = '<div class="empty" style="grid-column:1/-1">没有正在观看的影片</div>';
+      return;
+    }
+    grid.innerHTML = items.map(contCard).join("");
+  } catch(e){
+    grid.innerHTML = `<div class="empty" style="grid-column:1/-1">加载失败：${esc(e.message || e)}</div>`;
+  }
+}
+
+/* ---------- KKB 风格首页 Hero ---------- */
+async function renderKkbHero(rails){
+  const el = document.getElementById("kkbHero");
+  if (!el || !rails || !rails.length) return;
+  const slides = [];
+  let srcLib = "", its = [];
+  try {
+    const r = await api("/api/home/hero?limit=8");
+    its = (r.items || []).slice(0, 8);
+  } catch(e){}
+  if (!its.length){
+    for (const lib of rails){
+      try {
+        const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=8`);
+        if ((r.items || []).length){ srcLib = lib; its = r.items.slice(0, 8); break; }
+      } catch(e){}
+    }
+  }
+  if (!its.length) return;
+  its.forEach((it) => {
+    const isFolder = !it.id && it.rel !== undefined;
+    slides.push({
+      item: it, lib: it.lib || srcLib, isFolder,
+      id: it.id || "", rel: it.rel, name: it.name || "",
+      bg: it.bg || it.poster || "",
+      poster: it.poster || "",
+      year: it.year || "", studio: it.studio || "", runtime: it.runtime || "",
+      num: it.num || "", plot: it.plot || "",
+      tags: Array.isArray(it.tags) ? it.tags : []
+    });
+  });
+  if (!slides.length) return;
+  el.style.display = "";
+  let cur = 0, timer = null;
+  const render = () => {
+    const s = slides[cur];
+    const heroTitle = (s.num && s.name && s.name.startsWith(s.num)) ? s.name.slice(s.num.length).trim() : s.name;
+    const langTag = s.tags.some(t => /中字|中文字幕|字幕/.test(t)) ? "中字" : (s.tags.some(t => /破解|LTX/.test(t)) ? "破解" : "高清");
+    const metaParts = [s.year, s.studio, s.runtime ? s.runtime + " 分钟" : ""].filter(Boolean);
+    const metaHtml = metaParts.map(x => `<span>${esc(x)}</span>`).join("") + (s.num ? `<span class="mono">${esc(s.num)}</span>` : "");
+    el.innerHTML = `
+      <div class="kkb-hero-bg" style="background-image:url('${esc(s.bg)}')"></div>
+      <div class="kkb-hero-shade"></div>
+      <div class="kkb-hero-body">
+        <div class="kkb-badge"><b>${esc(s.num || s.lib)}</b>${langTag ? `<i>${esc(langTag)}</i>` : ""}</div>
+        <h2 class="kkb-title">${esc(heroTitle)}</h2>
+        ${metaHtml ? `<div class="kkb-meta">${metaHtml}</div>` : ""}
+        ${s.plot ? `<p class="kkb-plot">${esc(s.plot)}</p>` : ""}
+        <div class="kkb-acts">
+          <button class="kkb-btn primary" data-act="play">▶ 播放</button>
+          <button class="kkb-btn ghost" data-act="detail">详情</button>
+        </div>
+      </div>
+      <div class="kkb-dots">${slides.map((_, i) => `<i class="${i === cur ? "on" : ""}" data-i="${i}"></i>`).join("")}</div>`;
+    el.querySelector('[data-act="play"]').onclick = () => {
+      if (s.isFolder) openFolderPlayer(s.lib, s.rel, "");
+      else openPlayer(s.id);
+    };
+    el.querySelector('[data-act="detail"]').onclick = () => {
+      if (s.isFolder) openFolderDetail(s.lib, s.rel);
+      else location.hash = "#/movie/" + encodeURIComponent(s.id);
+    };
+    el.querySelectorAll(".kkb-dots i").forEach(dot => dot.onclick = () => { cur = +dot.dataset.i; render(); restart(); });
+  };
+  const restart = () => {
+    if (timer) clearInterval(timer);
+    if (slides.length > 1) timer = setInterval(() => {
+      if (!document.getElementById("kkbHero") || currentPage() !== "overview"){ clearInterval(timer); return; }
+      cur = (cur + 1) % slides.length; render();
+    }, 8000);
+  };
+  render(); restart();
+}
+
 async function renderOverview(){
   const c = $("content");
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA WORKSPACE</div><div class="h1">首页</div><div class="sub">Emby 媒体库 · 每个库一条最近入库轮播</div></div><div id="homeRails"><div class="loading">加载中…</div></div><div class="panel" id="homeDisk"><h3>存储空间</h3><div class="loading">加载中…</div></div>`;
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MEDIA WORKSPACE</div><div class="h1">首页</div><div class="sub">Emby 媒体库 · 每个库一条最近入库轮播</div></div><div id="homeRails"><div class="loading">加载中…</div></div>`;
   const st = await ensureLibs();
   const allLibs = (st && st.libraries) || [];
   const rails = allLibs.filter(l => l.home_rail).map(l => l.name);
@@ -323,7 +1301,7 @@ async function renderOverview(){
       <div class="sub" style="line-height:1.9">
         当前是全新实例：数据库、媒体库都还没有内容，这是正常状态。按下面 3 步就能开始用：<br>
         <b>1.</b> 把视频目录挂进容器/本机（每个片子一个文件夹，放 .mp4/.mkv/.strm，可选同目录 poster.jpg + 同名 .nfo）。<br>
-        <b>2.</b> 点下方按钮去「设置 → 媒体库管理」添加一个 <b>文件夹</b> 类型媒体库，选到视频根目录。<br>
+        <b>2.</b> 点下方按钮去「设置 → 媒体库管理」添加一个 <b>本地库</b> 类型媒体库，选到视频根目录。<br>
         <b>3.</b> 回到首页，库就会出现在轮播里；点卡片看详情、点播放。<br>
         <span style="color:var(--dim2)">Emby 库是可选功能：有 Emby library.db 才会出现，没有也能用文件夹库完整播放。</span>
       </div>
@@ -332,47 +1310,121 @@ async function renderOverview(){
         <button class="btn" onclick="renderOverview()">重新检查</button>
       </div>
     </div>`;
-  } else if (!rails.length){
-    hr.innerHTML = `<div class="empty">首页还没有开启任何库轮播，去 <a href="#/settings" style="color:var(--accent)">设置 → 媒体库管理</a> 里勾选「首页轮播」</div>`;
   } else {
-    hr.innerHTML = rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a><div class="rnav"><button data-rnav="prev" title="后退">‹</button><button data-rnav="next" title="前进">›</button></div></div><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div>`).join("");
+    const railHtml = (title, sub, id, trackId, more) => `<div class="heroRail" id="${id}"><div class="railhead">${esc(title)} <span>${esc(sub)}</span>${more || ""}</div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="${trackId}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`;
+    hr.innerHTML = `<section class="kkb-hero" id="kkbHero" style="display:none"></section>`
+      + railHtml("继续播放", "接着上次进度", "railContinue", "continueTrack", `<a class="rmore" id="continueMore" href="#/continue" style="display:none"></a>`)
+      + railHtml("最新入库", "全库最近入库", "railLatest", "latestTrack")
+      + rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`).join("");
+    renderKkbHero(rails);
+    const cardHtml = (it, lib, sid, landscape, withWatched) => {
+      const cls = landscape ? "rpost landscape" : "rpost";
+      const prog = it.progress ? `<div class="rprog"><i style="width:${Math.min(100, Math.max(0, Number(it.progress) || 0))}%"></i></div>` : "";
+      const watchBtn = (withWatched && it.id) ? `<button class="watchedbtn" type="button" data-watched="${esc(it.id)}" title="标记为已看" aria-label="标记为已看">✓</button>` : "";
+      const rawName = String(it.name || "");
+      const num = String(it.num || "");
+      let title = rawName;
+      if (num && rawName.toUpperCase().startsWith(num.toUpperCase())){
+        const rest = rawName.slice(num.length).replace(/^[\s\-_:：·]+/, "");
+        if (rest) title = rest;
+      }
+      const numLine = num ? `<span class="rnum">${esc(num)}</span>` : "";
+      const ttl = `<span class="rcap">${numLine}<span class="rtitle">${esc(title)}</span></span>`;
+      const imgSrc = (landscape && num && it.id) ? `/api/emby/image?id=${encodeURIComponent(it.id)}&kind=backdrop` : it.poster;
+      const imgHtml = imgSrc ? `<img src="${esc(imgSrc)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>';
+      if (!it.id && it.rel !== undefined){
+        return `<a class="${cls}" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(it.lib || lib)}" title="${esc(it.name)}"><div class="rimg">${imgHtml}${watchBtn}${prog}${ttl}</div></a>`;
+      }
+      if (!it.id){
+        const pu = imgSrc || "#";
+        return `<a class="${cls}" href="${esc(pu)}" target="_blank" rel="noopener" title="${esc(it.name)}"><div class="rimg">${imgHtml}${watchBtn}${prog}${ttl}</div></a>`;
+      }
+      const url = `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(it.id)}${sid ? "&serverId=" + encodeURIComponent(sid) : ""}`;
+      return `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener" data-play="${esc(it.id)}" data-url="${esc(url)}" title="${esc(it.name)}"><div class="rimg">${imgHtml}${watchBtn}${prog}${ttl}</div></a>`;
+    };
+    const bindCards = (wrap, tr, lib) => {
+      tr.addEventListener("click", e => {
+        const wb = e.target.closest("[data-watched]");
+        if (wb){
+          e.preventDefault(); e.stopPropagation();
+          if (wb.disabled) return;
+          wb.disabled = true;
+          const id = wb.dataset.watched;
+          api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"played" }) })
+            .then(() => {
+              const card = wb.closest(".rpost"); if (card) card.remove();
+              toast("已标记为已看");
+              if (typeof window.__continueTotal === "number" && window.__continueTotal > 0) window.__continueTotal--;
+              updateContinueMore();
+              const rail = $("railContinue");
+              if (rail && !rail.querySelector(".rpost")) rail.style.display = "none";
+            })
+            .catch(err => { wb.disabled = false; toast("操作失败：" + (err.message || err), true); });
+          return;
+        }
+        const a = e.target.closest(".rpost");
+        if (!a) return;
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (a.dataset.rel !== undefined){ e.preventDefault(); openFolderDetail(a.dataset.lib || lib, a.dataset.rel); return; }
+        if (!a.dataset.play) return;
+        e.preventDefault();
+        location.hash = "#/movie/" + encodeURIComponent(a.dataset.play);
+      });
+    };
+    const loadRail = async (wrap, url, lib, landscape, withWatched) => {
+      if (!wrap) return null;
+      const tr = wrap.querySelector(".rtrack");
+      if (!tr) return null;
+      try {
+        const r = await api(url);
+        const its = r.items || [];
+        if (!its.length){ wrap.style.display = "none"; return r; }
+        wrap.style.display = "";
+        const sid = r.sid || "";
+        tr.innerHTML = its.map(it => cardHtml(it, lib, sid, landscape, withWatched)).join("");
+        bindCards(wrap, tr, lib);
+        startRail(tr);
+        return r;
+      } catch(e){
+        if (!tr.dataset.retried){ tr.dataset.retried = "1"; setTimeout(() => { if (document.body.contains(tr)) loadRail(wrap, url, lib, landscape, withWatched); }, 1500); return null; }
+        wrap.style.display = "none"; return null;
+      }
+    };
     (async () => {
-      for (const lib of rails){
-        if (currentPage() !== "overview") return;
-        const wrap = c.querySelector(`.heroRail[data-lib="${lib}"]`);
-        const tr = wrap && wrap.querySelector(".rtrack");
-        if (!tr) continue;
-        try {
-          const r = await api(`/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=18`);
-          const its = r.items || [];
-          if (!its.length){ wrap.style.display = "none"; continue; }
-          const sid = r.sid || "";
-          const card = it => {
-            if (!it.id && it.rel !== undefined){
-              return `<a class="rpost" href="#" data-rel="${esc(it.rel)}" data-lib="${esc(it.lib || lib)}" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}<span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
-            }
-            if (!it.id){
-              const pu = it.poster || "#";
-              return `<a class="rpost" href="${esc(pu)}" target="_blank" rel="noopener" title="${esc(it.name)}"><div class="rimg">${it.poster ? `<img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false">` : '<div class="loading" style="padding-top:42%">无海报</div>'}<span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
-            }
-            const url = `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(it.id)}${sid ? "&serverId=" + encodeURIComponent(sid) : ""}`;
-            return `<a class="rpost" href="${esc(url)}" target="_blank" rel="noopener" data-play="${esc(it.id)}" data-url="${esc(url)}" title="${esc(it.name)}"><div class="rimg"><img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false"><span class="rlib">${esc(it.lib)}</span></div><div class="rtitle">${esc(it.name)}</div></a>`;
-          };
-          tr.innerHTML = its.map(card).join("") + its.map(card).join("");
-          const rail = startRail(tr, 22);
-          tr.addEventListener("click", e => {
-            const a = e.target.closest(".rpost");
-            if (!a) return;
-            if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-            if (a.dataset.rel !== undefined){ e.preventDefault(); openFolderDetail(a.dataset.lib || lib, a.dataset.rel); return; }
-            if (!a.dataset.play) return;
-            e.preventDefault();
-            openPlayer(a.dataset.play, a.dataset.url);
-          });
-          const pv = wrap.querySelector('[data-rnav="prev"]'), nx = wrap.querySelector('[data-rnav="next"]');
-          if (pv) pv.onclick = () => rail.nudge(-1);
-          if (nx) nx.onclick = () => rail.nudge(1);
-        } catch(e){ wrap.style.display = "none"; }
+      window.__mmaRefreshContinue = async () => {
+        const r = await loadRail($("railContinue"), "/api/home/continue?limit=12", "", true, true);
+        if (r){
+          window.__continueTotal = (r.total != null) ? Number(r.total) : ((r.items || []).length);
+          updateContinueMore();
+        }
+        return r;
+      };
+      await window.__mmaRefreshContinue();
+      const latestRes = await loadRail($("railLatest"), "/api/home/latest?limit=20", "");
+      const latestWrap = $("railLatest");
+      if (latestWrap){
+        const sub = latestWrap.querySelector(".railhead span");
+        const n = latestRes && latestRes.total != null ? latestRes.total : latestWrap.querySelectorAll(".rpost").length;
+        const label = latestRes && latestRes.scope === "week" ? "近一周新入库" : "今日新入库";
+        if (sub) sub.textContent = `${label} ${fmtNum(n)} 部`;
+      }
+      const lazyRail = async (wrap, lib) => {
+        if (!wrap || wrap.dataset.loaded) return;
+        wrap.dataset.loaded = "1";
+        await loadRail(wrap, `/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=20`, lib);
+      };
+      const railEls = [...c.querySelectorAll(".heroRail[data-lib]")];
+      if ("IntersectionObserver" in window){
+        const io = new IntersectionObserver((entries) => {
+          for (const en of entries){
+            if (!en.isIntersecting) continue;
+            io.unobserve(en.target);
+            lazyRail(en.target, en.target.dataset.lib);
+          }
+        }, {rootMargin: "500px 0px"});
+        railEls.forEach(w => io.observe(w));
+      } else {
+        for (const w of railEls) await lazyRail(w, w.dataset.lib);
       }
       setTimeout(() => {
         if (currentPage() !== "overview") return;
@@ -381,10 +1433,6 @@ async function renderOverview(){
       }, 1500);
     })();
   }
-  let disks = (CFG && CFG.disks) || [];
-  if (!disks.length){ try { disks = (await api("/api/config")).disks || []; } catch(e){} }
-  const hd = $("homeDisk");
-  if (hd) hd.innerHTML = `<h3>存储空间</h3>` + ((disks || []).map(dk => diskHtml(dk)).join("") || '<div class="sub">无数据</div>');
 }
 
 async function renderMdc(){
@@ -396,7 +1444,7 @@ async function renderMdc(){
   const tile = (v, l, cls, go) => `<div class="tile ${cls || ""}" ${go ? `data-go="${go}" style="cursor:pointer"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
   c.innerHTML = `
     <div class="pagehead"><div class="eyebrow">MDCNG</div><div class="h1">MDCNG 总览</div><div class="sub">只读 mdc_ng.db · 媒体库刮削任务总览</div></div>
-    <div class="heroRail" id="mdcRail"><div class="railhead">最新刮削 <span>MDCNG 任务 · 刚刮削完成</span><div class="rnav"><button id="mdcPrev" title="后退">‹</button><button id="mdcNext" title="前进">›</button></div></div><div class="rtrack" id="mdcTrack"><div class="loading">加载中…</div></div></div>
+    <div class="heroRail" id="mdcRail"><div class="railhead">最新刮削 <span>MDCNG 任务 · 刚刮削完成</span></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="mdcTrack"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>
     <div class="tiles">
       ${tile(s.total, "总任务", "blue")}
       ${tile(st.done, "已完成", "ok")}
@@ -439,8 +1487,8 @@ async function renderMdc(){
     const its = r.items || [];
     if (!its.length){ const hr = $("mdcRail"); if (hr) hr.style.display = "none"; return; }
     const card = it => `<a class="rpost" href="http://${location.hostname}:9208/tasks/${it.id}" target="_blank" data-mdc="${esc(it.id)}" title="${esc(it.number)} ${esc(it.title)}"><div class="rimg"><img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false"><span class="rlib">${esc(it.lib)}</span></div><div class="rnum">${esc(it.number || "—")}</div><div class="rtitle">${esc(it.title)}</div></a>`;
-    tr.innerHTML = its.map(card).join("") + its.map(card).join("");
-    RAIL_MDC = startRail(tr, 18);
+    tr.innerHTML = its.map(card).join("");
+    RAIL_MDC = startRail(tr);
     tr.addEventListener("click", e => {
       const a = e.target.closest(".rpost");
       if (!a) return;
@@ -448,68 +1496,35 @@ async function renderMdc(){
       e.preventDefault();
       openMdcDetail(a.dataset.mdc);
     });
-    const mp = $("mdcPrev"), mn = $("mdcNext");
-    if (mp) mp.onclick = () => RAIL_MDC && RAIL_MDC.nudge(-1);
-    if (mn) mn.onclick = () => RAIL_MDC && RAIL_MDC.nudge(1);
   }).catch(() => { const hr = $("mdcRail"); if (hr) hr.style.display = "none"; });
 }
 let RAIL_BIG = null, RAIL_MDC = null;
-function startRail(track, speed){
-  let x = 0, paused = false, half = 0, last = performance.now();
-  let dragging = false, sx = 0, sx0 = 0, moved = 0;
-  const norm = v => half ? ((v % half) + half) % half : 0;
-  const measure = () => { half = track.scrollWidth / 2 || 0; };
-  const frame = now => {
-    if (!track.isConnected) return;
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (!paused && !dragging && half > 0){ x = (x + speed * dt) % half; track.style.transform = `translateX(${-x}px)`; }
-    requestAnimationFrame(frame);
+function startRail(track){
+  const wrap = track.closest(".heroRail");
+  const view = track.closest(".rview");
+  if (!wrap || !view) return { nudge(){}, update(){} };
+  const prev = wrap.querySelector(".rarrow.prev");
+  const next = wrap.querySelector(".rarrow.next");
+  const update = () => {
+    const max = Math.max(0, view.scrollWidth - view.clientWidth);
+    if (prev) prev.disabled = view.scrollLeft <= 2;
+    if (next) next.disabled = view.scrollLeft >= max - 2;
   };
-  track.addEventListener("mouseenter", () => paused = true);
-  track.addEventListener("mouseleave", () => paused = false);
-  const onMove = e => {
-    if (!dragging) return;
-    const dx = e.clientX - sx;
-    moved = Math.max(moved, Math.abs(dx));
-    if (moved > 6){
-      x = norm(sx0 - dx);
-      track.style.transform = `translateX(${-x}px)`;
-    }
+  const nudge = dir => {
+    const max = Math.max(0, view.scrollWidth - view.clientWidth);
+    view.scrollLeft = Math.max(0, Math.min(max, view.scrollLeft + dir * view.clientWidth));
+    update();
   };
-  const endDrag = () => {
-    if (!dragging) return;
-    dragging = false; track.style.cursor = "grab";
-    window.removeEventListener("pointermove", onMove);
-    window.removeEventListener("pointerup", endDrag);
-    window.removeEventListener("pointercancel", endDrag);
-    setTimeout(() => { moved = 0; }, 80);
-  };
-  track.addEventListener("pointerdown", e => {
-    if (e.button !== 0) return;
-    dragging = true; sx = e.clientX; sx0 = x; moved = 0;
-    track.style.cursor = "grabbing";
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", endDrag);
-    window.addEventListener("pointercancel", endDrag);
-  });
-  track.addEventListener("click", e => {
-    if (moved > 6){ e.preventDefault(); e.stopPropagation(); moved = 0; }
-  }, true);
-  measure(); requestAnimationFrame(frame);
-  return {
-    nudge(dir){
-      if (!half) measure();
-      const card = track.querySelector(".rpost");
-      const gap = card ? (parseFloat(getComputedStyle(card).marginRight) || 0) : 0;
-      const step = card ? (card.offsetWidth + gap) * 2 : 400;
-      x = norm(x + dir * step);
-      track.style.transform = `translateX(${-x}px)`;
-    },
-  };
+  if (prev) prev.onclick = () => nudge(-1);
+  if (next) next.onclick = () => nudge(1);
+  view.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  requestAnimationFrame(update);
+  return { nudge, update };
 }
 
 /* ================= in-dashboard player (alist style) ================= */
-let CUR = null, PLAYER = null, PROG_T = 0, RATE = 1;
+let CUR = null, PLAYER = null, PROG_T = 0, RATE = 1, SUB_IDX = 0;
 let PL = { items: [], idx: 0, sid: "" };
 const ENG_KEY = "mma_engine";
 let ENG = localStorage.getItem(ENG_KEY) || "artplayer";
@@ -524,26 +1539,45 @@ function sendProgress(stopped){
   if (PLAYER.kind === "folder") return;
   const v = curVideo() || {};
   const t = (typeof CUR.time === "function") ? CUR.time() : (v.currentTime || 0);
-  const ticks = Math.round((t || 0) * 1e7);
-  fetch("/api/emby/progress", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:PLAYER.id, ver:PLAYER.ver || "", msid:PLAYER.msid, session:PLAYER.session, ticks, stopped: !!stopped, paused: !!(v && v.paused) }) }).catch(() => {});
+  const ticks = Math.round(((t || 0) + (PLAYER._t0 || 0)) * 1e7);
+  const dur = Number(v.duration);
+  const durTicks = (isFinite(dur) && dur > 0) ? Math.round(dur * 1e7) : 0;
+  return fetch("/api/emby/progress", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:PLAYER.id, ver:PLAYER.ver || "", msid:PLAYER.msid, session:PLAYER.session, ticks, duration_ticks: durTicks, stopped: !!stopped, paused: !!(v && v.paused) }) }).catch(() => {});
+}
+function transcodeURL(meta, start){
+  const st = Math.max(0, start || 0).toFixed(3);
+  if (meta && meta.kind === "folder"){
+    return `/api/transcode?lib=${encodeURIComponent(meta.lib)}&rel=${encodeURIComponent(meta.rel)}&ver=${encodeURIComponent(meta.file || "")}&start=${st}`;
+  }
+  const id = (meta && (meta.baseId || meta.id)) || "";
+  const ver = (meta && meta.ver) || "";
+  return `/api/transcode?id=${encodeURIComponent(id)}&ver=${encodeURIComponent(ver)}&start=${st}`;
 }
 function mountEngine(eng, src, pos, meta){
   const box = $("pvideo");
   destroyPlayer();
+  const transcoded = !!(meta && meta.__transcoding);
+  if (PLAYER) PLAYER._t0 = transcoded ? pos : 0;
+  const subs = (meta && meta.subtitles) || [];
+  const sub = (SUB_IDX >= 0 && subs[SUB_IDX]) ? subs[SUB_IDX] : null;
   if (eng === "artplayer" && typeof Artplayer !== "undefined"){
-    const art = new Artplayer({
+    const artOpts = {
       container: box, url: src, autoplay: true, volume: 0.8, pip: true, fullscreen: true,
       fullscreenWeb: true, setting: true, playbackRate: true, aspectRatio: true, hotkey: true,
       fastForward: true, autoMini: true, backdrop: true, airplay: false, theme: "#4c8dff", lang: "zh-cn",
       moreVideoAttr: { preload: "auto", playsinline: true },
       customType: { mp4: function(video, url){ video.src = url; } },
-    });
+    };
+    if (sub) artOpts.subtitle = { url: sub.url, type: "vtt", encoding: "utf-8", name: sub.label || "外挂字幕", escape: false };
+    const art = new Artplayer(artOpts);
     CUR = { kind: "artplayer", video: art.video, art,
       time: () => art.currentTime, seek: (t) => { try { art.currentTime = t; } catch(_){} },
       rate: (r) => { try { art.playbackRate = r; } catch(_){} }, destroy: () => art.destroy() };
     art.on("ready", () => { if (pos > 1 && (!art.duration || pos < art.duration - 5)) CUR.seek(pos); CUR.rate(RATE); });
   } else if (eng === "dplayer" && typeof DPlayer !== "undefined"){
-    const dp = new DPlayer({ container: box, autoplay: true, theme: "#4c8dff", video: { url: src, pic: "" }, danmaku: false });
+    const dpOpts = { container: box, autoplay: true, theme: "#4c8dff", video: { url: src, pic: "" }, danmaku: false };
+    if (sub) dpOpts.subtitle = { url: sub.url, type: "webvtt" };
+    const dp = new DPlayer(dpOpts);
     CUR = { kind: "dplayer", video: dp.video, dp,
       time: () => dp.video.currentTime, seek: (t) => { try { dp.seek(t); } catch(_){} },
       rate: (r) => { try { dp.video.playbackRate = r; } catch(_){} }, destroy: () => dp.destroy() };
@@ -555,6 +1589,7 @@ function mountEngine(eng, src, pos, meta){
   } else {
     box.innerHTML = '<video id="pnative" controls autoplay playsinline preload="auto" style="display:block;width:100%;height:min(68vh,calc(92vw*0.5625));background:#000"></video>';
     const v = $("pnative"); v.src = src;
+    if (sub){ const tr = document.createElement("track"); tr.kind = "subtitles"; tr.src = sub.url; tr.srclang = sub.lang || "zh"; tr.label = sub.label || "外挂字幕"; tr.default = true; v.appendChild(tr); }
     CUR = { kind: "native", video: v,
       time: () => v.currentTime, seek: (t) => { try { v.currentTime = t; } catch(_){} },
       rate: (r) => { try { v.playbackRate = r; } catch(_){} },
@@ -575,11 +1610,19 @@ function mountEngine(eng, src, pos, meta){
   });
   v.addEventListener("error", () => {
     if (!CUR || CUR.video !== v) return;
-    $("pfoot").textContent = "播放出错（编码 " + ((meta && meta.codec) || "未知") + "），可切换播放器或点 Emby 打开";
+    if (!transcoded && PLAYER){
+      const t = (typeof CUR.time === "function") ? CUR.time() : 0;
+      toast("当前浏览器不支持该编码，切换 ffmpeg 转码");
+      const m2 = Object.assign({}, meta || {}, { __transcoding: true });
+      mountEngine(ENG, transcodeURL(meta, t), t, m2);
+      return;
+    }
+    $("pfoot").textContent = "播放出错（编码 " + ((meta && meta.codec) || "未知") + "），可切换播放器或点外部播放";
   });
-  $("pfoot").textContent = [meta && meta.container,
+  const foot = [meta && meta.container,
     meta && meta.codec && meta.acodec ? meta.codec + "/" + meta.acodec : (meta && meta.codec),
     meta && meta.width ? meta.width + "×" + meta.height : ""].filter(Boolean).join(" · ");
+  $("pfoot").textContent = foot + (transcoded ? (foot ? " · " : "") + "ffmpeg 转码" : "");
 }
 function renderEngines(){
   const box = $("pengines"); if (!box) return;
@@ -592,6 +1635,18 @@ function renderEngines(){
   });
 }
 function playNext(){
+  // 剧集模式：优先切到当前作品的下一集（不依赖 PL 列表）
+  if (PLAYER && PLAYER.episode_mode && Array.isArray(PLAYER.versions) && PLAYER.versions.length > 1){
+    const bn = f => String(f || "").split("/").pop();
+    let ci = PLAYER.versions.findIndex(v => v.current || bn(v.file) === bn(PLAYER.file));
+    if (ci < 0) ci = 0;
+    if (ci + 1 < PLAYER.versions.length){
+      const nv = PLAYER.versions[ci + 1];
+      toast("自动播放下一集：" + (nv.label || ""));
+      switchVersion(nv);
+      return;
+    }
+  }
   if (!PL.items || !PL.items.length) return;
   const nx = PL.idx + 1;
   if (nx >= PL.items.length){ toast("已是最后一个"); return; }
@@ -605,13 +1660,74 @@ async function playItem(i){
   else await startItem(it.id);
 }
 let PENDING = null;
-function renderVersions(){
-  const sel = $("pver"); if (!sel) return;
+function renderSubs(){
+  const sel = $("psub"); if (!sel) return;
+  const subs = (PLAYER && PLAYER.subtitles) || [];
+  if (!subs.length){ sel.style.display = "none"; sel.innerHTML = ""; return; }
+  sel.style.display = "inline-block";
+  sel.innerHTML = `<option value="-1" ${SUB_IDX < 0 ? "selected" : ""}>字幕：关闭</option>` + subs.map((s, i) => `<option value="${i}" ${i === SUB_IDX ? "selected" : ""}>字幕：${esc(s.label || s.file || "外挂字幕")}</option>`).join("");
+  sel.onchange = () => { SUB_IDX = +sel.value; if (PLAYER) mountEngine(ENG, PLAYER.src, CUR ? CUR.time() : 0, PLAYER); };
+}
+function playerVersionInfo(){
   const vs = (PLAYER && PLAYER.versions) || [];
-  if (vs.length < 2){ sel.style.display = "none"; sel.innerHTML = ""; return; }
-  sel.style.display = "";
-  const curIdx = Math.max(0, vs.findIndex(v => v.file === PLAYER.file && (PLAYER.kind === "folder" || String(v.id) === String(PLAYER.id))));
-  sel.innerHTML = vs.map((v, i) => `<option value="${i}" ${i === curIdx ? "selected" : ""}>版本：${esc(v.label)}</option>`).join("");
+  if (!PLAYER || !vs.length) return null;
+  const bn = f => String(f || "").split("/").pop();
+  let idx = vs.findIndex(v => v.current && (PLAYER.kind === "folder" || String(v.id) === String(PLAYER.id)));
+  if (idx < 0) idx = vs.findIndex(v => bn(v.file) === bn(PLAYER.file));
+  if (idx < 0 && PLAYER.ver) idx = vs.findIndex(v => bn(v.file) === bn(PLAYER.ver));
+  if (idx < 0) idx = 0;
+  return { vs, idx, v: vs[idx] };
+}
+function playerEpisodeInfo(){
+  if (!PLAYER || !PLAYER.episode_mode) return null;
+  return playerVersionInfo();
+}
+function renderEpisodeBadge(){
+  const b = $("pepbadge"); if (!b) return;
+  const info = playerVersionInfo();
+  if (!info){ b.style.display = "none"; b.innerHTML = ""; return; }
+  const ep = !!PLAYER.episode_mode;
+  const v = info.v || {};
+  const num = v.num || "";
+  const tag = v.version_tag || "";
+  if (!ep && !num && (!tag || tag === "默认") && info.vs.length < 2){ b.style.display = "none"; b.innerHTML = ""; return; }
+  b.style.display = "flex";
+  if (ep){
+    const label = v.label || ("第" + (info.idx + 1) + "集");
+    const code = v.episode_code ? " · " + v.episode_code : "";
+    const extra = [num, tag && tag !== "默认" ? tag : ""].filter(Boolean).join(" · ");
+    b.innerHTML = `<span class="epmain">${esc(label)}</span><span class="epsub">${esc((extra ? extra + " · " : "") + "共 " + info.vs.length + " 集" + code)}</span>`;
+  } else {
+    const main = "版本 · " + (tag || "默认");
+    const sub = [num, "共 " + info.vs.length + " 个版本"].filter(Boolean).join(" · ");
+    b.innerHTML = `<span class="epmain">${esc(main)}</span><span class="epsub">${esc(sub)}</span>`;
+  }
+}
+function updatePlayerTitle(){
+  if (!PLAYER) return;
+  const info = playerEpisodeInfo();
+  const base = PLAYER.name || PLAYER.id || "";
+  $("ptitle").textContent = info ? base + " · " + ((info.v && info.v.label) || ("第" + (info.idx + 1) + "集")) : base;
+}
+function renderVersions(){
+  const sel = $("pver");
+  updatePlayerTitle();
+  renderEpisodeBadge();
+  if (!sel) return;
+  const vs = (PLAYER && PLAYER.versions) || [];
+  if (!vs.length || (vs.length < 2 && !PLAYER.episode_mode)){ sel.style.display = "none"; sel.innerHTML = ""; return; }
+  sel.style.display = "inline-block";
+  const bn = f => String(f || "").split("/").pop();
+  let curIdx = vs.findIndex(v => v.current && (PLAYER.kind === "folder" || String(v.id) === String(PLAYER.id)));
+  if (curIdx < 0) curIdx = vs.findIndex(v => bn(v.file) === bn(PLAYER.file));
+  if (curIdx < 0 && PLAYER.ver) curIdx = vs.findIndex(v => bn(v.file) === bn(PLAYER.ver));
+  if (curIdx < 0) curIdx = 0;
+  const vprefix = PLAYER.episode_mode ? "剧集" : "版本";
+  sel.innerHTML = vs.map((v, i) => {
+    const lab = (v.label && v.label !== "默认") ? v.label : (v.version_tag && v.version_tag !== "默认" ? v.version_tag : (v.label === "默认" ? "默认" : bn(v.file)));
+    const extra = v.version_tag && v.version_tag !== "默认" && v.version_tag !== lab ? " · " + v.version_tag : "";
+    return `<option value="${i}" ${i === curIdx ? "selected" : ""}>${vprefix}：${esc(lab + extra)}</option>`;
+  }).join("");
   sel.onchange = () => { const v = vs[+sel.value]; if (v) switchVersion(v); };
 }
 async function switchVersion(v){
@@ -621,9 +1737,9 @@ async function switchVersion(v){
     try {
       const d = await api(`/api/lib/play?lib=${encodeURIComponent(PLAYER.lib)}&rel=${encodeURIComponent(PLAYER.rel)}&ver=${encodeURIComponent(v.file || "")}`);
       PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = v.file || "";
-      renderVersions();
+      SUB_IDX = 0; renderVersions(); renderSubs();
       mountEngine(ENG, d.src, t > 1 ? t : d.position_ticks / 1e7, d);
-      toast("已切换版本：" + v.label);
+      toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
     } catch(e){ toast("切换版本失败：" + e.message, true); }
     return;
   }
@@ -634,10 +1750,10 @@ async function switchVersion(v){
   try {
     const d = await api("/api/emby/play?id=" + encodeURIComponent(id) + (vf ? "&ver=" + encodeURIComponent(vf) : ""));
     PLAYER = d; PLAYER.baseId = baseId; PLAYER.ver = vf;
-    renderVersions();
+    SUB_IDX = 0; renderVersions(); renderSubs();
     mountEngine(ENG, d.src, t > 1 ? t : d.position_ticks / 1e7, d);
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
-    toast("已切换版本：" + v.label);
+    toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
   } catch(e){ toast("切换版本失败：" + e.message, true); }
 }
 async function startItem(id, verFile){
@@ -646,6 +1762,7 @@ async function startItem(id, verFile){
   if (PENDING && PENDING.id === String(id)) PENDING = null;
   $("ptitle").textContent = "加载中…";
   $("pfoot").textContent = "";
+  SUB_IDX = 0;
   destroyPlayer();
   try {
     const d = await api("/api/emby/play?id=" + encodeURIComponent(id) + (vf ? "&ver=" + encodeURIComponent(vf) : ""));
@@ -654,6 +1771,7 @@ async function startItem(id, verFile){
     const url = `http://${location.hostname}:8099/web/index.html#!/item?id=${encodeURIComponent(id)}${PL.sid ? "&serverId=" + encodeURIComponent(PL.sid) : ""}`;
     $("pdetail").href = url; $("pdetail").style.display = "";
     renderVersions();
+    renderSubs();
     mountEngine(ENG, d.src, d.position_ticks / 1e7, d);
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
@@ -665,6 +1783,8 @@ async function openPlayer(id, detailUrl, verFile){
   $("ptitle").textContent = "加载中…"; $("pfoot").textContent = "";
   $("pdetail").style.display = "none";
   if ($("pver")){ $("pver").style.display = "none"; $("pver").innerHTML = ""; }
+  if ($("psub")){ $("psub").style.display = "none"; $("psub").innerHTML = ""; }
+  if ($("pepbadge")){ $("pepbadge").style.display = "none"; $("pepbadge").innerHTML = ""; }
   if ($("pfile")) $("pfile").innerHTML = "";
   PL = { items: [], idx: 0, sid: "" };
   renderEngines();
@@ -684,9 +1804,13 @@ async function openPlayer(id, detailUrl, verFile){
 }
 function closePlayer(){
   const m = $("pmodal"); if (!m || !m.classList.contains("show")) return;
-  if (PLAYER && CUR) sendProgress(true);
+  let pr = null;
+  if (PLAYER && CUR) pr = sendProgress(false);
   destroyPlayer();
+  exitPlayerLandscape();
   m.classList.remove("show"); PLAYER = null; PL = { items: [], idx: 0, sid: "" }; PENDING = null;
+  const refresh = () => { if (window.__mmaRefreshContinue) window.__mmaRefreshContinue(); };
+  if (pr && pr.finally) pr.finally(() => setTimeout(refresh, 200)); else setTimeout(refresh, 300);
 }
 
 /* ---------- 详情页（Emby 风格，多版本） ---------- */
@@ -740,7 +1864,7 @@ async function openDetail(id){
     const vs = d.versions || [];
     $("dvers").innerHTML = vs.length ? vs.map((v, i) => `<div class="dver ${v.current ? "cur" : ""}">
         <span class="dvlab">${esc(v.label)}</span>
-        <span class="dvfile" title="${esc(v.file)}">${esc(v.file)}</span>
+        <span class="dvfile" title="${esc(v.file)}">${esc(v.file)}</span>${v.extZh ? '<span class="kb-ext">外挂字幕</span>' : ''}
         <span class="dvsize">${v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")}${v.width ? " · " + v.width + "×" + v.height : ""}</span>
         <button class="btn" data-v="${i}">播放</button></div>`).join("") : '<div class="empty">没有找到文件</div>';
     $("dvers").querySelectorAll("button[data-v]").forEach(b => b.onclick = () => playDetailVersion(vs[+b.dataset.v]));
@@ -805,6 +1929,7 @@ async function openFolderDetail(lib, rel){
 async function startFolderItem(lib, rel, verFile){
   $("ptitle").textContent = "加载中…";
   $("pfoot").textContent = "";
+  SUB_IDX = 0;
   destroyPlayer();
   try {
     const d = await api(`/api/lib/play?lib=${encodeURIComponent(lib)}&rel=${encodeURIComponent(rel)}` + (verFile ? "&ver=" + encodeURIComponent(verFile) : ""));
@@ -813,6 +1938,7 @@ async function startFolderItem(lib, rel, verFile){
     $("pdetail").style.display = "none";
     if ($("aEmby")) $("aEmby").style.display = "none";
     renderVersions();
+    renderSubs();
     mountEngine(ENG, d.src, d.position_ticks / 1e7, d);
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
@@ -824,6 +1950,8 @@ async function openFolderPlayer(lib, rel, verFile){
   $("pdetail").style.display = "none";
   if ($("aEmby")) $("aEmby").style.display = "";
   if ($("pver")){ $("pver").style.display = "none"; $("pver").innerHTML = ""; }
+  if ($("psub")){ $("psub").style.display = "none"; $("psub").innerHTML = ""; }
+  if ($("pepbadge")){ $("pepbadge").style.display = "none"; $("pepbadge").innerHTML = ""; }
   if ($("pfile")) $("pfile").innerHTML = "";
   PL = { items: [], idx: 0, sid: "", folder: true };
   renderEngines();
@@ -838,12 +1966,80 @@ async function openFolderPlayer(lib, rel, verFile){
     }
     PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = verFile || ""; PLAYER.kind = "folder";
     $("ptitle").textContent = d.name || rel;
+    SUB_IDX = 0;
     renderVersions();
+    renderSubs();
     mountEngine(ENG, d.src, d.position_ticks / 1e7, d);
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
 }
 
+
+function isMobileUI(){
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
+}
+function lockPlayerLandscape(){
+  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(()=>{}); } catch(_){}
+}
+function enterPlayerFullscreen(){
+  const m = $("pmodal"); if (!m) return;
+  if (document.fullscreenElement){
+    try { if (document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
+    return;
+  }
+  const target = $("pvideo") || m;
+  try {
+    const p = target.requestFullscreen ? target.requestFullscreen({ navigationUI: "hide" }) : null;
+    if (p && p.then){
+      p.then(() => { if (isMobileUI()) lockPlayerLandscape(); })
+       .catch(() => { if (isMobileUI()) lockPlayerLandscape(); });
+    } else if (target.webkitRequestFullscreen){
+      target.webkitRequestFullscreen();
+      if (isMobileUI()) lockPlayerLandscape();
+    } else if (isMobileUI()){
+      lockPlayerLandscape();
+    }
+  } catch(_){}
+}
+function exitPlayerLandscape(){
+  const m = $("pmodal"); if (!m) return;
+  m.classList.remove("landscape-fs");
+  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(_){}
+  try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
+}
+document.addEventListener("fullscreenchange", () => {
+  const m = $("pmodal");
+  if (document.fullscreenElement){
+    if (m && m.classList.contains("show")){
+      m.classList.add("landscape-fs");
+      if (isMobileUI()) lockPlayerLandscape();
+    }
+  } else if (m){
+    m.classList.remove("landscape-fs");
+    try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch(_){}
+  }
+});
+
+function playerStreamURL(){
+  if (!PLAYER || !PLAYER.src) return "";
+  return location.origin + PLAYER.src;
+}
+function extScheme(kind, url){
+  const enc = encodeURIComponent(url);
+  const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (kind === "vlc") return ios ? "vlc-x-callback://x-callback-url/stream?url=" + enc : "vlc://" + url;
+  if (kind === "potplayer") return "potplayer://" + url;
+  if (kind === "iina") return "iina://weblink?url=" + enc;
+  if (kind === "infuse") return "infuse://x-callback-url/play?url=" + enc;
+  return url;
+}
+function closeExt(){ const m = $("extModal"); if (m) m.classList.remove("show"); }
+function openExt(){
+  const url = playerStreamURL();
+  if (!url){ toast("当前没有可播放的链接", true); return; }
+  const u = $("extUrl"); if (u) u.textContent = url;
+  const m = $("extModal"); if (m) m.classList.add("show");
+}
 function bindPlayer(){
   const m = $("pmodal");
   if (m) m.addEventListener("click", e => { if (e.target === m) closePlayer(); });
@@ -851,7 +2047,23 @@ function bindPlayer(){
   const dm = $("dmodal");
   if (dm) dm.addEventListener("click", e => { if (e.target === dm) closeDetail(); });
   if ($("dclose")) $("dclose").onclick = closeDetail;
-  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closeDetail(); closePlayer(); closeMdcDetail(); } });
+  if ($("aExt")) $("aExt").onclick = openExt;
+  if ($("extClose")) $("extClose").onclick = closeExt;
+  const em = $("extModal");
+  if (em) em.addEventListener("click", e => { if (e.target === em) closeExt(); });
+  document.querySelectorAll("#extModal [data-ext]").forEach(b => b.onclick = () => {
+    const url = playerStreamURL(); if (!url) return;
+    const kind = b.dataset.ext;
+    if (kind === "copy"){
+      if (navigator.clipboard) navigator.clipboard.writeText(url).catch(()=>{});
+      toast("已复制播放链接"); closeExt(); return;
+    }
+    if (kind === "open"){ window.open(url, "_blank"); closeExt(); return; }
+    toast("正在唤起外部播放器…");
+    try { location.href = extScheme(kind, url); } catch(_){}
+    setTimeout(closeExt, 600);
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closeDetail(); closePlayer(); closeMdcDetail(); closeExt(); } });
   if ($("pdetailBtn")) $("pdetailBtn").onclick = () => {
     if (!PLAYER) return;
     if (PLAYER.kind === "folder") openFolderDetail(PLAYER.lib, PLAYER.rel);
@@ -861,7 +2073,9 @@ function bindPlayer(){
   if (an){ an.checked = localStorage.getItem("mma_autonext") !== "0"; an.onchange = () => localStorage.setItem("mma_autonext", an.checked ? "1" : "0"); }
   if ($("aCopy")) $("aCopy").onclick = () => { if (PLAYER && PLAYER.src){ const u = location.origin + PLAYER.src; if (navigator.clipboard) navigator.clipboard.writeText(u).catch(()=>{}); toast("已复制播放链接"); } };
   if ($("aOpen")) $("aOpen").onclick = () => { if (PLAYER && PLAYER.src) window.open(location.origin + PLAYER.src, "_blank"); };
-  if ($("aFull")) $("aFull").onclick = () => { const box = $("pvideo"); if (box && box.requestFullscreen) box.requestFullscreen().catch(()=>{}); };
+  if ($("aFull")) $("aFull").onclick = () => {
+    enterPlayerFullscreen();
+  };
   if ($("aRate")) $("aRate").onclick = () => { RATE = RATE === 1 ? 1.5 : (RATE === 1.5 ? 2 : (RATE === 2 ? 0.5 : 1)); $("aRateV").textContent = RATE + "×"; if (CUR) CUR.rate(RATE); toast("倍速 " + RATE + "×"); };
   if ($("aEmby")) $("aEmby").onclick = () => { const a = $("pdetail"); if (a && a.href) window.open(a.href, "_blank"); };
 }
@@ -1334,15 +2548,15 @@ async function renderEmby(){
   $("eq").addEventListener("input", e => { clearTimeout(timer); timer = setTimeout(() => { E.q = e.target.value.trim(); E.page = 1; loadEmby(); }, 300); });
   $("erefresh").onclick = () => { EOV = null; loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); };
   await ensureLibs();
-  if ($("elibcnt")) $("elibcnt").textContent = ((LIBS.libraries || []).filter(l => l.source === "emby" && l.emby_page)).length;
+  if ($("elibcnt")) $("elibcnt").textContent = (LIBS.libraries || []).length;
   if ($("elibmgr")) $("elibmgr").onclick = () => {
     const mp = $("libmgrPanel");
     if (!mp) return;
     if (mp.style.display !== "none"){ mp.style.display = "none"; return; }
-    const em = (LIBS.libraries || []).filter(l => l.source === "emby");
+    const em = (LIBS.libraries || []);
     mp.innerHTML = `<h3>对接库管理 <span style="color:var(--dim2);font-weight:400">· 勾选要在 Emby 媒体库页显示的库（增删库去 设置 → 媒体库管理）</span></h3>` +
       `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">` +
-      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有 Emby 类型的媒体库</span>') +
+      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有媒体库</span>') +
       `</div>` +
       `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="emby_chkAll">全选</button><button class="btn" id="emby_chkNone">全不选</button><button class="btn primary" id="emby_chkSave">保存</button></div>`;
     mp.style.display = "";
@@ -1351,7 +2565,7 @@ async function renderEmby(){
     $("emby_chkNone").onclick = () => boxes().forEach(b => { b.checked = false; });
     $("emby_chkSave").onclick = async () => {
       const on = new Set(boxes().filter(b => b.checked).map(b => b.dataset.embychk));
-      const arr = (LIBS.libraries || []).map(l => l.source === "emby" ? Object.assign({}, l, { emby_page: on.has(l.name) }) : l);
+      const arr = (LIBS.libraries || []).map(l => Object.assign({}, l, { emby_page: on.has(l.name) }));
       if (await saveLibraries(arr, `已保存，对接 ${on.size} 个库`)){
         EOV = null;
         if (E.lib && !on.has(E.lib)) E.lib = "";
@@ -1437,6 +2651,14 @@ bindMdcDetail();
 async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} }
 (async () => {
   try {
+    const me = await fetch("/api/me", { credentials: "same-origin" });
+    if (!me.ok) {
+      document.body.classList.remove("logged-in");
+      return;
+    }
+    document.body.classList.add("logged-in");
+  } catch(e) { return; }
+  try {
     const cap = await api("/api/capabilities");
     CAP = Object.assign({ mdc:true, emby:true }, cap);
   } catch(e){}
@@ -1448,4 +2670,32 @@ async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} 
   ]);
   renderTopDisk();
   route();
+  initRealtime();
 })();
+
+/* ================= 实时更新（SSE） ================= */
+let _rtTimer = null;
+function initRealtime(){
+  if (!window.EventSource) return;
+  let es;
+  try { es = new EventSource("/api/events"); } catch(e){ return; }
+  es.addEventListener("item", ev => {
+    let d = {};
+    try { d = JSON.parse((ev && ev.data) || "{}"); } catch(e){}
+    const pg = currentPage();
+    clearTimeout(_rtTimer);
+    _rtTimer = setTimeout(() => {
+      const sy = window.scrollY;
+      if (pg === "overview"){
+        renderOverview().then(() => window.scrollTo(0, sy));
+      } else if (pg === "lib"){
+        if (!d.lib || d.lib === currentLib()) renderLib().then(() => window.scrollTo(0, sy));
+      } else if (pg === "movie"){
+        if (d.id === currentMovieId() || d.action === "removed") renderMovie();
+      } else if (pg === "emby"){
+        renderEmby().then(() => window.scrollTo(0, sy));
+      }
+    }, 700);
+  });
+}
+/* PWA：注册 Service Worker（仅 https 或 localhost 生效，局域网 http 下浏览器会跳过，不影响使用） */

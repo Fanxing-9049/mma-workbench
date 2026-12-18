@@ -1,0 +1,17 @@
+{
+  "name": "MMA 媒体库",
+  "short_name": "MMA",
+  "description": "自建媒体库工作台：浏览、详情、多版本、在线播放",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#131416",
+  "theme_color": "#131416",
+  "icons": [
+    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

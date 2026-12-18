@@ -123,7 +123,7 @@ func (s *Server) cleanLib(x any) (Library, bool) {
 		src = "emby"
 	}
 	rawPath := strings.TrimSpace(pyStr(orEmpty(m["path"])))
-	if name == "" || (src != "emby" && src != "folder") || !strings.HasPrefix(rawPath, "/") {
+	if name == "" || (src != "emby" && src != "folder" && src != "local") || !strings.HasPrefix(rawPath, "/") {
 		return Library{}, false
 	}
 	np, ok := s.normalizeLibPath(rawPath, src)
@@ -438,24 +438,34 @@ func (s *Server) featuresInfo() map[string]any {
 	if embyDBOK {
 		embyUp = s.embyUp()
 	}
-	folder, emby := 0, 0
+	folder, emby, local := 0, 0, 0
 	for _, l := range libs {
 		switch l.Source {
 		case "folder":
+			folder++
+		case "local":
+			local++
 			folder++
 		case "emby":
 			emby++
 		}
 	}
+	watchEnabled := false
+	if c := s.ensureCatalog(); c != nil {
+		watchEnabled = c.watchRunning()
+	}
+	cfg := s.cfgStore.load()
 	return map[string]any{
-		"version": s.cfg.Version, "mdc": f.Mdc, "mdc_source": f.Source,
+		"lib_card_fields": pyStr(cfg["lib_card_fields"]),
+		"version":         s.cfg.Version, "mdc": f.Mdc, "mdc_source": f.Source,
 		"mdc_detected": f.Detected, "mdc_reason": f.Reason,
 		"emby": embyDBOK, "emby_db": embyDBOK, "emby_url": s.cfg.EmbyURL,
 		"emby_up": embyUp, "emby_db_path": s.cfg.EmbyDB,
 		"config_file": s.cfg.ConfigFile, "progress_file": s.cfg.ProgressFile,
 		"data_dir": s.cfg.DataDir, "libraries": len(libs),
-		"libraries_folder": folder, "libraries_emby": emby,
-		"first_run": len(libs) == 0, "media_roots": mediaRoots,
+		"libraries_folder": folder, "libraries_emby": emby, "libraries_local": local,
+		"watch_enabled": watchEnabled,
+		"first_run":     len(libs) == 0, "media_roots": mediaRoots,
 		"path_map": s.pathMapJSON(),
 	}
 }

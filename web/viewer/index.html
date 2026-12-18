@@ -2,15 +2,35 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#131416">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MMA">
 <title>MMA · 媒体库工作台</title>
 <script>try{var _t=localStorage.getItem("mma_theme")||"system";if(_t==="dark"||(_t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
-
 </head>
 <body>
+<div id="loginGate">
+  <form class="lg-card" id="loginForm" autocomplete="off">
+    <div class="lg-brand">MMA</div>
+    <div class="lg-title">登录片库</div>
+    <div class="lg-field">
+      <label for="lgUser">用户名</label>
+      <input id="lgUser" name="user" type="text" autocomplete="username" spellcheck="false">
+    </div>
+    <div class="lg-field">
+      <label for="lgPass">密码</label>
+      <input id="lgPass" name="pass" type="password" autocomplete="current-password">
+    </div>
+    <button class="lg-btn" type="submit">登录</button>
+    <div class="lg-err" id="lgErr">用户名或密码错误</div>
+  </form>
+</div>
 <div class="app">
   <aside class="side">
-    <div class="brand"><div class="logo">m</div><div><div class="bt">MMA</div><div class="bs">媒体库工作台 <span id="ver" style="opacity:.55"></span></div></div></div>
+    <div class="brand"><div class="logo">MMA</div><div><div class="bt">MMA</div><div class="bs">媒体库工作台 <span id="ver" style="opacity:.55"></span></div></div></div>
     <div class="sitem" data-page="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11.5 12 3l9 8.5"/><path d="M5 10v10h14V10"/></svg><span>首页</span></div>
     <div class="sgroup">工作空间</div>
     <div class="sitem" data-page="emby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M10 9l5 3-5 3z"/></svg><span>Emby 媒体库</span></div>
@@ -22,6 +42,8 @@
     <div class="sitem" data-page="data"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>数据源</span></div>
     <div class="sitem" data-page="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>设置</span></div>
     <div class="sitem" data-page="logs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2h9l5 5v15H6z"/><path d="M15 2v5h5M9 12h7M9 16h7M9 8h3"/></svg><span>日志</span></div>
+    <button class="navsearch" id="navSearchBtn" type="button" aria-label="搜索">搜索</button>
+    <div class="sitem" data-page="favorites"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.35-9.33-8.5C.8 8.1 2.5 4.5 6 4.5c2 0 3.4 1.1 4.2 2.2.8-1.1 2.2-2.2 4.2-2.2 3.5 0 5.2 3.6 3.33 7C19 15.65 12 20 12 20z"/></svg><span>收藏</span></div>
   </aside>
   <div class="main">
     <div class="topbar">
@@ -40,10 +62,11 @@
       <div class="al-title" id="ptitle"></div>
       <div class="al-headacts"><button class="al-btn" id="pdetailBtn" title="查看详情与多版本">ⓘ 详情</button><a id="pdetail" target="_blank" rel="noopener" style="display:none">Emby</a></div>
     </div>
-    <div class="al-stage"><div id="pvideo"></div></div>
+    <div class="al-stage"><div id="pvideo"></div><div class="al-epbadge" id="pepbadge"></div></div>
     <div class="al-bar">
       <select class="sel al-file" id="pfile" title="同系列文件"></select>
       <select class="sel al-ver" id="pver" title="切换版本"></select>
+      <select class="sel al-ver" id="psub" title="外挂字幕" style="display:none"></select>
       <label class="al-next"><input type="checkbox" id="pautonext" checked><span>自动下一页</span></label>
       <span class="al-meta" id="pfoot"></span>
     </div>
@@ -53,8 +76,23 @@
       <button class="al-app" id="aOpen" title="新窗口打开当前流"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 3h7v7"/><path d="M10 14L21 3"/><path d="M21 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h6"/></svg></b><span>新窗口</span></button>
       <button class="al-app" id="aFull" title="全屏"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg></b><span>全屏</span></button>
       <button class="al-app" id="aRate" title="切换倍速"><b id="aRateV">1×</b><span>倍速</span></button>
+      <button class="al-app" id="aExt" title="跳转外部播放器"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 17 17 7"/><path d="M8 7h9v9"/><rect x="2" y="4" width="20" height="16" rx="2"/></svg></b><span>外部播放</span></button>
       <button class="al-app" id="aEmby" title="在 Emby 网页打开"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg></b><span>Emby</span></button>
     </div>
+  </div>
+</div>
+<div class="extmodal" id="extModal">
+  <div class="extbox">
+    <div class="exthead"><span>外部播放器</span><button id="extClose" title="关闭">✕</button></div>
+    <div class="extgrid">
+      <button data-ext="vlc">VLC</button>
+      <button data-ext="potplayer">PotPlayer</button>
+      <button data-ext="iina">IINA</button>
+      <button data-ext="infuse">Infuse</button>
+      <button data-ext="open">系统打开</button>
+      <button data-ext="copy">复制直链</button>
+    </div>
+    <div class="exturl" id="extUrl"></div>
   </div>
 </div>
 <div class="pmodal" id="dmodal">
@@ -116,6 +154,8 @@
   </div>
 </div>
 <div class="toast" id="toast"></div>
+<div class="searchpop" id="searchPop"><input id="navSearchInput" type="search" placeholder="搜索番号 / 标题" autocomplete="off" aria-label="搜索"></div>
+<div id="pageScroll"><div id="pageScrollThumb"></div></div>
 <script src="/static/artplayer.js"></script>
 <script src="/static/dplayer.js"></script>
 <script type="module" src="/src/main.ts"></script>

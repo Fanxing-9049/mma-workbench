@@ -500,7 +500,7 @@ func (s *Server) allowedMediaFile(hp string) bool {
 	rp := realPath(hp)
 	roots := []string{realPath(s.cfg.EmbyMediaHost)}
 	for _, l := range s.getLibraries() {
-		if l.Source == "folder" {
+		if l.Source != "emby" {
 			if r := s.resolveHostPath(l.Path); r != "" {
 				roots = append(roots, realPath(r))
 			}

@@ -31,6 +31,12 @@ func (cw *catalogWatcher) close() {
 	})
 }
 
+func (c *Catalog) watchRunning() bool {
+	c.watchMu.Lock()
+	defer c.watchMu.Unlock()
+	return c.watcher != nil
+}
+
 func (c *Catalog) setWatchEnabled(v bool) {
 	c.watchMu.Lock()
 	defer c.watchMu.Unlock()

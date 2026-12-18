@@ -148,6 +148,21 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/healthz":
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
+	case "/sw.js":
+		s.serveAsset(w, r, "sw.js")
+		return
+	case "/manifest.webmanifest":
+		s.serveAsset(w, r, "manifest.webmanifest")
+		return
+	case "/icon-192.png":
+		s.serveAsset(w, r, "icon-192.png")
+		return
+	case "/icon-512.png":
+		s.serveAsset(w, r, "icon-512.png")
+		return
+	case "/apple-touch-icon.png":
+		s.serveAsset(w, r, "apple-touch-icon.png")
+		return
 	case "/api/me":
 		s.handleMe(w, r)
 		return
@@ -495,6 +510,10 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 		ct = "text/html; charset=utf-8"
 	case ".js":
 		ct = "application/javascript; charset=utf-8"
+	case ".webmanifest":
+		ct = "application/manifest+json; charset=utf-8"
+	case ".png":
+		ct = "image/png"
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
@@ -1064,7 +1083,7 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "duplicate name: " + c.Name})
 			return
 		}
-		if c.Source == "folder" {
+		if c.Source != "emby" {
 			rp := s.resolveHostPath(c.Path)
 			if !dirExists(rp) {
 				writeJSON(w, 400, map[string]any{"error": "路径不存在: " + rp})

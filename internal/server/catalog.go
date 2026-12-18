@@ -358,6 +358,10 @@ func (c *Catalog) bootstrap() {
 	c.statusMu.Unlock()
 }
 
+func (c *Catalog) usableNow() bool {
+	return c != nil && c.enabled && c.db != nil && atomic.LoadInt32(&c.usable) == 1
+}
+
 func (c *Catalog) meta(k string) string {
 	if c == nil || c.db == nil {
 		return ""

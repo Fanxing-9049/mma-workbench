@@ -59,6 +59,18 @@
 - `Makefile` 增加 `web` 目标（`npm ci && npm run build`），`build` 依赖前端构建；Dockerfile 增加 Node 构建阶段
 - 验证：`npm run build` 通过；`go vet` / `go test -count=1 ./...` 通过；19334 临时实例 `/`、`/admin`、`/assets/*`、`/admin/assets/*`、`/static/artplayer.js` 全部 200；浏览器登录后前台卡片 2 张、后台 9 个导航项正常渲染
 
+## Phase 5 已完成（双跑验收 + 切换 9216）
+
+- 用 9216 的真实配置与 `mma_catalog.db` 副本起 19335 临时实例，与 9216 双跑对比
+- 发现并修复：
+  - `source: local` 媒体库被 `cleanLib` 拒绝，31 个本地库全部丢失 → 兼容 `local`，并按本地库处理路径/扫描/播放白名单
+  - `/api/emby/overview` 未走 catalog 统计，返回 0 → catalog 可用时直接返回 `Catalog.overview()`，与 v1 一致（189,882）
+  - `/api/capabilities` 缺 `libraries_local`、`watch_enabled` → 补齐
+  - 前台仍是旧骨架页面（缺继续播放/剧集/单集/收藏/搜索等 v1 功能）→ 从 v1 `mma_standalone.html` 抽取完整样式与脚本到 `web/viewer`，Vite 重建
+  - 补回 `/sw.js`、`/manifest.webmanifest`、`icon-192/512`、`apple-touch-icon.png` 路由与资源
+- 双跑结果：`/api/stats`、`/api/gaps/stats`、`/api/gaps/items`、`/api/home/*`、`/api/favorites`、`/api/play/history`、`/api/catalog/items`、`/api/emby/detail`、`/api/emby/play` 的条数/字段与 v1 一致
+- 切换：备份 v1 二进制为 `/vol1/hermes/tools/mma-go-standalone.v1.01.15.bak`，部署 v2 二进制并重启 `mma-9216`（同一 `mma.yaml`）
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |
