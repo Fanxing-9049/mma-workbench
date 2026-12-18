@@ -122,9 +122,10 @@ type Server struct {
 	mdcDirsAt  time.Time
 	mdcDirsSet bool
 
-	mdcItemMu sync.Mutex
-	mdcItemV  *mdcItemIndex
-	mdcItemAt time.Time
+	mdcItemMu       sync.Mutex
+	mdcItemV        *mdcItemIndex
+	mdcItemAt       time.Time
+	mdcItemBuilding bool
 
 	embyOVMu  sync.Mutex
 	embyOVV   *embyOverviewCache

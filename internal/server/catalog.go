@@ -312,6 +312,10 @@ func (s *Server) StartCatalog() {
 	if c.watchEnabled {
 		c.startWatch()
 	}
+	go func() {
+		<-c.ready
+		s.prewarmMdcItemIndex()
+	}()
 }
 
 // WaitCatalogReady blocks until the initial bootstrap scan has finished.

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log"
 	"strings"
 	"time"
 )
@@ -57,48 +58,97 @@ func (c *Catalog) mdcLibEligible(lib string) bool {
 	return ok
 }
 
-func (s *Server) mdcItemIndexCached() *mdcItemIndex {
-	s.mdcItemMu.Lock()
-	defer s.mdcItemMu.Unlock()
-	if s.mdcItemV != nil && time.Since(s.mdcItemAt) < 30*time.Second {
-		return s.mdcItemV
+func emptyMdcItemIndex() *mdcItemIndex {
+	return &mdcItemIndex{rel: map[string]mdcItemInfo{}, num: map[string]mdcItemInfo{}}
+}
+
+// buildMdcItemIndex reads mdc_ng.db task index. It does not touch the cache lock.
+func (s *Server) buildMdcItemIndex() *mdcItemIndex {
+	idx := emptyMdcItemIndex()
+	if !s.mdcEnabled() {
+		return idx
 	}
-	idx := &mdcItemIndex{rel: map[string]mdcItemInfo{}, num: map[string]mdcItemInfo{}}
-	if s.mdcEnabled() {
-		if db, err := s.mdcDB(); err == nil {
-			if rows, err := db.Query("select id, status, stage, coalesce(error_message,''), coalesce(target_path,''), coalesce(number,''), coalesce(normalized_number,'') from task"); err == nil {
-				for rows.Next() {
-					var id int64
-					var status, stage int
-					var errMsg, tp, number, nn string
-					if rows.Scan(&id, &status, &stage, &errMsg, &tp, &number, &nn) != nil {
-						continue
-					}
-					info := mdcItemInfo{id: id, status: status, stage: stage, number: strings.TrimSpace(number), errMsg: errMsg}
-					if info.number == "" {
-						info.number = strings.TrimSpace(nn)
-					}
-					if rel := gapRelFromTarget(tp); rel != "" {
-						if cur, ok := idx.rel[rel]; !ok || id > cur.id {
-							idx.rel[rel] = info
-						}
-					}
-					key := strings.ToUpper(strings.TrimSpace(nn))
-					if key == "" {
-						key = strings.ToUpper(strings.TrimSpace(number))
-					}
-					if key != "" {
-						if cur, ok := idx.num[key]; !ok || id > cur.id {
-							idx.num[key] = info
-						}
-					}
-				}
-				rows.Close()
+	db, err := s.mdcDB()
+	if err != nil {
+		return idx
+	}
+	rows, err := db.Query("select id, status, stage, coalesce(error_message,''), coalesce(target_path,''), coalesce(number,''), coalesce(normalized_number,'') from task")
+	if err != nil {
+		return idx
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var status, stage int
+		var errMsg, tp, number, nn string
+		if rows.Scan(&id, &status, &stage, &errMsg, &tp, &number, &nn) != nil {
+			continue
+		}
+		info := mdcItemInfo{id: id, status: status, stage: stage, number: strings.TrimSpace(number), errMsg: errMsg}
+		if info.number == "" {
+			info.number = strings.TrimSpace(nn)
+		}
+		if rel := gapRelFromTarget(tp); rel != "" {
+			if cur, ok := idx.rel[rel]; !ok || id > cur.id {
+				idx.rel[rel] = info
+			}
+		}
+		key := strings.ToUpper(strings.TrimSpace(nn))
+		if key == "" {
+			key = strings.ToUpper(strings.TrimSpace(number))
+		}
+		if key != "" {
+			if cur, ok := idx.num[key]; !ok || id > cur.id {
+				idx.num[key] = info
 			}
 		}
 	}
-	s.mdcItemV, s.mdcItemAt = idx, time.Now()
 	return idx
+}
+
+const mdcItemIndexTTL = 60 * time.Second
+
+// mdcItemIndexCached returns the current index immediately. Initial build is
+// prewarmed in the background at startup; later refreshes are stale-while-
+// revalidate so a JAV library page never waits on mdc_ng.db.
+func (s *Server) mdcItemIndexCached() *mdcItemIndex {
+	s.mdcItemMu.Lock()
+	if s.mdcItemV != nil {
+		if time.Since(s.mdcItemAt) >= mdcItemIndexTTL && !s.mdcItemBuilding {
+			s.mdcItemBuilding = true
+			go s.refreshMdcItemIndex()
+		}
+		v := s.mdcItemV
+		s.mdcItemMu.Unlock()
+		return v
+	}
+	if s.mdcItemBuilding {
+		s.mdcItemMu.Unlock()
+		return emptyMdcItemIndex()
+	}
+	s.mdcItemBuilding = true
+	s.mdcItemMu.Unlock()
+	idx := s.buildMdcItemIndex()
+	s.mdcItemMu.Lock()
+	s.mdcItemV, s.mdcItemAt, s.mdcItemBuilding = idx, time.Now(), false
+	s.mdcItemMu.Unlock()
+	return idx
+}
+
+func (s *Server) refreshMdcItemIndex() {
+	idx := s.buildMdcItemIndex()
+	s.mdcItemMu.Lock()
+	s.mdcItemV, s.mdcItemAt, s.mdcItemBuilding = idx, time.Now(), false
+	s.mdcItemMu.Unlock()
+}
+
+func (s *Server) prewarmMdcItemIndex() {
+	if !s.mdcEnabled() {
+		return
+	}
+	start := time.Now()
+	idx := s.mdcItemIndexCached()
+	log.Printf("[mdc] item index warmed in %s (%d rel, %d num)", time.Since(start).Round(time.Millisecond), len(idx.rel), len(idx.num))
 }
 
 func (s *Server) mdcItemState(it map[string]any) (eligible bool, info mdcItemInfo, linked bool) {
