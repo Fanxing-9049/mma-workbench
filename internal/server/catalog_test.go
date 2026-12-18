@@ -198,7 +198,8 @@ func TestCatalogWatcherAndToggle(t *testing.T) {
 	if !found {
 		_, st := getJSON(t, srv, "/api/catalog/status")
 		_, ws = getJSON(t, srv, "/api/catalog/watch/status")
-		t.Fatalf("watcher did not index new folder: status=%#v watch=%#v", st, ws)
+		_, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+		t.Fatalf("watcher did not index new folder: status=%#v watch=%#v page=%#v", st, ws, page)
 	}
 	_, ws = getJSON(t, srv, "/api/catalog/watch/status")
 	if int(ws["events"].(float64)) == 0 {

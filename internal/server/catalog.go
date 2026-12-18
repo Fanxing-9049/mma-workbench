@@ -218,6 +218,7 @@ type Catalog struct {
 
 	itemsCacheMu sync.Mutex
 	itemsCache   map[string]catalogItemsCacheEntry
+	itemsGen     uint64
 
 	watchMu      sync.Mutex
 	watchEnabled bool
@@ -509,15 +510,19 @@ func (c *Catalog) updateLibStat(libID int64) {
 	if c == nil || c.db == nil || libID == 0 {
 		return
 	}
-	c.invalidateItemsCache()
 	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, _ = c.db.Exec(`insert into lib_stat(library_id,total,no_poster,no_overview,updated_at)
+	if _, err := c.db.Exec(`insert into lib_stat(library_id,total,no_poster,no_overview,updated_at)
 		select ?, count(*), sum(case when has_poster=0 then 1 else 0 end),
 			sum(case when has_overview=0 then 1 else 0 end), ?
 		from item where deleted_at=0 and library_id=?
 		on conflict(library_id) do update set total=excluded.total,no_poster=excluded.no_poster,no_overview=excluded.no_overview,updated_at=excluded.updated_at`,
-		libID, time.Now().Unix(), libID)
+		libID, time.Now().Unix(), libID); err != nil {
+		log.Printf("[catalog] updateLibStat %d: %v", libID, err)
+	}
+	c.writeMu.Unlock()
+	// Clear again after the stat row lands: a concurrent list request between
+	// the item upsert and this update may have cached the old total.
+	c.invalidateItemsCache()
 }
 
 func (c *Catalog) ftsEnsure() {
@@ -619,6 +624,7 @@ func (c *Catalog) invalidateItemsCache() {
 	}
 	c.itemsCacheMu.Lock()
 	c.itemsCache = map[string]catalogItemsCacheEntry{}
+	c.itemsGen++
 	c.itemsCacheMu.Unlock()
 }
 
@@ -775,6 +781,7 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 		c.itemsCacheMu.Unlock()
 		return hit.val
 	}
+	itemsGenSnapshot := c.itemsGen
 	c.itemsCacheMu.Unlock()
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
@@ -803,18 +810,7 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	}
 	wq := strings.Join(where, " and ")
 	var total int64
-	fastCount := false
-	if term == "" && filter == "all" {
-		if lib != "" {
-			_ = c.db.QueryRow(`select coalesce(s.total,0) from library l left join lib_stat s on s.library_id=l.id where l.name=? and l.enabled=1`, lib).Scan(&total)
-		} else {
-			_ = c.db.QueryRow(`select coalesce(sum(s.total),0) from library l join lib_stat s on s.library_id=l.id where l.enabled=1`).Scan(&total)
-		}
-		fastCount = true
-	}
-	if !fastCount {
-		_ = c.db.QueryRow("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...).Scan(&total)
-	}
+	_ = c.db.QueryRow("select count(*) from item i join library l on l.id=i.library_id where "+wq, args...).Scan(&total)
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := c.queryMaps(`select i.*, l.name as lib,
 		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
@@ -838,10 +834,12 @@ func (c *Catalog) items(lib, filter, term string, page, size int) map[string]any
 	}
 	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
 	c.itemsCacheMu.Lock()
-	if len(c.itemsCache) > 80 {
-		c.itemsCache = map[string]catalogItemsCacheEntry{}
+	if c.itemsGen == itemsGenSnapshot {
+		if len(c.itemsCache) > 80 {
+			c.itemsCache = map[string]catalogItemsCacheEntry{}
+		}
+		c.itemsCache[key] = catalogItemsCacheEntry{at: time.Now(), val: out}
 	}
-	c.itemsCache[key] = catalogItemsCacheEntry{at: time.Now(), val: out}
 	c.itemsCacheMu.Unlock()
 	return out
 }

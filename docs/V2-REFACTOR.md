@@ -37,6 +37,19 @@
 - 新增 `catalog_test.go`：扫描/搜索/删除、watcher 开关与删除目录、eventHub 广播
 - 实跑验证：登录、扫描、搜索、SSE 事件、watch 开关写回 YAML、GET rescan 全部通过
 
+## Phase 3 已完成
+
+- 新增 `catalog_media.go`：目录详情/播放/播放列表、首页 continue/hero/latest/favorites、播放历史、剧集排序、`/api/stream` 302 播放
+- 新增 `subtitle.go`：字幕发现、语言/标签识别、转 VTT、`/api/catalog/subtitle`、`/api/subtitle`
+- 新增 `transcode.go`：ffprobe 探测、按需 H.264/AAC 转码 `/api/transcode`
+- 新增 `systemconfig.go`：`/api/system-config`、`/api/disks`、`/api/mdc/job`、`/api/libs/reorder`
+- 新增 `gaps.go`：`/api/gaps/stats`、`/api/gaps/items`、`/api/gaps/batch/restart`、`/api/gaps/batch/status`（只读 MDC 索引，未关联不建任务）
+- 通知：`/api/notifications`、`/api/notify/log|test|import-emby`，新条目通知入库与 TG 推送
+- 补齐 `/admin` 后台页（先复用 v1 `admin.html`，Phase 4 再拆 Vite）
+- 修复 watcher 在目录新增时通知写入自锁；items 缓存加入 generation 防并发旧值；`lib_stat` 更新后再次失效缓存
+- `go vet` / `go test -count=1 ./...` / `go build` 通过
+- 19333 临时实例实跑：`/admin` 200、catalog/status、gaps/stats|items、disks、system-config、notifications、favorites、play/history、home/continue、home/hero 均 200
+
 ## 基线差距
 
 | 项目 | v2 基线包 | v1.01.15 参考 |

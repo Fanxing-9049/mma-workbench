@@ -1,0 +1,1287 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+var (
+	numRe             = regexp.MustCompile(`^([A-Za-z0-9]+-\d+)`)
+	catEpisodeBare    = regexp.MustCompile(`^(\d{1,4})(?:[^0-9]|$)`)
+	catEpisodeCnLoose = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
+)
+
+func numOf(name string) string {
+	if m := numRe.FindStringSubmatch(strings.TrimSpace(name)); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+func catFirst(a ...string) string {
+	for _, s := range a {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func urlQ(s string) string { return url.QueryEscape(s) }
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func itemFolderRel(rel string) string {
+	if i := strings.Index(rel, "#"); i >= 0 {
+		return rel[:i]
+	}
+	return rel
+}
+
+func catalogVideoStem(v string) string {
+	return strings.TrimSuffix(v, filepath.Ext(v))
+}
+
+// catUsable returns the catalog when it is enabled, open and has finished bootstrapping.
+func (s *Server) catUsable() *Catalog {
+	c := s.ensureCatalog()
+	if c == nil || !c.enabled || c.db == nil || !c.isUsable() {
+		return nil
+	}
+	return c
+}
+
+func (c *Catalog) isUsable() bool {
+	if c == nil {
+		return false
+	}
+	return atomic.LoadInt32(&c.usable) != 0
+}
+
+// catItemByPublic resolves a catalog public id to its joined item row.
+func (s *Server) catItemByPublic(pub string) map[string]any {
+	c := s.catUsable()
+	if c == nil || pub == "" {
+		return nil
+	}
+	rows := c.queryMaps(`select i.*, l.name as lib, l.source as lib_source, l.host_root as host_root
+		from item i join library l on l.id=i.library_id where i.public_id=? and i.deleted_at=0 and l.enabled=1 limit 1`, pub)
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows[0]
+}
+
+func (s *Server) catQueryMaps(q string, args ...any) []map[string]any {
+	c := s.catUsable()
+	if c == nil {
+		return nil
+	}
+	return c.queryMaps(q, args...)
+}
+
+// ---- episode helpers (mirrors v1 catalog.go) ----
+
+func catalogFolderSeason(p string) (int, bool) {
+	dir := filepath.Dir(filepath.ToSlash(p))
+	parts := strings.Split(dir, "/")
+	for i := len(parts) - 1; i >= 0; i-- {
+		part := strings.TrimSpace(parts[i])
+		l := strings.ToLower(part)
+		if l == "specials" || l == "special" {
+			return 0, true
+		}
+		if strings.HasPrefix(l, "season") {
+			rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
+			j := 0
+			for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
+				j++
+			}
+			if j > 0 {
+				if n, err := strconv.Atoi(rest[:j]); err == nil {
+					return n, true
+				}
+			}
+		}
+		if len(l) >= 2 && l[0] == 's' && isDigits(l[1:]) {
+			if n, err := strconv.Atoi(l[1:]); err == nil {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func catalogEpisodeInfoLoose(p string) (season, episode int, ok bool) {
+	if s, e, ok := catalogEpisodeInfo(p); ok {
+		if fs, ok2 := catalogFolderSeason(p); ok2 {
+			s = fs
+		}
+		return s, e, true
+	}
+	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+	if m := catEpisodeBare.FindStringSubmatch(base); len(m) > 1 {
+		e, _ := strconv.Atoi(m[1])
+		if e > 0 {
+			s := 1
+			if fs, ok2 := catalogFolderSeason(p); ok2 {
+				s = fs
+			}
+			return s, e, true
+		}
+	}
+	return 0, 0, false
+}
+
+func catalogFileLabel(f map[string]any, episodeMode bool) string {
+	if episodeMode {
+		if s, e, ok := catalogEpisodeInfoLoose(mapStr(f, "rel_path")); ok {
+			if s == 0 {
+				return fmt.Sprintf("特别篇%d", e)
+			}
+			if s > 1 {
+				return fmt.Sprintf("S%02dE%02d", s, e)
+			}
+			return fmt.Sprintf("第%d集", e)
+		}
+		if stem := strings.TrimSpace(catalogVideoStem(filepath.Base(mapStr(f, "rel_path")))); stem != "" {
+			return stem
+		}
+	}
+	return catFirst(mapStr(f, "version_label"), "默认")
+}
+
+func catalogIsShowItem(it map[string]any) bool {
+	hr := strings.TrimRight(mapStr(it, "host_root"), "/")
+	rel := itemFolderRel(mapStr(it, "rel_dir"))
+	if hr == "" || rel == "" || rel == "." {
+		return false
+	}
+	return fileExists(filepath.Join(hr, rel, "tvshow.nfo"))
+}
+
+func catalogSortEpisodeFiles(files []map[string]any) bool {
+	if len(files) == 0 {
+		return false
+	}
+	strict, loose := 0, 0
+	eps := map[int]bool{}
+	for _, f := range files {
+		if _, e, ok := catalogEpisodeInfo(mapStr(f, "rel_path")); ok {
+			strict++
+			loose++
+			eps[e] = true
+		} else if _, e, ok := catalogEpisodeInfoLoose(mapStr(f, "rel_path")); ok {
+			loose++
+			eps[e] = true
+		}
+	}
+	okMode := strict == len(files)
+	if !okMode && len(files) > 1 {
+		okMode = loose >= 2 && loose*2 >= len(files) && len(eps) >= 2
+	}
+	if !okMode {
+		return false
+	}
+	sort.SliceStable(files, func(i, j int) bool {
+		si, ei, oki := catalogEpisodeInfoLoose(mapStr(files[i], "rel_path"))
+		sj, ej, okj := catalogEpisodeInfoLoose(mapStr(files[j], "rel_path"))
+		if oki != okj {
+			return oki
+		}
+		if oki && okj {
+			ki, kj := si, sj
+			if ki == 0 {
+				ki = 1 << 30
+			}
+			if kj == 0 {
+				kj = 1 << 30
+			}
+			if ki != kj {
+				return ki < kj
+			}
+			if ei != ej {
+				return ei < ej
+			}
+		}
+		return mapStr(files[i], "rel_path") < mapStr(files[j], "rel_path")
+	})
+	return true
+}
+
+// ---- version helpers ----
+
+func catalogVersionNum(f map[string]any, itemNum string) string {
+	rel := mapStr(f, "rel_path")
+	base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+	if n := numOf(base); n != "" {
+		return n
+	}
+	if n := numOf(filepath.Base(filepath.Dir(rel))); n != "" {
+		return n
+	}
+	return itemNum
+}
+
+func catalogVersionTag(f map[string]any) string {
+	base := filepath.Base(mapStr(f, "rel_path"))
+	if vl := mapStr(f, "version_label"); vl != "" && vl != "默认" {
+		return vl
+	}
+	if tag := verLabel(base, int(mapInt64Must(f, "width")), int(mapInt64Must(f, "height"))); tag != "" && tag != "默认" {
+		return tag
+	}
+	low := strings.ToLower(base)
+	parts := []string{}
+	if strings.Contains(low, "4k") || strings.Contains(low, "2160p") {
+		parts = append(parts, "4K")
+	} else if strings.Contains(low, "1080p") {
+		parts = append(parts, "1080p")
+	} else if strings.Contains(low, "720p") {
+		parts = append(parts, "720p")
+	}
+	if strings.Contains(low, "ltx") || strings.Contains(low, "破解") || strings.Contains(low, "流出") {
+		parts = append(parts, "破解")
+	}
+	if strings.Contains(low, "无码") || strings.Contains(low, "uncensored") {
+		parts = append(parts, "无码")
+	}
+	if strings.Contains(low, "中字") || strings.Contains(low, "chs") || strings.Contains(low, "cht") || strings.Contains(low, "sub") {
+		parts = append(parts, "中字")
+	}
+	if len(parts) > 0 {
+		return strings.Join(parts, " · ")
+	}
+	return "默认"
+}
+
+func catalogVersionUserState(v map[string]any, fid int64, mu, pr map[string]any) {
+	v["file_id"] = fid
+	fav, played := false, false
+	if mu != nil {
+		fav = mapInt64Must(mu, "favorite") == 1
+		played = mapInt64Must(mu, "played") == 1
+	}
+	v["favorite"] = fav
+	v["played"] = played
+	var pos, dur int64
+	if pr != nil {
+		pos = mapInt64Must(pr, "position_ms")
+		dur = mapInt64Must(pr, "duration_ms")
+	}
+	v["progress_ms"] = pos
+	v["duration_ms"] = dur
+	pct := int64(0)
+	if dur > 0 {
+		pct = pos * 100 / dur
+		if pct < 0 {
+			pct = 0
+		}
+		if pct > 100 {
+			pct = 100
+		}
+	}
+	v["progress_pct"] = pct
+}
+
+func (s *Server) catArtworkPathFile(pub, kind string, fid int64) string {
+	it := s.catItemByPublic(pub)
+	if it == nil || fid <= 0 {
+		return ""
+	}
+	rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(it, "id"))
+	if len(rows) == 0 {
+		return ""
+	}
+	folder := filepath.Dir(mapStr(rows[0], "host_path"))
+	if kind == "poster" {
+		names := []string{}
+		if ents, err := os.ReadDir(folder); err == nil {
+			for _, e := range ents {
+				names = append(names, e.Name())
+			}
+		}
+		return findPoster(folder, names)
+	}
+	return findArt(folder, []string{"fanart", "backdrop", "thumb"})
+}
+
+func (s *Server) catalogVersionPoster(pub string, fid int64, fallback string) (string, string) {
+	if fid > 0 && s.catArtworkPathFile(pub, "poster", fid) != "" {
+		return fmt.Sprintf("/api/emby/poster?id=%s&v=2&fid=%d", pub, fid), "version"
+	}
+	return fallback, "item"
+}
+
+func (s *Server) catArtworkPath(pub, kind string) string {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return ""
+	}
+	itemID := mapInt64Must(it, "id")
+	files := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", itemID)
+	if len(files) == 0 {
+		return ""
+	}
+	folder := filepath.Dir(mapStr(files[0], "host_path"))
+	if hr := strings.TrimRight(mapStr(it, "host_root"), "/"); hr != "" {
+		if rel := itemFolderRel(mapStr(it, "rel_dir")); rel != "" && rel != "." {
+			folder = filepath.Join(hr, rel)
+		}
+	}
+	rows := s.catQueryMaps("select rel_path from artwork where item_id=? and kind=? limit 1", itemID, kind)
+	if len(rows) > 0 {
+		if p := filepath.Join(folder, mapStr(rows[0], "rel_path")); fileExists(p) {
+			return p
+		}
+	}
+	if kind == "poster" {
+		names := []string{}
+		if ents, err := os.ReadDir(folder); err == nil {
+			for _, e := range ents {
+				names = append(names, e.Name())
+			}
+		}
+		return findPoster(folder, names)
+	}
+	return findArt(folder, []string{"fanart", "backdrop", "thumb"})
+}
+
+// ---- detail / play ----
+
+func (s *Server) catalogDetail(pub string) map[string]any {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return nil
+	}
+	itemID := mapInt64Must(it, "id")
+	files := s.catQueryMaps(`select * from media_file where item_id=? order by is_primary desc, id`, itemID)
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	mediaState := map[int64]map[string]any{}
+	for _, r := range s.catQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key='default'", itemID) {
+		mediaState[mapInt64Must(r, "media_file_id")] = r
+	}
+	progressState := map[int64]map[string]any{}
+	for _, r := range s.catQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key='default'", itemID) {
+		progressState[mapInt64Must(r, "media_file_id")] = r
+	}
+	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
+	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, mapInt64Must(it, "poster_ver"))
+	versions := []map[string]any{}
+	var primaryHost string
+	var width, height, size int64
+	for _, f := range files {
+		fid := mapInt64Must(f, "id")
+		subs := s.catQueryMaps("select * from subtitle where media_file_id=?", fid)
+		host := mapStr(f, "host_path")
+		if primaryHost == "" {
+			primaryHost = host
+			width, height, size = mapInt64Must(f, "width"), mapInt64Must(f, "height"), mapInt64Must(f, "size")
+		}
+		v := map[string]any{
+			"id": pub, "file": mapStr(f, "rel_path"), "label": catalogFileLabel(f, episodeMode),
+			"kind": mapStr(f, "kind"), "size": mapInt64Must(f, "size"), "width": mapInt64Must(f, "width"), "height": mapInt64Must(f, "height"),
+			"extZh": len(subs) > 0, "current": mapInt64Must(f, "is_primary") == 1,
+		}
+		vNum := catalogVersionNum(f, itemNum)
+		vTag := catalogVersionTag(f)
+		vPoster, vScope := s.catalogVersionPoster(pub, fid, itemPoster)
+		v["num"] = vNum
+		v["version_tag"] = vTag
+		v["poster"] = vPoster
+		v["poster_scope"] = vScope
+		v["has_poster"] = mapInt64Must(it, "has_poster") > 0 || vScope == "version"
+		v["has_overview"] = mapInt64Must(it, "has_overview") > 0
+		v["path"] = host
+		v["folder"] = filepath.Dir(host)
+		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
+		if episodeMode {
+			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			v["season"] = se
+			v["episode"] = ep
+			v["episode_code"] = fmt.Sprintf("S%02dE%02d", se, ep)
+		}
+		versions = append(versions, v)
+	}
+	poster := itemPoster
+	backdrop := ""
+	if len(s.catQueryMaps("select 1 from artwork where item_id=? and kind='backdrop' limit 1", itemID)) > 0 {
+		backdrop = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop", pub)
+	}
+	lib := mapStr(it, "lib")
+	var fav, played int64
+	if c := s.catUsable(); c != nil {
+		_ = c.db.QueryRow("select favorite, played from item_user where item_id=? and user_key='default'", itemID).Scan(&fav, &played)
+	}
+	if episodeMode && len(versions) > 0 {
+		all := true
+		for _, v := range versions {
+			if p, _ := v["played"].(bool); !p {
+				all = false
+				break
+			}
+		}
+		if all {
+			played = 1
+		} else {
+			played = 0
+		}
+	}
+	prem := ""
+	if pd := mapInt64Must(it, "premiere_date"); pd > 0 {
+		prem = time.Unix(pd, 0).Format("2006-01-02")
+	}
+	out := map[string]any{
+		"id": pub, "name": mapStr(it, "title"), "lib": lib, "plot": mapStr(it, "overview"),
+		"year": mapStr(it, "year"), "premiere": prem, "studio": mapStr(it, "studio"), "runtime": mapStr(it, "runtime"),
+		"num":  catFirst(mapStr(it, "num"), numOf(mapStr(it, "title"))),
+		"tags": jsonStrArr(mapStr(it, "tags")), "genres": jsonStrArr(mapStr(it, "genres")), "actors": jsonStrArr(mapStr(it, "actors")),
+		"path": primaryHost, "folder": filepath.Dir(primaryHost), "poster": poster, "backdrop": backdrop,
+		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "width": width, "height": height,
+		"original": mapStr(it, "original"), "series": mapStr(it, "series"), "label": mapStr(it, "label"), "publisher": mapStr(it, "publisher"),
+		"size": size, "versions": versions, "episode_mode": episodeMode,
+		"favorite": fav == 1, "played": played == 1,
+	}
+	out["mdc_lib"] = false
+	out["mdc_state"] = "non_mdc"
+	out["mdc_id"] = nil
+	out["mdc_number"] = ""
+	out["mdc_status"] = nil
+	out["mdc_stage"] = nil
+	out["mdc_error"] = ""
+	return out
+}
+
+func jsonStrArr(s string) []string {
+	out := []string{}
+	if s != "" {
+		_ = json.Unmarshal([]byte(s), &out)
+	}
+	return out
+}
+
+func (s *Server) catalogPlay(pub, ver string) (map[string]any, error) {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return nil, fmt.Errorf("item not found")
+	}
+	itemID := mapInt64Must(it, "id")
+	files := s.catQueryMaps(`select * from media_file where item_id=? order by is_primary desc, id`, itemID)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no media file")
+	}
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	mediaState := map[int64]map[string]any{}
+	for _, r := range s.catQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key='default'", itemID) {
+		mediaState[mapInt64Must(r, "media_file_id")] = r
+	}
+	progressState := map[int64]map[string]any{}
+	for _, r := range s.catQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key='default'", itemID) {
+		progressState[mapInt64Must(r, "media_file_id")] = r
+	}
+	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
+	itemPoster := fmt.Sprintf("/api/emby/poster?id=%s&v=%d", pub, mapInt64Must(it, "poster_ver"))
+	chosen := catalogPickFile(files, ver)
+	if chosen == nil {
+		chosen = files[0]
+	}
+	hostFile := mapStr(chosen, "host_path")
+	src := s.srcForHostfile(hostFile)
+	if src == "" {
+		return nil, fmt.Errorf("没有可播放的源: %s", hostFile)
+	}
+	if strings.HasPrefix(src, "/api/emby/media") {
+		src = "/api/stream?id=" + urlQ(pub)
+		if ver != "" {
+			src += "&ver=" + urlQ(filepath.ToSlash(mapStr(chosen, "rel_path")))
+		}
+	}
+	versions := []map[string]any{}
+	for _, f := range files {
+		subs := s.catQueryMaps("select 1 from subtitle where media_file_id=? limit 1", mapInt64Must(f, "id"))
+		v := map[string]any{
+			"id": pub, "file": mapStr(f, "rel_path"), "label": catalogFileLabel(f, episodeMode),
+			"kind": mapStr(f, "kind"), "size": mapInt64Must(f, "size"), "width": mapInt64Must(f, "width"), "height": mapInt64Must(f, "height"),
+			"extZh": len(subs) > 0, "current": mapInt64Must(f, "id") == mapInt64Must(chosen, "id"),
+		}
+		fid := mapInt64Must(f, "id")
+		vNum := catalogVersionNum(f, itemNum)
+		vTag := catalogVersionTag(f)
+		vPoster, vScope := s.catalogVersionPoster(pub, fid, itemPoster)
+		v["num"] = vNum
+		v["version_tag"] = vTag
+		v["poster"] = vPoster
+		v["poster_scope"] = vScope
+		v["has_poster"] = mapInt64Must(it, "has_poster") > 0 || vScope == "version"
+		v["has_overview"] = mapInt64Must(it, "has_overview") > 0
+		v["path"] = mapStr(f, "host_path")
+		v["folder"] = filepath.Dir(mapStr(f, "host_path"))
+		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
+		if episodeMode {
+			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			v["season"] = se
+			v["episode"] = ep
+			v["episode_code"] = fmt.Sprintf("S%02dE%02d", se, ep)
+		}
+		versions = append(versions, v)
+	}
+	subsOut := []map[string]any{}
+	for i, sub := range s.catQueryMaps("select * from subtitle where media_file_id=? order by rel_path", mapInt64Must(chosen, "id")) {
+		subsOut = append(subsOut, map[string]any{
+			"file": mapStr(sub, "rel_path"), "label": catFirst(mapStr(sub, "label"), "外挂字幕"), "lang": mapStr(sub, "lang"),
+			"url": "/api/catalog/subtitle?id=" + urlQ(pub) + "&file=" + urlQ(mapStr(sub, "rel_path")) + "&fid=" + strconv.FormatInt(mapInt64Must(chosen, "id"), 10), "default": i == 0,
+		})
+	}
+	var pos int64
+	if c := s.catUsable(); c != nil {
+		_ = c.db.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, mapInt64Must(chosen, "id")).Scan(&pos)
+	}
+	vcodec, acodec, tag := probeMediaCodec(hostFile)
+	selNum := catalogVersionNum(chosen, itemNum)
+	selTag := catalogVersionTag(chosen)
+	selPoster, selScope := s.catalogVersionPoster(pub, mapInt64Must(chosen, "id"), itemPoster)
+	return map[string]any{
+		"ok": true, "id": pub, "name": mapStr(it, "title"), "lib": mapStr(it, "lib"), "src": src,
+		"codec": vcodec, "acodec": acodec, "codec_tag": tag,
+		"width": mapInt64Must(chosen, "width"), "height": mapInt64Must(chosen, "height"),
+		"container": mapStr(chosen, "container"), "duration_ticks": int64(0), "position_ticks": pos * 10000,
+		"file": filepath.Base(hostFile), "versions": versions, "episode_mode": episodeMode, "offline": true, "subtitles": subsOut,
+		"num": selNum, "version_tag": selTag, "poster": selPoster, "poster_scope": selScope,
+	}, nil
+}
+
+func catalogPickFile(files []map[string]any, ver string) map[string]any {
+	if len(files) == 0 {
+		return nil
+	}
+	ver = strings.TrimSpace(ver)
+	if ver == "" {
+		return files[0]
+	}
+	want := filepath.ToSlash(ver)
+	for _, f := range files {
+		if filepath.ToSlash(mapStr(f, "rel_path")) == want {
+			return f
+		}
+	}
+	for _, f := range files {
+		if filepath.ToSlash(mapStr(f, "host_path")) == want {
+			return f
+		}
+	}
+	wb := filepath.Base(ver)
+	var found map[string]any
+	n := 0
+	for _, f := range files {
+		if filepath.Base(filepath.ToSlash(mapStr(f, "rel_path"))) == wb {
+			found = f
+			n++
+		}
+	}
+	if n == 1 {
+		return found
+	}
+	return files[0]
+}
+
+func (s *Server) catHostFile(pub, ver string) string {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return ""
+	}
+	files := s.catQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", mapInt64Must(it, "id"))
+	if f := catalogPickFile(files, ver); f != nil {
+		return mapStr(f, "host_path")
+	}
+	return ""
+}
+
+func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return nil
+	}
+	if limit <= 0 {
+		limit = 60
+	}
+	name := mapStr(it, "title")
+	re := regexp.MustCompile(`^([A-Za-z0-9]+)-`)
+	rows := []map[string]any{}
+	if m := re.FindStringSubmatch(name); len(m) > 1 {
+		pre := m[1] + "-"
+		rows = s.catQueryMaps(`select public_id as id, title as name from item
+			where library_id=? and deleted_at=0 and title like ? order by title limit 300`,
+			mapInt64Must(it, "library_id"), pre+"%")
+	}
+	if len(rows) <= 1 {
+		return map[string]any{"items": []map[string]any{{"id": pub, "name": name}}, "index": 0, "sid": ""}
+	}
+	pos := -1
+	for i, x := range rows {
+		if mapStr(x, "id") == pub {
+			pos = i
+			break
+		}
+	}
+	start := 0
+	if pos >= 0 {
+		start = pos - limit/3
+		if start < 0 {
+			start = 0
+		}
+		if start+limit > len(rows) {
+			start = len(rows) - limit
+			if start < 0 {
+				start = 0
+			}
+		}
+	}
+	items := []map[string]any{}
+	idx := 0
+	for i := start; i < len(rows) && len(items) < limit; i++ {
+		x := map[string]any{"id": mapStr(rows[i], "id"), "name": mapStr(rows[i], "name")}
+		if x["id"] == pub {
+			idx = len(items)
+		}
+		items = append(items, x)
+	}
+	return map[string]any{"items": items, "index": idx, "sid": ""}
+}
+
+// ---- user state ----
+
+func (s *Server) catalogRecomputeEpisodeItemPlayed(itemID, now int64) {
+	c := s.catUsable()
+	if c == nil {
+		return
+	}
+	var total, playedCnt int64
+	_ = c.db.QueryRow("select count(*) from media_file where item_id=?", itemID).Scan(&total)
+	_ = c.db.QueryRow("select count(*) from media_user where item_id=? and user_key='default' and played=1", itemID).Scan(&playedCnt)
+	if total > 0 && playedCnt >= total {
+		_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
+			on conflict(item_id,user_key) do update set played=1`, itemID, now)
+	} else {
+		_, _ = c.db.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
+	}
+}
+
+func (s *Server) catalogProgressSave(pub, ver string, ticks, durTicks int64, stopped bool) bool {
+	c := s.catUsable()
+	it := s.catItemByPublic(pub)
+	if c == nil || it == nil {
+		return false
+	}
+	itemID := mapInt64Must(it, "id")
+	files := s.catQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
+	if len(files) == 0 {
+		return false
+	}
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	fid := mapInt64Must(files[0], "id")
+	if ver != "" {
+		for _, f := range files {
+			if filepath.Base(mapStr(f, "host_path")) == filepath.Base(ver) {
+				fid = mapInt64Must(f, "id")
+				break
+			}
+		}
+	}
+	ms := ticks / 10000
+	durMs := durTicks / 10000
+	finished := stopped
+	if durMs > 0 {
+		if ms >= durMs*95/100 {
+			finished = true
+		}
+		if durMs > 20*60*1000 && durMs-ms <= 60000 && ms >= durMs/2 {
+			finished = true
+		}
+	}
+	if stopped {
+		ms = 0
+	}
+	event := "progress"
+	if finished {
+		event = "stop"
+	}
+	now := time.Now().Unix()
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if ms <= 0 || finished {
+		if finished {
+			if episodeMode {
+				_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
+			} else {
+				_, _ = c.db.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+			}
+		} else {
+			_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fid)
+		}
+	} else {
+		_, _ = c.db.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,duration_ms,updated_at)
+			values(?,?, 'default', ?, ?, ?)
+			on conflict(item_id,media_file_id,user_key) do update set position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at`,
+			itemID, fid, ms, durMs, now)
+	}
+	if ticks > 0 {
+		_, _ = c.db.Exec(`insert into play_history(item_id,media_file_id,user_key,position_ms,last_event,play_count,last_played_at)
+			values(?,?,'default',?,?,1,?)
+			on conflict(item_id,media_file_id,user_key) do update set
+				position_ms=excluded.position_ms,
+				last_event=excluded.last_event,
+				last_played_at=excluded.last_played_at,
+				play_count=play_history.play_count + case when play_history.last_event='stop' and excluded.last_event!='stop' then 1 else 0 end`,
+			itemID, fid, ms, event, now)
+	}
+	if episodeMode {
+		if finished {
+			_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', 0, 1, ?)
+				on conflict(item_id,media_file_id,user_key) do update set played=1, updated_at=excluded.updated_at`, itemID, fid, now)
+		} else if ms > 0 {
+			_, _ = c.db.Exec("update media_user set played=0 where item_id=? and media_file_id=? and user_key='default' and played=1", itemID, fid)
+		}
+		s.catalogRecomputeEpisodeItemPlayed(itemID, now)
+	} else {
+		if finished {
+			_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', 0, 1, ?)
+				on conflict(item_id,user_key) do update set played=1`, itemID, now)
+		} else if ms > 0 {
+			_, _ = c.db.Exec("update item_user set played=0 where item_id=? and user_key='default' and played=1", itemID)
+		}
+	}
+	s.homeCachesClear()
+	return true
+}
+
+func (s *Server) catalogAction(pub, act string, fileID int64) bool {
+	c := s.catUsable()
+	it := s.catItemByPublic(pub)
+	if c == nil || it == nil {
+		return false
+	}
+	itemID := mapInt64Must(it, "id")
+	files := s.catQueryMaps("select * from media_file where item_id=? order by is_primary desc, id", itemID)
+	episodeMode := catalogSortEpisodeFiles(files)
+	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
+		episodeMode = true
+	}
+	fav, played := -1, -1
+	switch act {
+	case "favorite":
+		fav = 1
+	case "unfavorite":
+		fav = 0
+	case "played":
+		played = 1
+	case "unplayed":
+		played = 0
+	default:
+		return false
+	}
+	now := time.Now().Unix()
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	if fileID > 0 {
+		found := false
+		for _, f := range files {
+			if mapInt64Must(f, "id") == fileID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+		_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', ?, ?, ?)
+			on conflict(item_id,media_file_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
+			played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
+			itemID, fileID, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
+		if act == "played" {
+			_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key='default'", itemID, fileID)
+			s.homeCachesClear()
+		}
+		if episodeMode && (act == "played" || act == "unplayed") {
+			s.catalogRecomputeEpisodeItemPlayed(itemID, now)
+		}
+		return true
+	}
+	_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?, 'default', ?, ?, ?)
+		on conflict(item_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
+		played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
+		itemID, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
+	if episodeMode && (act == "played" || act == "unplayed") {
+		for _, f := range files {
+			fid := mapInt64Must(f, "id")
+			_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?, 'default', 0, ?, ?)
+				on conflict(item_id,media_file_id,user_key) do update set played=excluded.played, updated_at=excluded.updated_at`,
+				itemID, fid, maxInt(played, 0), now)
+		}
+	}
+	if act == "played" {
+		_, _ = c.db.Exec("delete from play_progress where item_id=? and user_key='default'", itemID)
+		s.homeCachesClear()
+	}
+	return true
+}
+
+func (s *Server) homeCachesClear() {
+	s.homeLatestMu.Lock()
+	s.homeLatestV = nil
+	s.homeLatestMu.Unlock()
+	s.homeLibMu.Lock()
+	s.homeLib = map[string]*homeLibCache{}
+	s.homeLibMu.Unlock()
+}
+
+// ---- home / history / favorites ----
+
+func (s *Server) catalogPlayHistory(limit int) map[string]any {
+	if limit < 1 {
+		limit = 50
+	}
+	if limit > 200 {
+		limit = 200
+	}
+	rows := s.catQueryMaps(`select h.item_id, h.media_file_id, h.position_ms, h.last_event, h.play_count, h.last_played_at,
+		i.public_id, i.title, i.num, l.name as lib,
+		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
+		from play_history h
+		join item i on i.id=h.item_id
+		join library l on l.id=i.library_id
+		where h.user_key='default' and i.deleted_at=0 and l.enabled=1
+		order by h.last_played_at desc limit ?`, limit)
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		pub := mapStr(r, "public_id")
+		items = append(items, map[string]any{
+			"id":             pub,
+			"name":           mapStr(r, "title"),
+			"num":            mapStr(r, "num"),
+			"lib":            mapStr(r, "lib"),
+			"poster":         "/api/emby/image?id=" + pub + "&kind=poster",
+			"position_ms":    mapInt64Must(r, "position_ms"),
+			"last_event":     mapStr(r, "last_event"),
+			"play_count":     mapInt64Must(r, "play_count"),
+			"last_played_at": mapInt64Must(r, "last_played_at"),
+			"path":           mapStr(r, "host_path"),
+		})
+	}
+	total := 0
+	if q := s.catQueryMaps("select count(*) as n, coalesce(sum(h.play_count),0) as plays from play_history h join item i on i.id=h.item_id join library l on l.id=i.library_id where h.user_key='default' and i.deleted_at=0 and l.enabled=1"); len(q) > 0 {
+		total = int(mapInt64Must(q[0], "n"))
+	}
+	today := 0
+	dayStart := time.Now().Truncate(24 * time.Hour).Unix()
+	if q := s.catQueryMaps("select count(*) as n from play_history h join item i on i.id=h.item_id join library l on l.id=i.library_id where h.user_key='default' and i.deleted_at=0 and l.enabled=1 and h.last_played_at>=?", dayStart); len(q) > 0 {
+		today = int(mapInt64Must(q[0], "n"))
+	}
+	return map[string]any{"items": items, "total": total, "today": today}
+}
+
+func (s *Server) catalogFavorites(page, size int, term string) map[string]any {
+	if page < 1 {
+		page = 1
+	}
+	if size < 1 {
+		size = 60
+	}
+	if size > 200 {
+		size = 200
+	}
+	where := []string{"i.deleted_at=0", "l.enabled=1", "u.user_key='default'", "u.favorite=1"}
+	args := []any{}
+	if term != "" {
+		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
+		where = append(where, "(i.title like ? or i.num like ?)")
+		args = append(args, like, like)
+	}
+	wq := strings.Join(where, " and ")
+	base := ` from item i join library l on l.id=i.library_id join item_user u on u.item_id=i.id where ` + wq
+	var total int64
+	if c := s.catUsable(); c != nil {
+		_ = c.db.QueryRow("select count(*)"+base, args...).Scan(&total)
+	}
+	args2 := append(append([]any{}, args...), size, (page-1)*size)
+	rows := s.catQueryMaps(`select i.*, l.name as lib, u.updated_at as favorited_at,
+		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path`+
+		base+` order by u.updated_at desc, i.date_created desc limit ? offset ?`, args2...)
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		it := s.catUsable().catalogItemMap(r)
+		it["favorited_at"] = mapInt64Must(r, "favorited_at")
+		items = append(items, it)
+	}
+	return map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
+}
+
+func (s *Server) catalogHomeLatest(limit int) map[string]any {
+	if limit <= 0 {
+		limit = 18
+	}
+	now := time.Now()
+	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).Unix()
+	scope := "today"
+	cutoff := dayStart
+	c := s.catUsable()
+	var total int64
+	_ = c.db.QueryRow("select count(distinct i.title) from item i join library l on l.id=i.library_id where i.deleted_at=0 and l.enabled=1 and i.has_poster=1 and i.date_created>=?", cutoff).Scan(&total)
+	if total == 0 {
+		scope = "week"
+		cutoff = dayStart - 6*86400
+		_ = c.db.QueryRow("select count(distinct i.title) from item i join library l on l.id=i.library_id where i.deleted_at=0 and l.enabled=1 and i.has_poster=1 and i.date_created>=?", cutoff).Scan(&total)
+	}
+	rows := s.catQueryMaps(`select i.public_id, i.title, i.num, i.date_created, l.name as lib
+		from item i join library l on l.id=i.library_id
+		where i.deleted_at=0 and l.enabled=1 and i.has_poster=1 and i.date_created>=? order by i.date_created desc limit 400`, cutoff)
+	seen := map[string]bool{}
+	items := []map[string]any{}
+	for _, r := range rows {
+		nm := mapStr(r, "title")
+		if nm == "" || seen[nm] {
+			continue
+		}
+		seen[nm] = true
+		ts := mapInt64Must(r, "date_created")
+		date := ""
+		if ts > 0 {
+			date = time.Unix(ts, 0).Format("2006-01-02")
+		}
+		id := mapStr(r, "public_id")
+		items = append(items, map[string]any{
+			"id": id, "name": nm, "lib": mapStr(r, "lib"), "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id),
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+	return map[string]any{"items": items, "ts": float64(now.Unix()), "sid": "", "total": total, "scope": scope}
+}
+
+func (s *Server) catalogHomeContinue(limit int) map[string]any {
+	if limit <= 0 {
+		limit = 20
+	}
+	base := `from play_progress p join item i on i.id=p.item_id join library l on l.id=i.library_id
+		left join item_user u on u.item_id=i.id and u.user_key='default'
+		where i.deleted_at=0 and l.enabled=1 and p.user_key='default' and coalesce(u.played,0)=0
+		and p.media_file_id=(select p2.media_file_id from play_progress p2 where p2.item_id=p.item_id and p2.user_key='default' order by p2.updated_at desc, p2.media_file_id desc limit 1)`
+	rows := s.catQueryMaps(`select i.public_id, i.title, i.num, l.name as lib, p.position_ms, p.duration_ms
+		`+base+` order by p.updated_at desc limit ?`, limit)
+	items := []map[string]any{}
+	for _, r := range rows {
+		pos, dur := mapInt64Must(r, "position_ms"), mapInt64Must(r, "duration_ms")
+		pct := 0
+		if dur > 0 {
+			pct = int(float64(pos) / float64(dur) * 100)
+			if pct > 99 {
+				pct = 99
+			}
+			if pct < 0 {
+				pct = 0
+			}
+		}
+		id := mapStr(r, "public_id")
+		items = append(items, map[string]any{
+			"id": id, "name": mapStr(r, "title"), "lib": mapStr(r, "lib"), "num": catFirst(mapStr(r, "num"), numOf(mapStr(r, "title"))),
+			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id), "progress": pct,
+			"position_ticks": pos * 10000, "duration_ticks": dur * 10000,
+		})
+	}
+	total := len(items)
+	if q := s.catQueryMaps("select count(*) as n " + base); len(q) > 0 {
+		total = int(mapInt64Must(q[0], "n"))
+	}
+	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": "", "total": total}
+}
+
+func (s *Server) catalogHomeHero(limit int) map[string]any {
+	if limit <= 0 {
+		limit = 8
+	}
+	now := time.Now()
+	cutoff := now.Add(-7 * 24 * time.Hour).Unix()
+	rows := s.catQueryMaps(`select i.public_id, i.title, i.num, i.year, i.runtime, i.overview, i.date_created, l.name as lib,
+		exists(select 1 from artwork a where a.item_id=i.id and a.kind='backdrop') as has_backdrop
+		from item i join library l on l.id=i.library_id
+		where i.deleted_at=0 and l.enabled=1 and i.has_poster=1 and i.date_created>=? order by i.date_created desc limit 300`, cutoff)
+	seen := map[string]bool{}
+	items := []map[string]any{}
+	for _, r := range rows {
+		nm := mapStr(r, "title")
+		if nm == "" || seen[nm] {
+			continue
+		}
+		seen[nm] = true
+		id := mapStr(r, "public_id")
+		ts := mapInt64Must(r, "date_created")
+		date := ""
+		if ts > 0 {
+			date = time.Unix(ts, 0).Format("2006-01-02")
+		}
+		poster := fmt.Sprintf("/api/emby/poster?id=%s&v=2", id)
+		bg := poster
+		if mapInt64Must(r, "has_backdrop") == 1 {
+			bg = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop&v=2", id)
+		}
+		items = append(items, map[string]any{
+			"id": id, "name": nm, "lib": mapStr(r, "lib"), "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
+			"poster": poster, "bg": bg, "plot": cleanPlot(mapStr(r, "overview")), "year": mapStr(r, "year"),
+			"runtime": mapStr(r, "runtime"), "studio": "", "tags": []string{},
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+	return map[string]any{"items": items, "ts": float64(now.Unix()), "sid": ""}
+}
+
+func (s *Server) catalogHomeLibLatest(libname string, limit int) map[string]any {
+	if limit <= 0 {
+		limit = 18
+	}
+	query := func(requirePoster bool) []map[string]any {
+		posterCond := ""
+		if requirePoster {
+			posterCond = " and i.has_poster=1"
+		}
+		return s.catQueryMaps(`select i.public_id, i.title, i.num, i.date_created, i.has_poster,
+			exists(select 1 from artwork a where a.item_id=i.id and a.kind='backdrop') as has_backdrop
+			from item i join library l on l.id=i.library_id
+			where i.deleted_at=0 and l.enabled=1`+posterCond+` and l.name=? order by i.date_created desc limit 120`, libname)
+	}
+	rows := query(true)
+	if len(rows) == 0 {
+		rows = query(false)
+	}
+	seen := map[string]bool{}
+	items := []map[string]any{}
+	for _, r := range rows {
+		nm := mapStr(r, "title")
+		if nm == "" || seen[nm] {
+			continue
+		}
+		seen[nm] = true
+		id := mapStr(r, "public_id")
+		ts := mapInt64Must(r, "date_created")
+		date := ""
+		if ts > 0 {
+			date = time.Unix(ts, 0).Format("2006-01-02")
+		}
+		poster := ""
+		if mapInt64Must(r, "has_poster") == 1 {
+			poster = fmt.Sprintf("/api/emby/poster?id=%s&v=2", id)
+		}
+		bg := poster
+		if mapInt64Must(r, "has_backdrop") == 1 {
+			bg = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop&v=2", id)
+		}
+		items = append(items, map[string]any{
+			"id": id, "name": nm, "lib": libname, "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
+			"poster": poster, "bg": bg,
+		})
+		if len(items) >= limit {
+			break
+		}
+	}
+	return map[string]any{"items": items, "lib": libname, "ts": float64(time.Now().Unix()), "sid": ""}
+}
+
+// ---- shots ----
+
+func (s *Server) catalogShotFiles(pub string) []string {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return nil
+	}
+	files := s.catQueryMaps("select host_path from media_file where item_id=? order by is_primary desc, id limit 1", mapInt64Must(it, "id"))
+	if len(files) == 0 {
+		return nil
+	}
+	folder := filepath.Dir(mapStr(files[0], "host_path"))
+	ents, err := os.ReadDir(folder)
+	if err != nil {
+		return nil
+	}
+	names := []string{}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		lf := strings.ToLower(e.Name())
+		if !(strings.HasSuffix(lf, ".jpg") || strings.HasSuffix(lf, ".jpeg") || strings.HasSuffix(lf, ".png") || strings.HasSuffix(lf, ".webp")) {
+			continue
+		}
+		for _, k := range []string{"fanart", "backdrop", "thumb", "shot", "still", "scene", "screenshot"} {
+			if strings.Contains(lf, k) {
+				names = append(names, filepath.Join(folder, e.Name()))
+				break
+			}
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// ---- handlers ----
+
+func (s *Server) handleCatalogSubtitle(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	pub := q.Get("id")
+	file := q.Get("file")
+	fidStr := q.Get("fid")
+	if pub == "" || file == "" {
+		writeJSON(w, 400, map[string]any{"error": "missing id or file"})
+		return
+	}
+	var fid int64
+	if fidStr != "" {
+		fid, _ = strconv.ParseInt(fidStr, 10, 64)
+	}
+	rows := s.catQueryMaps("select s.rel_path, mf.host_path from subtitle s join media_file mf on mf.id=s.media_file_id where mf.item_id=(select id from item where public_id=?) and s.rel_path=? limit 1", pub, file)
+	if len(rows) == 0 && fid > 0 {
+		rows = s.catQueryMaps("select s.rel_path, mf.host_path from subtitle s join media_file mf on mf.id=s.media_file_id where s.media_file_id=? and s.rel_path=? limit 1", fid, file)
+	}
+	if len(rows) == 0 {
+		writeText(w, 404, "not found")
+		return
+	}
+	hp := mapStr(rows[0], "host_path")
+	subPath := filepath.Join(filepath.Dir(hp), file)
+	vtt, err := subtitleToVTT(subPath)
+	if err != nil {
+		writeText(w, 404, "not found")
+		return
+	}
+	w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Content-Length", strconv.Itoa(len(vtt)))
+	w.WriteHeader(200)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(vtt)
+	}
+}
+
+func (s *Server) handleCatalogPoster(w http.ResponseWriter, r *http.Request, pub, fidStr string) {
+	var fid int64
+	if fidStr != "" {
+		fid, _ = strconv.ParseInt(fidStr, 10, 64)
+	}
+	p := ""
+	if fid > 0 {
+		p = s.catArtworkPathFile(pub, "poster", fid)
+	}
+	if p == "" {
+		p = s.catArtworkPath(pub, "poster")
+	}
+	if p == "" || !fileExists(p) {
+		writeText(w, 404, "not found")
+		return
+	}
+	s.serveFile(w, r, p)
+}
+
+func (s *Server) handleCatalogImage(w http.ResponseWriter, r *http.Request, pub, kind string) {
+	if kind == "" {
+		kind = "backdrop"
+	}
+	p := s.catArtworkPath(pub, kind)
+	if p == "" || !fileExists(p) {
+		writeText(w, 404, "not found")
+		return
+	}
+	s.serveFile(w, r, p)
+}
+
+func (s *Server) handleCatalogShots(w http.ResponseWriter, r *http.Request) {
+	pub := r.URL.Query().Get("id")
+	files := s.catalogShotFiles(pub)
+	items := []map[string]any{}
+	for i, p := range files {
+		items = append(items, map[string]any{"file": filepath.Base(p), "url": fmt.Sprintf("/api/emby/shot?id=%s&n=%d", urlQ(pub), i)})
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "total": len(items)})
+}
+
+func (s *Server) handleCatalogShot(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	files := s.catalogShotFiles(q.Get("id"))
+	n, _ := strconv.Atoi(q.Get("n"))
+	if n < 0 || n >= len(files) {
+		writeText(w, 404, "not found")
+		return
+	}
+	s.serveFile(w, r, files[n])
+}
+
+func (s *Server) handleCatalogActor(w http.ResponseWriter, r *http.Request) {
+	pub := r.URL.Query().Get("id")
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		writeJSON(w, 404, map[string]any{"error": "item not found"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"name": "", "actor": "", "url": "", "actors": jsonStrArr(mapStr(it, "actors"))})
+}
+
+// handleCatalogStream resolves a catalog/emby item to its playable URL and redirects.
+func (s *Server) handleCatalogStream(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	pub := q.Get("id")
+	ver := q.Get("ver")
+	if pub == "" {
+		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		return
+	}
+	hp := ""
+	if s.catUsable() != nil {
+		hp = s.catHostFile(pub, ver)
+	}
+	if hp == "" {
+		row := s.itemRow(pub)
+		if row != nil {
+			hp = s.mediaHostFile(mapStr(row, "Path"))
+			if ver != "" {
+				cand := filepath.Join(filepath.Dir(hp), filepath.Base(ver))
+				if fileExists(cand) {
+					hp = cand
+				}
+			}
+		}
+	}
+	if hp == "" {
+		writeJSON(w, 404, map[string]any{"error": "item not found"})
+		return
+	}
+	loc := s.srcForHostfile(hp)
+	if loc == "" {
+		writeJSON(w, 404, map[string]any{"error": "no source"})
+		return
+	}
+	http.Redirect(w, r, loc, http.StatusFound)
+}

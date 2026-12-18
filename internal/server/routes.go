@@ -134,6 +134,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/", "/index.html":
 		s.serveAsset(w, r, "mma.html")
 		return
+	case "/admin", "/admin.html":
+		s.serveAsset(w, r, "admin.html")
+		return
 	case "/healthz":
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
@@ -161,6 +164,78 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/catalog/items":
 		s.handleCatalogItems(w, r)
 		return
+	case "/api/catalog/subtitle", "/api/subtitle":
+		s.handleCatalogSubtitle(w, r)
+		return
+	case "/api/favorites":
+		if s.catUsable() == nil {
+			writeJSON(w, 200, map[string]any{"total": 0, "page": 1, "size": 60, "items": []any{}, "sid": ""})
+			return
+		}
+		page := parseLimit(q.Get("page"), 1)
+		size := parseLimit(q.Get("size"), 60)
+		writeJSON(w, 200, s.catalogFavorites(page, size, strings.TrimSpace(q.Get("q"))))
+		return
+	case "/api/play/history":
+		if s.catUsable() == nil {
+			writeJSON(w, 200, map[string]any{"items": []any{}, "total": 0, "today": 0})
+			return
+		}
+		writeJSON(w, 200, s.catalogPlayHistory(parseLimit(q.Get("limit"), 50)))
+		return
+	case "/api/home/continue":
+		if s.catUsable() == nil {
+			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
+			return
+		}
+		writeJSON(w, 200, s.catalogHomeContinue(parseLimit(q.Get("limit"), 20)))
+		return
+	case "/api/home/hero":
+		if s.catUsable() == nil {
+			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
+			return
+		}
+		writeJSON(w, 200, s.catalogHomeHero(parseLimit(q.Get("limit"), 8)))
+		return
+	case "/api/stream":
+		s.handleCatalogStream(w, r)
+		return
+	case "/api/transcode":
+		s.handleTranscode(w, r)
+		return
+	case "/api/emby/shots":
+		s.handleCatalogShots(w, r)
+		return
+	case "/api/emby/shot":
+		s.handleCatalogShot(w, r)
+		return
+	case "/api/emby/actor":
+		s.handleCatalogActor(w, r)
+		return
+	case "/api/system-config":
+		s.handleSystemConfig(w, r)
+		return
+	case "/api/notifications":
+		s.handleNotifications(w, r)
+		return
+	case "/api/notify/log":
+		s.handleNotifyLog(w, r)
+		return
+	case "/api/disks":
+		writeJSON(w, 200, map[string]any{"disks": s.disksInfo()})
+		return
+	case "/api/gaps/stats":
+		s.handleGapStats(w, r)
+		return
+	case "/api/gaps/items":
+		s.handleGapItems(w, r)
+		return
+	case "/api/gaps/batch/status":
+		s.handleGapBatchStatus(w, r)
+		return
+	case "/api/mdc/job":
+		s.handleMdcJob(w, r)
+		return
 	case "/api/capabilities":
 		writeJSON(w, 200, s.featuresInfo())
 		return
@@ -179,6 +254,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		writeBytes(w, 200, b, "image/jpeg")
 		return
 	case "/api/home/lib_latest":
+		if s.catUsable() != nil {
+			writeJSON(w, 200, s.catalogHomeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18)))
+			return
+		}
 		writeJSON(w, 200, s.homeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18)))
 		return
 	}
@@ -212,6 +291,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, s.homeMdcLatest(parseLimit(q.Get("limit"), 18)))
 	case "/api/home/latest":
+		if s.catUsable() != nil {
+			writeJSON(w, 200, s.catalogHomeLatest(parseLimit(q.Get("limit"), 24)))
+			return
+		}
 		writeJSON(w, 200, s.homeLatest(parseLimit(q.Get("limit"), 24)))
 	case "/api/mdc/task":
 		tid := q.Get("id")
@@ -239,11 +322,24 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
+			writeJSON(w, 200, s.catalogPlaylist(iid, parseLimit(q.Get("limit"), 60)))
+			return
+		}
 		writeJSON(w, 200, s.embyPlaylist(iid))
 	case "/api/emby/play":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			return
+		}
+		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
+			d, err := s.catalogPlay(iid, q.Get("ver"))
+			if err != nil {
+				writeJSON(w, 404, map[string]any{"error": err.Error()})
+				return
+			}
+			writeJSON(w, 200, d)
 			return
 		}
 		d, err := s.embyPlay(iid, q.Get("ver"))
@@ -262,6 +358,12 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
 			return
 		}
+		if s.catUsable() != nil {
+			if d := s.catalogDetail(iid); d != nil {
+				writeJSON(w, 200, d)
+				return
+			}
+		}
 		d := s.embyDetail(iid)
 		if e, ok := d["error"]; ok && e != nil && e != "" {
 			writeJSON(w, 404, d)
@@ -275,6 +377,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		kind := q.Get("kind")
+		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
+			s.handleCatalogImage(w, r, iid, kind)
+			return
+		}
 		if kind == "" {
 			kind = "backdrop"
 		}
@@ -348,6 +454,10 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			return
+		}
+		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
+			s.handleCatalogPoster(w, r, iid, q.Get("fid"))
 			return
 		}
 		b, localPath := s.embyPosterBytes(iid)
@@ -836,6 +946,18 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleCatalogRescan(w, r)
 	case "/api/catalog/watch":
 		s.handleCatalogWatch(w, r)
+	case "/api/system-config":
+		s.handleSystemConfig(w, r)
+	case "/api/libs/reorder":
+		s.handleLibsReorder(w, r)
+	case "/api/notify/test":
+		s.handleNotifyTest(w, r)
+	case "/api/notify/import-emby":
+		s.handleNotifyImportEmby(w, r)
+	case "/api/notifications":
+		s.handleNotifications(w, r)
+	case "/api/gaps/batch/restart":
+		s.handleGapBatchRestart(w, r)
 	default:
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 	}
@@ -1099,6 +1221,14 @@ func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"error": "bad id"})
 		return
 	}
+	if s.catUsable() != nil && s.catItemByPublic(iid) != nil &&
+		(act == "favorite" || act == "unfavorite" || act == "played" || act == "unplayed") {
+		fileID := mapInt64Must(req, "file_id")
+		if s.catalogAction(iid, act, fileID) {
+			writeJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true, "file_id": fileID})
+			return
+		}
+	}
 	status, payload := s.embyAction(act, iid)
 	writeJSON(w, status, payload)
 }
@@ -1117,6 +1247,14 @@ func (s *Server) handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 	iid := pyStr(req["id"])
 	if !hexIDRe.MatchString(iid) {
 		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		return
+	}
+	if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
+		ticks := mapInt64Must(req, "ticks")
+		durTicks := mapInt64Must(req, "duration_ticks")
+		stopped, _ := req["stopped"].(bool)
+		s.catalogProgressSave(iid, pyStr(req["ver"]), ticks, durTicks, stopped)
+		writeJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
 		return
 	}
 	writeJSON(w, 200, s.embyProgress(req))
