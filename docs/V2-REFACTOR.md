@@ -179,3 +179,9 @@
 - 已删除条目 artwork 清理：后台 maintenance 增加 `delete from artwork where item_id in (select id from item where deleted_at>0)`，首次清理 44,442 行（耗时约 6s，后台执行不影响启动），freelist 增到 4155 页（约 16MB）；后续启动 cleanup 回到 229ms；文件体积不会自动缩小，需要压缩时需停服 VACUUM
 
 - VACUUM 实测（9216）：停服 22:09:12–22:12:30（约 3m18s），`integrity_check` 前后均 ok，耗时 179s；catalog DB 604MB → 567MB（回收约 37MB），page_count 154484 → 144977，freelist 0；重启 bootstrap 270ms、maintenance 451ms/323ms、MDC 预热 2.333s；A 库列表 0.031s、搜索 AGMX-242 0.009s、详情 0.004s；备份 `mma_catalog.db.pre-vacuum`
+
+## 多用户与权限改造
+
+- Step 0 设计定稿：`docs/MULTIUSER-PERMISSIONS.md`
+- 方案：保留 SQLite，采用 RBAC + 媒体库 ACL；内置 `owner` / `admin` / `user`；现有 `user_key` 语义改为 `user.id`
+- 本阶段未改业务代码、数据库和 9216 部署；验收通过后进入 Step 1（schema 迁移 + 认证/权限中间件）
