@@ -105,6 +105,10 @@
 - 新增 `web/viewer/src/mdc.ts`（约 92 行）：`MDC_TASK`/`MDC_ST`、`mdcTaskHtml`、`openMdcDetail`、`closeMdcDetail`、`bindMdcDetail`；`initMdc` 注入 `doAction`
 - `web/viewer/src/legacy.ts` 从约 1137 行降到约 1047 行
 - 验证：19335 临时实例 `#/mdc` 页面正常（10 行任务），点击任务打开 `#mdmodal` 详情（标题与 477 字内容正常），关闭正常，无 JS 报错
+- 新增 `web/viewer/src/tasks.ts`（约 184 行）：`T` 状态、`STABS`/`FCHIPS`、`renderTasks`/`renderStatusTabs`/`renderChips`/`renderBulk`/`brk`/`versionChips`/`cardHtml`/`tableHtml`/`renderList`/`renderPager`/`loadTasks`；`initTasks` 注入 `getStats`/`loadStats`/`statusClass`/`doAction`，并复用 `mdc.ts` 的 `openMdcDetail`
+- 修复迁移时 `T` 状态留在 `legacy.ts` 导致重复声明、页面空白的回归；`T` 已归位到 `tasks.ts` 并从 `legacy.ts` 导入
+- `web/viewer/src/legacy.ts` 从约 1047 行降到约 865 行
+- 验证：19335 临时实例 `#/tasks` 正常（全部 69,198、处理中 8、已完成 69,190），首屏 30 张卡；点“无封面”筛选后 6 张卡；点卡片打开 MDCNG 详情弹窗正常；无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
