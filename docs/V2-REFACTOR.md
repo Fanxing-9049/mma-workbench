@@ -153,3 +153,11 @@
 - Phase 3：媒体/播放/字幕/转码、Emby/MDCNG/通知、gaps、首页、后台配置接口
 - Phase 4：前端拆成 `web/viewer` + `web/admin`（Vite + TypeScript）
 - Phase 5：旧版/新版双跑对比，验证后切换 9216
+
+## 验收修复（2026-12-18）
+- 修复开启实时监控卡住：fsnotify 注册改为后台执行，不再在 HTTP 请求里同步遍历全部媒体库；关闭/开启接口返回约 0.1–0.3s
+- 修复开启监控后添加媒体库卡住：`refreshWatch` 改为后台增量注册新库根目录
+- 修复新增媒体库为空：`POST /api/libs` 只后台扫描新增/改路径的库，不再触发全库重扫；新增库扫描完成后自动出现内容
+- 前台空库加载：catalog 扫描完成前自动重试，避免一直显示“这个库没有内容”
+- 新增测试 `TestAddLibraryWithWatcherScansOnlyNewLibrary`
+- 9216 部署修复版二进制，备份 `/vol1/hermes/tools/mma-go-standalone.phase6.bak`

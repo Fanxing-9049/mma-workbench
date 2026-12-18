@@ -70,19 +70,52 @@ func (c *Catalog) startWatchLocked() {
 	c.watchFailMu.Lock()
 	c.watchFailed = map[string]string{}
 	c.watchFailMu.Unlock()
-	c.watchRoots = nil
+	roots := c.collectWatchRoots()
+	c.watchRoots = roots
+	go c.watchLoop(cw)
+	go c.watchAddAll(cw, roots)
+	log.Printf("[catalog] watcher started (%d roots)", len(roots))
+}
+
+// collectWatchRoots resolves library roots without walking their contents.
+func (c *Catalog) collectWatchRoots() []string {
+	seen := map[string]bool{}
+	roots := []string{}
 	for _, l := range c.s.getLibraries() {
 		root := c.s.resolveHostPath(l.Path)
 		if root == "" || !dirExists(root) {
 			continue
 		}
 		root = filepath.Clean(root)
-		c.watchRoots = append(c.watchRoots, root)
-		c.addWatchDepth(w, root, 0, 4)
+		if seen[root] {
+			continue
+		}
+		seen[root] = true
+		roots = append(roots, root)
 	}
-	sort.Strings(c.watchRoots)
-	go c.watchLoop(cw)
-	log.Printf("[catalog] watcher started (%d roots)", len(c.watchRoots))
+	sort.Strings(roots)
+	return roots
+}
+
+// watchAddAll registers inotify watches in the background. Walking large
+// libraries synchronously inside an HTTP handler froze the settings UI.
+func (c *Catalog) watchAddAll(cw *catalogWatcher, roots []string) {
+	c.watchAddMu.Lock()
+	defer c.watchAddMu.Unlock()
+	for _, root := range roots {
+		select {
+		case <-cw.done:
+			return
+		default:
+		}
+		c.watchMu.Lock()
+		current := c.watcher == cw
+		c.watchMu.Unlock()
+		if !current {
+			return
+		}
+		c.addWatchDepth(cw.w, root, 0, 4)
+	}
 }
 
 func (c *Catalog) stopWatchLocked() {
@@ -95,31 +128,39 @@ func (c *Catalog) stopWatchLocked() {
 }
 
 func (c *Catalog) refreshWatch() {
-	c.watchMu.Lock()
-	defer c.watchMu.Unlock()
-	if c.watcher == nil {
+	if c == nil {
 		return
 	}
-	w := c.watcher.w
-	seen := map[string]bool{}
-	for _, l := range c.s.getLibraries() {
-		root := c.s.resolveHostPath(l.Path)
-		if root == "" || !dirExists(root) {
-			continue
-		}
-		root = filepath.Clean(root)
-		if seen[root] {
-			continue
-		}
-		seen[root] = true
-		c.addWatchDepth(w, root, 0, 4)
+	c.watchMu.Lock()
+	cw := c.watcher
+	oldRoots := append([]string{}, c.watchRoots...)
+	c.watchMu.Unlock()
+	if cw == nil {
+		return
 	}
-	roots := make([]string, 0, len(seen))
-	for r := range seen {
-		roots = append(roots, r)
-	}
-	sort.Strings(roots)
-	c.watchRoots = roots
+	go func() {
+		roots := c.collectWatchRoots()
+		old := map[string]bool{}
+		for _, r := range oldRoots {
+			old[r] = true
+		}
+		add := []string{}
+		for _, r := range roots {
+			if !old[r] {
+				add = append(add, r)
+			}
+		}
+		c.watchMu.Lock()
+		if c.watcher != cw {
+			c.watchMu.Unlock()
+			return
+		}
+		c.watchRoots = roots
+		c.watchMu.Unlock()
+		if len(add) > 0 {
+			c.watchAddAll(cw, add)
+		}
+	}()
 }
 
 func (c *Catalog) addWatchDepth(w *fsnotify.Watcher, root string, depth, maxDepth int) {

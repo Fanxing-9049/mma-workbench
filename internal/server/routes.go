@@ -1041,6 +1041,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
+	oldLibs := s.getLibraries()
 	body, tooBig := readBody(r, 65536)
 	if tooBig {
 		writeJSON(w, 413, map[string]any{"error": "too large"})
@@ -1108,9 +1109,27 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 	s.homeLibMu.Unlock()
 	s.clearLibScan()
 	if c := s.cat; c != nil && c.enabled && c.db != nil {
-		_ = c.syncLibraries()
+		oldBy := map[string]Library{}
+		for _, l := range oldLibs {
+			oldBy[l.Name] = l
+		}
+		changed := []string{}
+		for _, l := range out {
+			if o, ok := oldBy[l.Name]; !ok || o.Path != l.Path || o.Source != l.Source {
+				changed = append(changed, l.Name)
+			}
+		}
+		c.invalidateItemsCache()
+		if len(changed) > 0 {
+			c.rescanLibs(false, changed)
+		} else {
+			go func() {
+				_ = c.syncLibraries()
+				c.recomputeStats()
+				c.ftsEnsure()
+			}()
+		}
 		c.refreshWatch()
-		c.rescan(false, "", "")
 	}
 	writeJSON(w, 200, s.libsState())
 }

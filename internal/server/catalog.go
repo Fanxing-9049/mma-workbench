@@ -230,6 +230,7 @@ type Catalog struct {
 	watchRoots   []string
 	watchFailed  map[string]string
 	watchFailMu  sync.Mutex
+	watchAddMu   sync.Mutex
 }
 
 type catalogItemsCacheEntry struct {
@@ -681,18 +682,38 @@ func (c *Catalog) rescan(full bool, libName, itemID string) bool {
 		go func() { c.rescanItem(itemID) }()
 		return true
 	}
+	var names []string
+	if libName != "" {
+		names = []string{libName}
+	}
+	return c.rescanLibs(full, names)
+}
+
+// rescanLibs enqueues a background rescan of only the named libraries (all
+// when libNames is empty). Adding a library must not rescan every library.
+func (c *Catalog) rescanLibs(full bool, libNames []string) bool {
+	if c == nil || !c.enabled || c.db == nil {
+		return false
+	}
+	names := append([]string{}, libNames...)
 	go func() {
-		libs := c.s.getLibraries()
 		_ = c.syncLibraries()
+		libs := c.s.getLibraries()
+		want := map[string]bool{}
+		for _, n := range names {
+			want[n] = true
+		}
+		scanned := 0
 		for _, l := range libs {
-			if libName != "" && l.Name != libName {
+			if len(want) > 0 && !want[l.Name] {
 				continue
 			}
 			c.scanLibrary(l, full)
+			scanned++
 		}
 		c.recomputeStats()
 		c.ftsEnsure()
-		log.Printf("[catalog] manual rescan done")
+		log.Printf("[catalog] rescan done (%d libraries)", scanned)
 	}()
 	return true
 }

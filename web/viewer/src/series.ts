@@ -139,6 +139,14 @@ export async function libLoadNext(reset){
     st.done = st.loaded >= st.total || items.length < st.size;
     LIBCACHE.set(st.lib, { t: Date.now(), items: st.items, total: st.total, sid: st.sid, folder: st.folder, page: st.page, done: st.done });
     libRenderChrome(st);
+    if (reset && !st.folder && st.total === 0){
+      st.emptyRetries = (st.emptyRetries || 0) + 1;
+      if (st.emptyRetries <= 10){
+        setTimeout(() => {
+          if (LIBSTATE === st && deps.currentPage() === "lib" && deps.currentLib() === st.lib) libLoadNext(true);
+        }, 2000);
+      }
+    }
   } catch(e){
     if (more) more.innerHTML = `<span style="color:var(--bad);font-size:12px">加载失败：${esc(e.message)}</span>`;
   } finally {

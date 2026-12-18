@@ -245,3 +245,39 @@ func TestEventHubBroadcast(t *testing.T) {
 	}
 	h.unsubscribe(ch)
 }
+
+func TestAddLibraryWithWatcherScansOnlyNewLibrary(t *testing.T) {
+	srv, libRoot := setupCatalogTestServer(t, true)
+	// Wait for the watcher to finish registering watches.
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		_, ws := getJSON(t, srv, "/api/catalog/watch/status")
+		if ws["enabled"] == true && int(numInt(ws["watches"])) > 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	newRoot := filepath.Join(filepath.Dir(libRoot), "newlib")
+	writeTestFile(t, filepath.Join(newRoot, "新剧", "S01E01.mp4"), "new-video")
+	start := time.Now()
+	code, out := postJSON(t, srv, "/api/libs", map[string]any{"libraries": []any{
+		map[string]any{"name": "测试库", "source": "folder", "path": libRoot, "home_rail": true},
+		map[string]any{"name": "新库", "source": "local", "path": newRoot, "home_rail": true},
+	}})
+	if code != 200 {
+		t.Fatalf("add library = %d %#v", code, out)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("adding library blocked for %s", d)
+	}
+	deadline = time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, items := getJSON(t, srv, "/api/emby/items?lib="+pyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
+		if numInt(items["total"]) == 1 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_, items := getJSON(t, srv, "/api/emby/items?lib="+pyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
+	t.Fatalf("new library was not scanned: %#v", items)
+}
