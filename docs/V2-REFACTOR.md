@@ -87,6 +87,8 @@
 - 验证：19335 临时实例后台媒体库页 24 张卡片/页、分页 7,912 页、筛选正常，无 JS 报错
 - 后台再拆出 `detail.ts`（内嵌详情弹窗、ArtPlayer 播放器、版本切换、MDC 状态轮询/重刮/添加、`bindPlayer`/`adMdcClass`）；`legacy.ts` 降到约 594 行
 - 验证：19335 临时实例后台媒体库页点击条目打开详情弹窗，标题/元数据/版本列表/播放信息正常，Esc 关闭正常，无 JS 报错
+- 后台再拆出 `mdc.ts`（MDCNG 总览、横向滚动 rail `startRail`、任务详情弹窗 `mdcTaskHtml`/`openMdcDetail`/`bindMdcDetail`、`MDC_ST`）；`legacy.ts` 降到约 386 行
+- 验证：19335 临时实例 MDCNG 总览正常（10 条最近刮削、36 张 rail 卡片），点击行打开任务详情弹窗，关闭正常，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
