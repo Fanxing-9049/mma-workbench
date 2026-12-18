@@ -91,7 +91,7 @@ function renderBulk(){
   const sc = $("selClear"); if (sc) sc.onclick = () => { T.selected.clear(); renderList(); renderBulk(); };
   bar.querySelectorAll("[data-bact]").forEach(b => b.onclick = () => deps.doAction([...T.selected], b.dataset.bact, b, b.textContent));
 }
-function brk(p){ return esc(p).replace(/\//g, "/<wbr>"); }
+export function brk(p){ return esc(p).replace(/\//g, "/<wbr>"); }
 function versionChips(it){
   const v = it.version || {};
   const out = [];

@@ -698,6 +698,9 @@ func (s *Server) embyItems(q url.Values) (int, any) {
 	term := strings.TrimSpace(q.Get("q"))
 	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
 	size := parseClampedInt(q.Get("size"), 24, 1, 60)
+	if c := s.ensureCatalog(); c.usableNow() {
+		return 200, c.items(lib, f, term, page, size)
+	}
 	ck := fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%d", lib, f, term, page, size)
 	now := time.Now()
 	s.itemsMu.Lock()
