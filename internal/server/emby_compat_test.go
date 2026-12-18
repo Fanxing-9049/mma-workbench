@@ -213,3 +213,66 @@ func TestEmbyCompatImageAndFormLogin(t *testing.T) {
 		t.Fatalf("form login bad creds = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestEmbyCompatUserActionsAndCapabilities(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Configuration/Public", "", nil, nil); code != 200 {
+		t.Fatalf("System/Configuration/Public = %d", code)
+	}
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, nil)
+	if code != 200 {
+		t.Fatalf("login = %d %v", code, login)
+	}
+	tok := login["AccessToken"].(string)
+	uid := login["User"].(map[string]any)["Id"].(string)
+
+	_, list, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=50", tok, nil, nil)
+	seriesID := list["Items"].([]any)[0].(map[string]any)["Id"].(string)
+	_, eps, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Shows/"+seriesID+"/Episodes", tok, nil, nil)
+	epID := eps["Items"].([]any)[0].(map[string]any)["Id"].(string)
+	pub, fid, ok := embyParseEpisodeID(epID)
+	if !ok {
+		t.Fatalf("bad episode id %q", epID)
+	}
+	state := func() (int, int) {
+		var played, fav int
+		_ = srv.cat.db.QueryRow(`select coalesce(mu.played,0), coalesce(mu.favorite,0) from media_user mu join item i on i.id=mu.item_id where i.public_id=? and mu.media_file_id=? and mu.user_key=?`, pub, fid, uid).Scan(&played, &fav)
+		return played, fav
+	}
+
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("mark played = %d", code)
+	}
+	if played, _ := state(); played != 1 {
+		t.Fatalf("played = %d, want 1", played)
+	}
+	if code, _, _, _ := embyTestReq(t, "DELETE", ts.URL+"/emby/Users/"+uid+"/PlayedItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("mark unplayed = %d", code)
+	}
+	if played, _ := state(); played != 0 {
+		t.Fatalf("played = %d, want 0", played)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/"+uid+"/FavoriteItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("favorite = %d", code)
+	}
+	if _, fav := state(); fav != 1 {
+		t.Fatalf("favorite = %d, want 1", fav)
+	}
+	if code, _, _, _ := embyTestReq(t, "DELETE", ts.URL+"/emby/Users/"+uid+"/FavoriteItems/"+epID, tok, nil, nil); code != 200 {
+		t.Fatalf("unfavorite = %d", code)
+	}
+	if _, fav := state(); fav != 0 {
+		t.Fatalf("favorite = %d, want 0", fav)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Capabilities/Full", tok, map[string]any{}, nil); code != 204 {
+		t.Fatalf("Sessions/Capabilities/Full = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Items/"+epID+"/Refresh", tok, nil, nil); code != 204 {
+		t.Fatalf("Items/Refresh = %d", code)
+	}
+}

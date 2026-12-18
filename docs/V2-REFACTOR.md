@@ -204,3 +204,10 @@
 - 图片与播放：`Items/{id}/Images/{Primary|Backdrop}`；`Items/{id}/PlaybackInfo` 返回 `MediaSources`（DirectPlay/DirectStream=true、Transcoding=false）；`Videos/{id}/stream` 支持 Range，本地走 `handleLocalStream`、strm 走 `handleEmbyMedia` 代理；进度 `/Sessions/Playing*` 写入 `play_progress/play_history/media_user`。
 - CORS：回显 Origin + credentials、允许私有网络预检；OPTIONS 返回 204。
 - 测试：`TestEmbyCompatAuthBrowseAndPlay`、`TestEmbyCompatImageAndFormLogin` 覆盖登录、token 保护、Views/Items/Seasons/Episodes、图片、PlaybackInfo、Range 流与进度写入；全量 `internal/server` 通过。
+
+## Step 5 Emby 客户端兼容补全（2026-12-19）
+
+- 用户状态回写：新增 `POST/DELETE /emby/Users/{uid}/PlayedItems/{id}`、`POST/DELETE /emby/Users/{uid}/FavoriteItems/{id}`，复用 `catalogAction` 写 `media_user/item_user`，支持 `mv_` 与 `ep_` 虚拟 ID；越权库返回 403。
+- 客户端能力/配置：`POST/GET /emby/Sessions/Capabilities*` 返回 204；`GET /emby/System/Configuration` 与 `/Public` 返回最小配置 JSON；`POST /emby/Items/{id}/Refresh` 返回 204。
+- 保留已有 `Sessions/Playing*` 进度上报、`Users/{uid}/Items/Resume`、`FavoriteItems`、`Shows/NextUp` 占位。
+- 测试：`TestEmbyCompatUserActionsAndCapabilities` 覆盖已看/未看、收藏/取消收藏、Capabilities、Refresh 与公开配置；全量 `internal/server` 通过。

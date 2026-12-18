@@ -50,7 +50,7 @@ func normalizeEmbyPath(raw string) (string, bool) {
 
 func embyPublicPath(p string) bool {
 	switch p {
-	case "/", "/System/Ping", "/System/Info/Public", "/System/Info", "/Users/Public", "/Users/AuthenticateByName":
+	case "/", "/System/Ping", "/System/Info/Public", "/System/Info", "/System/Configuration/Public", "/Users/Public", "/Users/AuthenticateByName":
 		return true
 	}
 	return false
@@ -178,6 +178,9 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 	case ep == "/System/Info/Public" || ep == "/System/Info":
 		s.embySystemInfo(w, r)
 		return
+	case ep == "/System/Configuration" || ep == "/System/Configuration/Public":
+		writeJSON(w, 200, map[string]any{"IsStartupWizardCompleted": true, "EnableUPnP": false, "PreferredMetadataLanguage": "zh", "MetadataCountryCode": "CN"})
+		return
 	case ep == "/Users/Public":
 		writeJSON(w, 200, []any{})
 		return
@@ -186,6 +189,13 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		return
 	case ep == "/Sessions/Playing" || ep == "/Sessions/Playing/Progress" || ep == "/Sessions/Playing/Stopped":
 		s.embySessionProgress(w, r, ep)
+		return
+	case strings.HasPrefix(ep, "/Sessions/Capabilities"):
+		if r.Method != http.MethodPost && r.Method != http.MethodGet {
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 		return
 	case ep == "/Items":
 		s.embyItemsList(w, r, "")
@@ -345,6 +355,18 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 		s.embyItemsRoute(w, r, strings.TrimPrefix(sub, "Items/"))
 	case sub == "FavoriteItems":
 		s.embyFavoriteItems(w, r)
+	case strings.HasPrefix(sub, "PlayedItems/"):
+		act := "played"
+		if r.Method == http.MethodDelete {
+			act = "unplayed"
+		}
+		s.embyUserItemAction(w, r, strings.TrimPrefix(sub, "PlayedItems/"), act)
+	case strings.HasPrefix(sub, "FavoriteItems/"):
+		act := "favorite"
+		if r.Method == http.MethodDelete {
+			act = "unfavorite"
+		}
+		s.embyUserItemAction(w, r, strings.TrimPrefix(sub, "FavoriteItems/"), act)
 	default:
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 	}
@@ -862,6 +884,12 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 		s.embyPlaybackInfo(w, r, id)
 	case sub == "Download":
 		s.embyStream(w, r, id)
+	case sub == "Refresh":
+		if r.Method != http.MethodPost {
+			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	case strings.HasPrefix(sub, "Images/"):
 		kind := strings.TrimPrefix(sub, "Images/")
 		if i := strings.Index(kind, "/"); i >= 0 {
@@ -1485,6 +1513,42 @@ func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
 		items = append(items, dto)
 	}
 	writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": len(items), "StartIndex": 0, "HasMore": false})
+}
+
+func embyResolveActionItem(id string) (pub string, fid int64, ok bool) {
+	switch {
+	case strings.HasPrefix(id, "ep_"):
+		pub, fid, ok = embyParseEpisodeID(id)
+		return pub, fid, ok && pub != ""
+	case strings.HasPrefix(id, "mv_"):
+		pub = strings.TrimPrefix(id, "mv_")
+		return pub, 0, pub != ""
+	default:
+		return id, 0, id != ""
+	}
+}
+
+func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, act string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		return
+	}
+	pub, fid, ok := embyResolveActionItem(id)
+	if !ok {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	if s.denyItemAccess(w, r, pub, false) {
+		return
+	}
+	if !s.catalogAction(pub, act, fid, s.reqUserKey(r)) {
+		writeJSON(w, 404, map[string]any{"error": "not found"})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "action": act, "id": id})
 }
 
 func (s *Server) embyFavoriteItems(w http.ResponseWriter, r *http.Request) {
