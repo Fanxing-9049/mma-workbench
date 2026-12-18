@@ -1,14 +1,12 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api, toast } from "../../shared/src/index";
 
-export interface PlayerDeps {
-  closeMdcDetail: () => void;
-}
+export interface PlayerDeps {}
 
-let deps: PlayerDeps;
+let deps: PlayerDeps = {};
 
 export function initPlayer(d: PlayerDeps): void {
-  deps = d;
+  deps = d || {};
 }
 
 let CUR = null, PLAYER = null, PROG_T = 0, RATE = 1, SUB_IDX = 0;
@@ -550,7 +548,7 @@ export function bindPlayer(){
     try { location.href = extScheme(kind, url); } catch(_){}
     setTimeout(closeExt, 600);
   });
-  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closeDetail(); closePlayer(); deps.closeMdcDetail(); closeExt(); } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closeDetail(); closePlayer(); closeExt(); } });
   if ($("pdetailBtn")) $("pdetailBtn").onclick = () => {
     if (!PLAYER) return;
     if (PLAYER.kind === "folder") openFolderDetail(PLAYER.lib, PLAYER.rel);

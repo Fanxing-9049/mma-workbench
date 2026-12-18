@@ -1,14 +1,23 @@
 // @ts-nocheck
-import { $, esc, fmtDur, fmtBytes, fmtNum, fmtTime, api, toast } from "../../shared/src/index";
+import { $, esc, fmtBytes, api } from "../../shared/src/index";
 import { openPlayer, openDetail, openFolderDetail, openFolderPlayer, bindPlayer, initPlayer } from "./player";
 import { renderLib, renderMovie, renderSearch, libCard, initSeries } from "./series";
 import { renderOverview, renderFavorites, renderContinue, initOverview } from "./overview";
-import { openMdcDetail, closeMdcDetail, bindMdcDetail, initMdc } from "./mdc";
-import { T, brk, renderTasks, initTasks } from "./tasks";
-import { renderActresses, initActresses } from "./actresses";
-import { renderData, initData } from "./data";
-import { renderSettings, initSettings } from "./settings";
-import { renderLogs } from "./logs";
+
+/* ================= state ================= */
+let CFG = null;
+let CAP = {mdc:true, emby:true, version:""};
+let LIBS = null;
+
+const PAGES = {
+  overview: ["", "首页", renderOverview],
+  favorites:["", "收藏", renderFavorites],
+  continue: ["", "继续播放", renderContinue],
+  lib:      ["首页", "媒体库", renderLib],
+  movie:    ["", "详情", renderMovie],
+  search:   ["", "搜索", renderSearch],
+};
+
 /* ================= base helpers ================= */
 /* ---------- 服务端登录 ---------- */
 (function(){
@@ -36,28 +45,6 @@ import { renderLogs } from "./logs";
     }
   });
 })();
-
-/* ================= state ================= */
-let STATS = {total:0, status:{}, missing:{}, today:{}};
-let CFG = null;
-let CAP = {mdc:true, emby:true, version:""};
-let LIBS = null;
-
-const PAGES = {
-  overview: ["", "首页", renderOverview],
-  favorites:["", "收藏", renderFavorites],
-  continue: ["", "继续播放", renderContinue],
-  emby:     ["工作空间", "Emby 媒体库", renderEmby],
-  mdc:      ["MDCNG", "总览", renderMdc],
-  tasks:    ["MDCNG", "刮削记录", renderTasks],
-  actresses:["MDCNG", "演员管理", renderActresses],
-  data:     ["系统管理", "数据源", renderData],
-  settings: ["系统管理", "设置", renderSettings],
-  logs:     ["系统管理", "日志", renderLogs],
-  lib:      ["首页", "媒体库", renderLib],
-  movie:    ["", "详情", renderMovie],
-  search:   ["", "搜索", renderSearch],
-};
 
 /* ================= theme ================= */
 const THM_KEY = "mma_theme";
@@ -92,17 +79,16 @@ function currentMovieRoute(){
 function currentMovieId(){ return currentMovieRoute().id; }
 function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
 function currentSearchTerm(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("search/")) return ""; try { return decodeURIComponent(h.slice(7)); } catch(e){ return ""; } }
-const MDC_PAGES = ["mdc", "tasks", "actresses", "logs"];
+const ADMIN_REDIRECT = { emby: "emby", mdc: "mdc", tasks: "tasks", actresses: "actresses", data: "data", settings: "settings", logs: "logs", gaps: "gaps", history: "history" };
 function applyCapabilities(){
-  const on = !!(CAP && CAP.mdc);
-  document.querySelectorAll(".mdcgrp").forEach(x => { x.style.display = on ? "" : "none"; });
   if ($("ver") && CAP.version) $("ver").textContent = "v" + CAP.version;
 }
 function route(){
+  const raw = (location.hash || "#/overview").replace(/^#\/?/, "").split("/")[0];
+  if (ADMIN_REDIRECT[raw]){ location.replace("/admin#/" + ADMIN_REDIRECT[raw]); return; }
   const pg = currentPage();
   document.body.classList.toggle("pg-overview", pg === "overview");
   document.body.classList.toggle("pg-movie", pg === "movie");
-  if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)){ location.hash = "#/overview"; return; }
   document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   const meta = PAGES[pg];
   const mlabel = pg === "lib" ? (currentLib() || "媒体库") : meta[1];
@@ -202,287 +188,11 @@ function renderTopDisk(){
   $("topdisk").innerHTML = `<span>存储空间管理</span><span class="pill">已用 ${pct}% · 剩余 ${fmtBytes(d.free)}</span>`;
 }
 
-/* ================= actions ================= */
-function statusClass(st){ return st === 2 ? "" : st === -1 || st === -2 ? "bad" : (st === 1 || st === 4) ? "blue" : "warn"; }
-
-async function doAction(ids, act, btn, label){
-  if (!ids.length) return;
-  if (act === "restart" && ids.length > 1 && !confirm(`确定对 ${ids.length} 条记录重新刮削？`)) return;
-  if (act === "delete" && !confirm(`确定删除 ${ids.length} 条 MDC 记录？\n只删 MDC 数据库里的记录（不删文件、不删媒体库）。`)) return;
-  const old = btn ? btn.textContent : "";
-  if (btn){ btn.disabled = true; btn.textContent = "…"; }
-  try {
-    const d = await api("/api/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ action: act, ids }) });
-    let fail = "";
-    if (d.failed && d.failed.length) fail = d.failed[0].error || d.failed[0].message || d.failed[0].body || "失败";
-    if (d.details && d.details.length && d.details[0].status === "failed") fail = d.details[0].reason || "失败";
-    if (fail) throw new Error(fail);
-    if (act === "delete") toast(`已删除 ${d.deleted != null ? d.deleted : ids.length} 条 MDC 记录`);
-    else toast(`${label || act} 已提交（${ids.length} 条）`);
-    STATS = await api("/api/stats");
-    setTimeout(() => route(), 800);
-  } catch (e) {
-    if (btn){ btn.disabled = false; btn.textContent = old; }
-    toast(`${label || act} 失败：${e.message}`, true);
-  }
-}
-
 /* ================= 概览 ================= */
 async function ensureLibs(){
   if (LIBS) return LIBS;
   try { LIBS = await api("/api/libs"); } catch(e){ LIBS = { libraries: [] }; }
   return LIBS;
-}
-async function saveLibraries(libs, msg){
-  try {
-    const r = await api("/api/libs", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ libraries: libs }) });
-    LIBS = r;
-    toast(msg || "媒体库已保存");
-    return true;
-  } catch(e){ toast("保存失败：" + e.message, true); return false; }
-}
-function libManagerHtml(){
-  const libs = (LIBS && LIBS.libraries) || [];
-  const rows = libs.map((l, i) => `<tr data-librow="${i}" data-libname="${esc(l.name)}">
-    <td><span class="libdrag" data-libdrag="${i}" title="拖动排序" aria-label="拖动排序">⋮⋮</span></td>
-    <td><b>${esc(l.name)}</b></td>
-    <td>${l.source === "emby" ? '<span class="tag">Emby</span>' : (l.source === "local" ? '<span class="tag">本地库</span>' : '<span class="tag">文件夹</span>')}</td>
-    <td style="word-break:break-all">${esc(l.path)}</td>
-    <td><input type="checkbox" data-libedit="home_rail" data-i="${i}" ${l.home_rail ? "checked" : ""}></td>
-    <td><input type="checkbox" data-libedit="emby_page" data-i="${i}" ${l.emby_page ? "checked" : ""} ${l.source !== "emby" ? "disabled title=\"仅 Emby 库可用\"" : ""}></td>
-    <td style="white-space:nowrap"><button class="btn" data-libpath="${i}">改路径</button> <button class="btn" data-libdel="${i}" style="color:var(--bad)">删除</button></td></tr>`).join("");
-  return `<div class="panel" id="mediaLibPanel">
-    <h3>媒体库管理 <span style="color:var(--dim2);font-weight:400">· 共 ${libs.length} 个 · 拖动左侧 ⋮⋮ 调整库顺序</span></h3>
-    <div class="tblwrap"><table class="tbl"><thead><tr><th style="width:28px"></th><th>名称</th><th>类型</th><th>访问路径</th><th>首页轮播</th><th>Emby 页</th><th></th></tr></thead>
-      <tbody>${rows || '<tr><td colspan="7" class="sub">还没有媒体库：在下方「添加媒体库」选「本地库」并点「浏览…」选到视频根目录即可，不需要 Emby。</td></tr>'}</tbody></table></div>
-    <h3 style="margin-top:16px">添加媒体库</h3>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <input id="libNewName" class="search" placeholder="名称，如 我的收藏" style="width:150px">
-      <select id="libNewSrc" class="sel"><option value="local">本地库</option><option value="emby">Emby 库</option><option value="folder">文件夹</option></select>
-      <input id="libNewPath" class="search" placeholder="点「浏览…」选择文件夹" readonly style="width:300px;cursor:pointer">
-      <button class="btn" id="libNewBrowse">浏览…</button>
-      <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewHome" checked>首页轮播</label>
-      <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="libNewEmby" checked>Emby 页</label>
-      <button class="btn primary" id="libNewAdd">添加</button>
-    </div>
-    <div class="sub" style="margin-top:8px">点「浏览…」按目录树选文件夹（和 MDCNG 一样从 /av1、/av、/av2 挂载点进入）。Emby 库选 /av1 里的目录会自动转成 Emby 路径 /Media/115/...；文件夹库扫到 .strm/.mp4/.mkv 等视频的目录即算一部，读同目录 .nfo 的 title/plot 和 poster/folder/cover 图。</div>
-  </div>`;
-}
-let FM = { path: "", parent: "", roots: [], onPick: null };
-async function fmLoad(root){
-  try {
-    const d = await api("/api/fs/list?root=" + encodeURIComponent(root || "/"));
-    if (d.error){ toast(d.error, true); return; }
-    FM.path = d.path; FM.parent = d.parent || ""; FM.roots = d.roots || [];
-    $("fmPath").textContent = d.path;
-    $("fmRoots").innerHTML = FM.roots.map(r => `<button class="btn" data-froot="${esc(r.path)}" style="${r.path === d.path ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(r.name)} <span style="opacity:.6">${esc(r.path)}</span></button>`).join("");
-    $("fmRoots").querySelectorAll("[data-froot]").forEach(b => b.onclick = () => fmLoad(b.dataset.froot));
-    const es = d.entries || [];
-    $("fmList").innerHTML = es.length ? es.map(e => `<div class="fmrow" data-fpath="${esc(e.path)}" style="display:flex;align-items:center;gap:8px;padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--line2)"><span>📁</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.name)}</span><span style="color:var(--dim2);font-size:11.5px">进入 ›</span></div>`).join("") : '<div class="empty">没有子文件夹</div>';
-    $("fmList").querySelectorAll(".fmrow").forEach(r => r.onclick = () => fmLoad(r.dataset.fpath));
-    $("fmup").disabled = !FM.parent;
-  } catch(e){ toast("读取目录失败：" + e.message, true); }
-}
-function openFolderPicker(opts){
-  FM.onPick = opts.onPick;
-  $("fmodal").classList.add("show");
-  let start = opts.path || "";
-  if (opts.mode === "emby"){
-    if (start.startsWith("/Media/115/")) start = "/av1" + start.slice("/Media/115".length);
-    else if (!start.startsWith("/av1")) start = "/av1";
-  }
-  if (!start) start = "/av1";
-  fmLoad(start);
-}
-function wireFolderPicker(){
-  if ($("fmclose")) $("fmclose").onclick = () => $("fmodal").classList.remove("show");
-  if ($("fmcancel")) $("fmcancel").onclick = () => $("fmodal").classList.remove("show");
-  if ($("fmup")) $("fmup").onclick = () => { if (FM.parent) fmLoad(FM.parent); };
-  if ($("fmok")) $("fmok").onclick = () => {
-    const cb = FM.onPick; $("fmodal").classList.remove("show");
-    if (cb) cb(FM.path);
-  };
-}
-
-function wireLibDrag(panel){
-  if (!panel) return;
-  const tbody = panel.querySelector("tbody");
-  if (!tbody) return;
-  let drag = null;
-  function cleanup(){
-    if (!drag) return;
-    document.removeEventListener("pointermove", onMove, true);
-    document.removeEventListener("pointerup", onUp, true);
-    document.removeEventListener("pointercancel", onCancel, true);
-    try { drag.handle.releasePointerCapture(drag.pointerId); } catch(_){}
-    drag.tr.classList.remove("libdragging");
-    drag = null;
-  }
-  async function finish(commit){
-    if (!drag) return;
-    const names = [...tbody.querySelectorAll("tr[data-libname]")].map(r => r.dataset.libname);
-    cleanup();
-    if (!commit){ renderSettings(); return; }
-    const oldLibs = (LIBS && LIBS.libraries) || [];
-    const oldNames = oldLibs.map(x => x.name);
-    if (names.join("\u0001") === oldNames.join("\u0001")) return;
-    const byName = {};
-    oldLibs.forEach(l => { byName[l.name] = l; });
-    const nextLibs = names.map(n => byName[n]).filter(Boolean);
-    if (nextLibs.length !== oldLibs.length){ renderSettings(); return; }
-    LIBS = Object.assign({}, LIBS, { libraries: nextLibs });
-    try {
-      const r = await api("/api/libs/reorder", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ names }) });
-      LIBS = r;
-      toast("已保存媒体库顺序");
-      renderSettings();
-    } catch(e){
-      LIBS = Object.assign({}, LIBS, { libraries: oldLibs });
-      toast("保存库顺序失败：" + (e.message || e), true);
-      renderSettings();
-    }
-  }
-  function onMove(e){
-    if (!drag) return;
-    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
-    e.preventDefault();
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const over = el && el.closest && el.closest("tr[data-libname]");
-    if (!over || over === drag.tr || over.parentNode !== tbody) return;
-    const rect = over.getBoundingClientRect();
-    if (e.clientY < rect.top + rect.height / 2) tbody.insertBefore(drag.tr, over);
-    else tbody.insertBefore(drag.tr, over.nextSibling);
-  }
-  function onUp(e){
-    if (!drag) return;
-    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
-    finish(true);
-  }
-  function onCancel(e){
-    if (!drag) return;
-    if (drag.pointerId != null && e.pointerId != null && e.pointerId !== drag.pointerId) return;
-    finish(false);
-  }
-  panel.querySelectorAll("[data-libdrag]").forEach(handle => {
-    handle.addEventListener("pointerdown", e => {
-      if (e.button !== undefined && e.button !== 0) return;
-      const tr = handle.closest("tr[data-libname]");
-      if (!tr) return;
-      if (drag) cleanup();
-      e.preventDefault();
-      e.stopPropagation();
-      drag = { handle, tr, pointerId: e.pointerId };
-      tr.classList.add("libdragging");
-      document.addEventListener("pointermove", onMove, true);
-      document.addEventListener("pointerup", onUp, true);
-      document.addEventListener("pointercancel", onCancel, true);
-      try { handle.setPointerCapture(e.pointerId); } catch(_){}
-    });
-  });
-}
-
-function wireLibManager(){
-  const libs = () => ((LIBS && LIBS.libraries) || []).map(x => Object.assign({}, x));
-  const panel = $("mediaLibPanel");
-  if (!panel) return;
-  wireLibDrag(panel);
-  panel.querySelectorAll('[data-libedit]').forEach(cb => cb.onchange = async () => {
-    const arr = libs(); const i = +cb.dataset.i;
-    arr[i][cb.dataset.libedit] = cb.checked;
-    await saveLibraries(arr, "已更新 " + arr[i].name);
-  });
-  panel.querySelectorAll('[data-libpath]').forEach(b => b.onclick = () => {
-    const arr = libs(); const i = +b.dataset.libpath;
-    openFolderPicker({ mode: arr[i].source, path: arr[i].path, onPick: async (p) => {
-      const a2 = libs(); a2[i].path = p;
-      if (await saveLibraries(a2, "已更新路径 " + a2[i].name)) renderSettings();
-    }});
-  });
-  panel.querySelectorAll('[data-libdel]').forEach(b => b.onclick = async () => {
-    const arr = libs(); const i = +b.dataset.libdel;
-    const nm = arr[i] ? arr[i].name : "";
-    if (!confirm(`删除媒体库「${nm}」？（只删配置，不动文件）`)) return;
-    arr.splice(i, 1);
-    if (await saveLibraries(arr, "已删除 " + nm)) renderSettings();
-  });
-  if ($("libNewBrowse")) $("libNewBrowse").onclick = () => {
-    openFolderPicker({ mode: $("libNewSrc").value, path: $("libNewPath").value, onPick: (p) => { $("libNewPath").value = p; } });
-  };
-  if ($("libNewPath")) $("libNewPath").onclick = () => { if ($("libNewBrowse")) $("libNewBrowse").click(); };
-  if ($("libNewAdd")) $("libNewAdd").onclick = async () => {
-    const arr = libs();
-    const name = $("libNewName").value.trim();
-    const src = $("libNewSrc").value;
-    const path = $("libNewPath").value.trim();
-    if (!name || !path){ toast("名称和路径都要填", true); return; }
-    if (arr.some(x => x.name === name)){ toast("名称已存在", true); return; }
-    arr.push({ name, source: src, path, home_rail: $("libNewHome").checked, emby_page: src === "emby" && $("libNewEmby").checked });
-    if (await saveLibraries(arr, "已添加 " + name)) renderSettings();
-  };
-}
-
-async function renderMdc(){
-  const c = $("content");
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">MDCNG</div><div class="h1">MDCNG 总览</div><div class="sub">只读 mdc_ng.db · 媒体库刮削任务总览</div></div><div class="loading">加载中…</div>`;
-  let d;
-  try { d = await api("/api/overview"); } catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
-  const s = d.stats, st = s.status || {}, ms = s.missing || {};
-  const tile = (v, l, cls, go) => `<div class="tile ${cls || ""}" ${go ? `data-go="${go}" style="cursor:pointer"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">MDCNG</div><div class="h1">MDCNG 总览</div><div class="sub">只读 mdc_ng.db · 媒体库刮削任务总览</div></div>
-    <div class="heroRail" id="mdcRail"><div class="railhead">最新刮削 <span>MDCNG 任务 · 刚刮削完成</span></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="mdcTrack"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>
-    <div class="tiles">
-      ${tile(s.total, "总任务", "blue")}
-      ${tile(st.done, "已完成", "ok")}
-      ${tile(st.failed, "失败", "bad")}
-      ${tile(st.processing, "处理中", "")}
-      ${tile(st.waiting, "等待中", "")}
-      ${tile(st.aborted, "已终止", "")}
-    </div>
-    <div class="tiles">
-      ${tile(ms.invalid, "无效", "", "invalid")}
-      ${tile(ms.no_poster, "无封面", "", "no_poster")}
-      ${tile(ms.no_meta, "无源数据", "", "no_meta")}
-      ${tile(ms.error, "有错误", "", "error")}
-    </div>
-    <div class="panel">
-      <h3>今日 · ${new Date().toISOString().slice(0,10)}</h3>
-      <div class="statrow">
-        <div class="si">今日任务<b>${fmtNum(s.today && s.today.total)}</b></div>
-        <div class="si">成功<b>${fmtNum(s.today && s.today.done)}</b></div>
-        <div class="si">失败<b>${fmtNum(s.today && s.today.failed)}</b></div>
-      </div>
-    </div>
-    <div class="panel" style="padding:0;overflow:hidden">
-      <h3 style="padding:12px 14px 0">最近刮削 <span style="color:var(--dim2);font-weight:400">· 点行看详情</span></h3>
-      <div class="tblwrap" style="border:0;border-radius:0">
-        <table class="tbl"><thead><tr><th>番号</th><th>标题</th><th>演员</th><th>状态</th><th>耗时</th><th>时间</th></tr></thead>
-        <tbody>${(d.recent || []).map(it => `<tr data-id="${it.id}" style="cursor:pointer">
-          <td class="numc">${esc(it.number || "—")}</td>
-          <td class="cut" title="${esc(it.title)}">${esc(it.title || "（无标题）")}</td>
-          <td class="cut">${esc(it.actors || "—")}</td>
-          <td><span class="dot ${statusClass(it.status)}" style="display:inline-block;margin-right:5px"></span>${esc(it.status_text)}</td>
-          <td>${fmtDur(it.duration)}</td>
-          <td style="white-space:nowrap">${fmtTime(it.started_at || it.created_at)}</td></tr>`).join("")}</tbody></table>
-      </div>
-    </div>`;
-  c.querySelectorAll("[data-go]").forEach(x => x.onclick = () => { T.filter = x.dataset.go; T.status = "all"; T.page = 1; T.selected.clear(); location.hash = "#/tasks"; if (currentPage() === "tasks") renderTasks(); });
-  c.querySelectorAll("tr[data-id]").forEach(x => x.onclick = () => openMdcDetail(x.dataset.id));
-  api("/api/home/mdc_latest?limit=18").then(r => {
-    const tr = $("mdcTrack"); if (!tr) return;
-    const its = r.items || [];
-    if (!its.length){ const hr = $("mdcRail"); if (hr) hr.style.display = "none"; return; }
-    const card = it => `<a class="rpost" href="http://${location.hostname}:9208/tasks/${it.id}" target="_blank" data-mdc="${esc(it.id)}" title="${esc(it.number)} ${esc(it.title)}"><div class="rimg"><img src="${esc(it.poster)}" loading="lazy" alt="" draggable="false"><span class="rlib">${esc(it.lib)}</span></div><div class="rnum">${esc(it.number || "—")}</div><div class="rtitle">${esc(it.title)}</div></a>`;
-    tr.innerHTML = its.map(card).join("");
-    RAIL_MDC = startRail(tr);
-    tr.addEventListener("click", e => {
-      const a = e.target.closest(".rpost");
-      if (!a) return;
-      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
-      e.preventDefault();
-      openMdcDetail(a.dataset.mdc);
-    });
-  }).catch(() => { const hr = $("mdcRail"); if (hr) hr.style.display = "none"; });
 }
 let RAIL_BIG = null, RAIL_MDC = null;
 function startRail(track){
@@ -509,140 +219,6 @@ function startRail(track){
   return { nudge, update };
 }
 
-/* ================= in-dashboard player (alist style) ================= */
-function diskHtml(d){
-  if (d.error) return `<div class="diskrow"><div class="dl"><span>${esc(d.name)}</span><span>${esc(d.error)}</span></div></div>`;
-  const pct = d.total ? Math.round(d.used / d.total * 100) : 0;
-  return `<div class="diskrow"><div class="dl"><span>${esc(d.name)} · ${esc(d.path)}</span><span>${fmtBytes(d.used)} / ${fmtBytes(d.total)} · 剩余 ${fmtBytes(d.free)}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
-}
-
-/* ================= Emby 媒体库（仅 JAV 27 库） ================= */
-const E = { lib:"", filter:"any", q:"", page:1, size:24, items:[], total:0 };
-const ETABS = [["any","全部缺失"],["overview","无源数据"],["poster","无海报"],["all","全部"]];
-let EOV = null;
-
-async function renderEmby(){
-  const c = $("content");
-  c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">MEDIA LIBRARY</div><div class="h1">Emby 媒体库</div><div class="sub">对接 <b id="elibcnt">—</b> 个库（设置 → 媒体库管理里自定义）· 直读 Emby library.db · 手动补刮</div></div>
-    <div class="tiles" id="embyTiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
-    <div class="panel filterbar">
-      <div class="statusTabs" id="etabs"></div>
-      <div class="fright">
-        <select class="sel" id="elib"></select>
-        <input id="eq" class="search" placeholder="搜索番号 / 名称 / 路径…" value="${esc(E.q)}">
-        <button class="btn" id="elibmgr">库管理</button>
-        <button class="btn primary" id="erefresh">刷新</button>
-      </div>
-    </div>
-    <div class="panel" id="libmgrPanel" style="display:none"></div>
-    <div class="elibrow" id="elibrow"></div>
-    <div id="elistWrap"><div class="loading">加载中…</div></div>
-    <div class="pager" id="epager"></div>`;
-  $("etabs").innerHTML = ETABS.map(([k, n]) => `<div class="stab ${E.filter===k?"active":""}" data-k="${k}">${n}</div>`).join("");
-  $("etabs").querySelectorAll(".stab").forEach(t => t.onclick = () => { E.filter = t.dataset.k; E.page = 1; $("etabs").querySelectorAll(".stab").forEach(x => x.classList.toggle("active", x.dataset.k === E.filter)); loadEmby(); });
-  $("elib").onchange = e => { E.lib = e.target.value; E.page = 1; loadEmby(); };
-  let timer;
-  $("eq").addEventListener("input", e => { clearTimeout(timer); timer = setTimeout(() => { E.q = e.target.value.trim(); E.page = 1; loadEmby(); }, 300); });
-  $("erefresh").onclick = () => { EOV = null; loadEmbyOverview(true).then(renderEmbyTiles); loadEmby(); };
-  await ensureLibs();
-  if ($("elibcnt")) $("elibcnt").textContent = (LIBS.libraries || []).length;
-  if ($("elibmgr")) $("elibmgr").onclick = () => {
-    const mp = $("libmgrPanel");
-    if (!mp) return;
-    if (mp.style.display !== "none"){ mp.style.display = "none"; return; }
-    const em = (LIBS.libraries || []);
-    mp.innerHTML = `<h3>对接库管理 <span style="color:var(--dim2);font-weight:400">· 勾选要在 Emby 媒体库页显示的库（增删库去 设置 → 媒体库管理）</span></h3>` +
-      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">` +
-      (em.length ? em.map(l => `<label style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--line);border-radius:6px;cursor:pointer;font-size:12.5px;background:var(--card)"><input type="checkbox" data-embychk="${esc(l.name)}" ${l.emby_page ? "checked" : ""}>${esc(l.name)}</label>`).join("") : '<span class="sub">还没有媒体库</span>') +
-      `</div>` +
-      `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" id="emby_chkAll">全选</button><button class="btn" id="emby_chkNone">全不选</button><button class="btn primary" id="emby_chkSave">保存</button></div>`;
-    mp.style.display = "";
-    const boxes = () => [...mp.querySelectorAll("[data-embychk]")];
-    $("emby_chkAll").onclick = () => boxes().forEach(b => { b.checked = true; });
-    $("emby_chkNone").onclick = () => boxes().forEach(b => { b.checked = false; });
-    $("emby_chkSave").onclick = async () => {
-      const on = new Set(boxes().filter(b => b.checked).map(b => b.dataset.embychk));
-      const arr = (LIBS.libraries || []).map(l => Object.assign({}, l, { emby_page: on.has(l.name) }));
-      if (await saveLibraries(arr, `已保存，对接 ${on.size} 个库`)){
-        EOV = null;
-        if (E.lib && !on.has(E.lib)) E.lib = "";
-        E.page = 1;
-        renderEmby();
-      }
-    };
-  };
-  await loadEmbyOverview();
-  renderEmbyTiles();
-  renderEmbyLibSelect();
-  loadEmby();
-}
-async function loadEmbyOverview(force){
-  try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : "")); } catch(e){ EOV = null; toast("Emby 概览加载失败：" + e.message, true); }
-}
-function renderEmbyTiles(){
-  const t = $("embyTiles"); if (!t) return;
-  const d = EOV;
-  if (!d) { t.innerHTML = '<div class="empty" style="grid-column:1/-1">无法读取 Emby library.db</div>'; return; }
-  const tile = (v, l, cls) => `<div class="tile ${cls||""}"><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
-  t.innerHTML = tile(d.total, "JAV 电影总数", "blue") + tile(d.no_overview, "无源数据（缺简介）", "") + tile(d.no_poster, "无海报", "bad") + tile((d.libs||[]).length, "已对接库数", "");
-}
-function renderEmbyLibSelect(){
-  const s = $("elib"); if (!s || !EOV) return;
-  s.innerHTML = `<option value="">全部 ${(EOV.libs||[]).length} 库</option>` + (EOV.libs||[]).map(l => `<option value="${esc(l.name)}" ${E.lib===l.name?"selected":""}>${esc(l.name)} (${fmtNum(l.total)})</option>`).join("");
-  const row = $("elibrow"); if (!row) return;
-  row.innerHTML = (EOV.libs||[]).map(l => `<div class="elib ${E.lib===l.name?"active":""}" data-lib="${esc(l.name)}" title="缺源数据 ${l.no_overview} · 缺海报 ${l.no_poster}">${esc(l.name.replace("小姐姐",""))}<b>${fmtNum(l.total)}</b></div>`).join("");
-  row.querySelectorAll(".elib").forEach(x => x.onclick = () => { E.lib = E.lib === x.dataset.lib ? "" : x.dataset.lib; E.page = 1; $("elib").value = E.lib; renderEmbyLibSelect(); loadEmby(); });
-}
-function embyCard(it){
-  const badges = `${!it.has_poster ? '<span class="badge errb">无海报</span>' : ""}${!it.has_overview ? '<span class="badge ltx" style="left:6px;right:auto;background:#6b7280">无源数据</span>' : ""}`;
-  return `<div class="card" data-eid="${esc(it.id)}">
-    <div class="thumb"><img src="${esc(it.poster)}" loading="lazy" onerror="this.remove()">${badges}</div>
-    <div class="body">
-      <div class="num" title="${esc(it.name)}">${esc(it.name || "(无名称)")}</div>
-      <div class="chips"><span class="tag">${esc(it.lib)}</span>${it.has_nfo ? '<span class="vt sub">有NFO</span>' : '<span class="vt cen">无NFO</span>'}${it.has_poster_file ? '<span class="vt res">有海报文件</span>' : '<span class="vt cen">无海报文件</span>'}${(CAP.mdc && it.mdc_id) ? `<span class="vt">MDC #${it.mdc_id}</span>` : ""}</div>
-      <div class="line wrap" title="${esc(it.folder)}"><span class="pl">目录：</span>${brk(it.folder)}</div>
-      <div class="line wrap" title="${esc(it.path)}"><span class="pl">文件：</span>${brk(it.path.split("/").pop())}</div>
-      <div class="acts">
-        <button data-eact="refresh" title="Emby 重新刮削（走 Emby 插件 MovieDb/MetaTube/ThePornDB）">Emby 刷新</button>
-        <button data-eact="nfo_push" title="把目录 NFO 的简介/类型写回 Emby">NFO 回写</button>
-        ${(CAP.mdc && it.mdc_id) ? '<button data-eact="mdc_restart" title="让 MDC 重刮这条任务">MDC 重刮</button>' : ""}
-      </div>
-    </div>
-  </div>`;
-}
-async function loadEmby(){
-  const p = new URLSearchParams({ lib:E.lib, filter:E.filter, q:E.q, page:E.page, size:E.size });
-  try {
-    const d = await api("/api/emby/items?" + p);
-    E.items = d.items; E.total = d.total;
-    const wrap = $("elistWrap");
-    wrap.innerHTML = d.items.length ? `<div class="grid">${d.items.map(embyCard).join("")}</div>` : '<div class="empty">没有匹配的条目</div>';
-    wrap.querySelectorAll(".card").forEach(card => {
-      const id = card.dataset.eid;
-      card.querySelectorAll(".acts button").forEach(b => b.onclick = e => { e.stopPropagation(); embyAction(id, b.dataset.eact, b); });
-    });
-    const pages = Math.max(1, Math.ceil(E.total / E.size));
-    $("epager").innerHTML = `<button class="btn" id="eprev" ${E.page<=1?"disabled":""}>上一页</button><span>${E.page} / ${pages} · 共 ${fmtNum(E.total)} 条</span><button class="btn" id="enext" ${E.page>=pages?"disabled":""}>下一页</button>`;
-    $("eprev").onclick = () => { if (E.page > 1){ E.page--; loadEmby(); window.scrollTo(0,0); } };
-    $("enext").onclick = () => { if (E.page < pages){ E.page++; loadEmby(); window.scrollTo(0,0); } };
-  } catch(e){ $("elistWrap").innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; }
-}
-async function embyAction(id, act, btn){
-  const old = btn ? btn.textContent : "";
-  if (btn){ btn.disabled = true; btn.textContent = "…"; }
-  try {
-    const d = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action: act }) });
-    if (act === "refresh") toast("Emby 刷新已提交，稍后重载看结果");
-    else if (act === "nfo_push"){
-      if (d.changed && d.changed.length) toast(`NFO 已回写：${d.changed.join(" / ")}${d.empty_plot ? "（plot 为空）" : ""}`);
-      else toast(d.empty_plot ? "NFO 里 plot 是空的，没有可回写的内容" : "NFO 里没有可回写的字段", true);
-    } else if (act === "mdc_restart") toast(`已提交 MDC 重刮 #${d.mdc_id}`);
-    if (act === "refresh") setTimeout(() => loadEmby(), 4000);
-  } catch(e){ toast("操作失败：" + e.message, true); }
-  finally { if (btn){ btn.disabled = false; btn.textContent = old; } }
-}
-
 initOverview({
   currentPage, ensureLibs, openFolderDetail, openFolderPlayer, openPlayer, startRail,
 });
@@ -651,19 +227,9 @@ initSeries({
   currentPage, currentLib, currentMovieId, currentMovieRoute, currentSearchTerm,
   ensureLibs, openFolderDetail, openPlayer,
 });
-initTasks({ getStats: () => STATS, loadStats, statusClass, doAction });
-initActresses();
-initData({ setCfg: (d:any) => { CFG = d; }, renderTopDisk, diskHtml });
-initSettings({
-  getCap: () => CAP, getStats: () => STATS, setStats: (v:any) => { STATS = v; },
-  applyCapabilities, currentPage, ensureLibs, libManagerHtml, wireLibManager, mdcPages: MDC_PAGES,
-});
-initMdc({ doAction });
-initPlayer({ closeMdcDetail });
+initPlayer({});
 bindPlayer();
-bindMdcDetail();
 /* ================= boot ================= */
-async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} }
 (async () => {
   try {
     const me = await fetch("/api/me", { credentials: "same-origin" });
@@ -678,11 +244,7 @@ async function loadStats(){ try { STATS = await api("/api/stats"); } catch(e){} 
     CAP = Object.assign({ mdc:true, emby:true }, cap);
   } catch(e){}
   applyCapabilities();
-  wireFolderPicker();
-  await Promise.all([
-    CAP.mdc ? loadStats() : Promise.resolve(),
-    api("/api/config").then(d => { CFG = d; }).catch(() => {})
-  ]);
+  await api("/api/config").then(d => { CFG = d; }).catch(() => {});
   renderTopDisk();
   route();
   initRealtime();
@@ -707,8 +269,6 @@ function initRealtime(){
         if (!d.lib || d.lib === currentLib()) renderLib().then(() => window.scrollTo(0, sy));
       } else if (pg === "movie"){
         if (d.id === currentMovieId() || d.action === "removed") renderMovie();
-      } else if (pg === "emby"){
-        renderEmby().then(() => window.scrollTo(0, sy));
       }
     }, 700);
   });

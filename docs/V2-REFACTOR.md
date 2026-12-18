@@ -118,6 +118,9 @@
 - 新增 `web/viewer/src/logs.ts`（约 38 行）：`L` 状态、`renderLogs`、`loadLogs`
 - `web/viewer/src/legacy.ts` 从约 754 行降到约 716 行
 - 验证：19335 临时实例 `#/logs` 正常，首屏 51 行；点 Error 筛选后返回 Error 级别日志（#98671 等），无 JS 报错
+- 前台收口：移除 viewer 中的后台重复页面与导航（Emby 媒体库、MDCNG 总览、刮削记录、演员管理、数据源、设置、日志），删除 viewer 侧 `mdc.ts`/`tasks.ts`/`actresses.ts`/`data.ts`/`settings.ts`/`logs.ts` 副本；旧地址 `#/emby`、`#/mdc`、`#/tasks`、`#/actresses`、`#/data`、`#/settings`、`#/logs` 自动跳转 `/admin#/<page>`；viewer 只保留首页、收藏、继续播放、媒体库、详情/剧集、搜索、播放器
+- `web/viewer/src/legacy.ts` 从约 716 行降到约 270 行
+- 验证：19335 临时实例前台导航只剩 overview/favorites；`#/settings` → `/admin#/settings`、`#/logs` → `/admin#/logs`、`#/emby` → `/admin#/emby`；前台搜索/详情正常，无 JS 报错
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
