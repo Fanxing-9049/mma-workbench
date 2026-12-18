@@ -123,6 +123,7 @@
 - 验证：19335 临时实例前台导航只剩 overview/favorites；`#/settings` → `/admin#/settings`、`#/logs` → `/admin#/logs`、`#/emby` → `/admin#/emby`；前台搜索/详情正常，无 JS 报错
 - 前台入口拆分：新增 `web/viewer/src/shell.ts`（状态、PAGES、主题、路由与后台跳转、滚动条、顶栏存储、`ensureLibs`、`startRail`、SSE 实时刷新）与 `web/viewer/src/main.ts`（各模块 init 装配与启动），删除 `legacy.ts`
 - 验证：19335 临时实例前台导航 `overview`/`favorites` 正常，首页与收藏页正常，`#/settings` → `/admin#/settings`，无 JS 报错
+- 部署到 9216：将最新 v2 二进制安装为 `/vol1/hermes/tools/mma-go-standalone`，Phase 5 二进制备份为 `/vol1/hermes/tools/mma-go-standalone.phase5.bak`；重启 `mma-9216` 后 `/healthz` 正常，前后台页面实测通过
 - 未发布新版本，9216 暂未重新部署本步改动
 
 ## 基线差距
