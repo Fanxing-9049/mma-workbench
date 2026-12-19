@@ -727,3 +727,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-Bs0-KB6-.js` 75.61 kB）。
 - 9216 浏览器回归：首页最新入库 20 张卡片；主题 `light → dark → light`；`#pageScroll`/`#pageScrollThumb` 存在；搜索弹层打开后点外部关闭；`window.__errs []`。
+
+## Step 48 前台模块化：拆分 moviedetail（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/moviedetailview.ts`（73 行）：影片详情 HTML 渲染（标签、版本列表、演员、剧照、类型/系列）、`movieResText` 与 `movieVtag`。
+- 新增 `web/viewer/src/moviedetailbind.ts`（66 行）：播放、返回、版本切换、收藏/已看、海报/剧照灯箱事件绑定。
+- `moviedetail.ts` 从 147 行降到 **43 行**，保留详情加载、剧集分支、`MV_STATE` 与初始化。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DVhED2hF.js` 75.86 kB）。
+- 9216 浏览器回归：ADN-500 详情 `#kbPlay` 正常、标题正确、版本 1 个；收藏按钮切换并恢复；点海报打开 `.kb-light` 灯箱并关闭；点播放 `#pmodal` 打开；`window.__errs []`。
