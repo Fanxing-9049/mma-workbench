@@ -704,3 +704,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BA0zc1TP.js` 75.61 kB）。
 - 9216 浏览器回归：《一世独尊》`#/movie/65c5...` `.se-wrap` 正常、标题「一世独尊」、12 张 `.se-card`；单集路由 `#/movie/.../episode/1/1` 媒体源信息正常；Backspace 逐层返回 episode → season → 剧集首页；收藏按钮切换 `＋ 收藏` → `✓ 已收藏` 再恢复；`window.__errs []`。
+
+## Step 46 前台模块化：拆分 episodedetail（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/serieshome.ts`（71 行）：剧集首页 Hero、当前集卡片、未看/全部集列表、剧季列表与操作绑定。
+- 新增 `web/viewer/src/seriesseason.ts`（53 行）：季页头部、本季全部剧集列表与单集操作。
+- 新增 `web/viewer/src/seriesepisode.ts`（59 行）：单集页信息、媒体源信息、更多剧集与操作。
+- `episodedetail.ts` 从 174 行降到 **13 行**，只保留 `renderSeriesRoute` 路由分发与 rerender 回调。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-D9dYgJJq.js` 75.61 kB）。
+- 9216 浏览器回归：《一世独尊》剧集首页 `.se-wrap`、标题、12 张 `.se-card` 正常；季页 `.se-ep-row` 165 行；单集页 `.se-ep-detail`、标题「第1集」正常；点返回季页按钮跳 `#/movie/.../season/1`；`window.__errs []`。
