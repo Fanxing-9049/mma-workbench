@@ -1,7 +1,8 @@
 // @ts-nocheck
 import { $, esc, fmtNum, api } from "../../shared/src/index";
 import { libCard } from "./library";
-import { initSeriesDetail, renderMovie } from "./seriesdetail";
+import { initSeriesDetail } from "./seriesdetail";
+import { initMovieDetail, renderMovie } from "./moviedetail";
 
 export interface SeriesDeps {
   currentPage: () => string;
@@ -16,6 +17,7 @@ let deps: SeriesDeps;
 export function initSeries(d: SeriesDeps): void {
   deps = d;
   initSeriesDetail(d);
+  initMovieDetail(d);
 }
 
 export { renderMovie };

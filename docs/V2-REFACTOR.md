@@ -599,3 +599,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-D71IyRA0.js` 75.18 kB）。
 - 9216 浏览器回归：ADN-500 详情页渲染正常（标题、版本 1 个、演员 1 个）；点击播放打开播放器且标题正确；关闭后 `pmodal` 移除 `show`；搜索 `ADN-500` 返回 1 条结果；`__errs []`。
+
+## Step 37 前台模块化：拆出 moviedetail.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/moviedetail.ts`（146 行）：承接 `renderMovie` 的影片详情渲染（版本选择、演员/剧照、收藏/已看、播放、海报/剧照灯箱）。
+- `seriesdetail.ts` 缩到 347 行，只保留剧集三层渲染（剧集/季/单集）、文件级操作、返回键逐层导航；导出 `renderSeriesRoute` 与 `clearSeriesState`。
+- `series.ts` 的 `initSeries` 同时初始化 `initSeriesDetail` 与 `initMovieDetail`，`renderMovie` 改为从 `moviedetail.ts` 重新导出。
+- 两个详情模块使用各自的依赖接口（`MovieDetailDeps` / `SeriesDetailDeps`），不互相反向依赖。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-CJ9Sd7Eu.js` 75.24 kB）。
+- 9216 浏览器回归：ADN-500 影片详情正常（标题、版本 1 个）；《一世独尊》剧集详情正常（标题、12 张卡片）；点单集卡片进入 `#/movie/.../episode/1/1` 且显示媒体源信息；回到 ADN-500 点击播放，播放器打开且标题正确；关闭后 `pmodal` 移除 `show`；`__errs []`。
