@@ -62,12 +62,66 @@ func (s *Server) mediaProbeCached(mediaFileID int64, hostFile string) mediaProbe
 	return info
 }
 
+// mediaProbeStrmCached probes a .strm target over HTTP and caches the result
+// against the .strm file mtime. Emby needs the codec before deciding direct
+// play vs transcode, while the regular scanner intentionally skips .strm.
+func (s *Server) mediaProbeStrmCached(mediaFileID int64, hostFile string) mediaProbeInfo {
+	if mediaFileID <= 0 || hostFile == "" || !strings.HasSuffix(strings.ToLower(hostFile), ".strm") {
+		return mediaProbeInfo{}
+	}
+	c := s.catUsable()
+	if c == nil || c.db == nil {
+		return mediaProbeInfo{}
+	}
+	st, err := os.Stat(hostFile)
+	if err != nil {
+		return mediaProbeInfo{}
+	}
+	mtime := st.ModTime().Unix()
+	var cached mediaProbeInfo
+	var probedAt int64
+	err = c.db.QueryRow(`select width,height,duration_ms,bitrate,video_codec,audio_codec,codec_tag,container,probed_at,error from media_probe where media_file_id=? and probed_mtime=?`, mediaFileID, mtime).
+		Scan(&cached.Width, &cached.Height, &cached.DurationMs, &cached.Bitrate, &cached.VCodec, &cached.ACodec, &cached.CodecTag, &cached.Container, &probedAt, &cached.Error)
+	if err == nil {
+		if cached.Error == "" || time.Since(time.Unix(probedAt, 0)) < 10*time.Minute {
+			return cached
+		}
+	}
+	raw := readStrm(hostFile)
+	if raw == "" {
+		return mediaProbeInfo{}
+	}
+	input := raw
+	if strings.Contains(raw, "/api/strm302/") {
+		if loc := s.strm302LocationCached(raw, false, 20*time.Second); loc != "" {
+			input = loc
+		}
+	}
+	info := probeMediaInput(input, cdnUA, 12*time.Second)
+	probedAt = time.Now().Unix()
+	_, _ = c.db.Exec(`insert into media_probe(media_file_id,width,height,duration_ms,bitrate,video_codec,audio_codec,codec_tag,container,probed_mtime,probed_at,error)
+		values(?,?,?,?,?,?,?,?,?,?,?,?)
+		on conflict(media_file_id) do update set width=excluded.width,height=excluded.height,duration_ms=excluded.duration_ms,bitrate=excluded.bitrate,
+			video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,codec_tag=excluded.codec_tag,container=excluded.container,
+			probed_mtime=excluded.probed_mtime,probed_at=excluded.probed_at,error=excluded.error`,
+		mediaFileID, info.Width, info.Height, info.DurationMs, info.Bitrate, info.VCodec, info.ACodec, info.CodecTag, info.Container, mtime, probedAt, info.Error)
+	return info
+}
+
 func probeMediaFile(hostFile string) mediaProbeInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	return probeMediaInput(hostFile, "", 4*time.Second)
+}
+
+func probeMediaInput(input, ua string, timeout time.Duration) mediaProbeInfo {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, ffprobeBin(), "-v", "error",
-		"-show_entries", "format=duration,bit_rate,format_name:stream=codec_type,codec_name,codec_tag_string,width,height",
-		"-of", "json", hostFile)
+	args := []string{"-v", "error"}
+	if ua != "" {
+		args = append(args, "-user_agent", ua)
+	}
+	args = append(args, "-show_entries", "format=duration,bit_rate,format_name:stream=codec_type,codec_name,codec_tag_string,width,height",
+		"-of", "json", input)
+	cmd := exec.CommandContext(ctx, ffprobeBin(), args...)
 	out, err := cmd.Output()
 	if err != nil {
 		msg := "ffprobe failed"

@@ -4,9 +4,11 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"sort"
@@ -1013,6 +1015,8 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 	switch {
 	case strings.HasPrefix(subL, "stream"):
 		s.embyStream(w, r, id)
+	case subL == "transcode":
+		s.embyTranscode(w, r, id)
 	case subL == "playbackinfo":
 		s.embyPlaybackInfo(w, r, id)
 	default:
@@ -1446,9 +1450,101 @@ func (s *Server) embyImage(w http.ResponseWriter, r *http.Request, id, kind stri
 	writeText(w, 404, "not found")
 }
 
+type embyDeviceProfile struct {
+	DirectPlayProfiles []struct {
+		Container  string `json:"Container"`
+		Type       string `json:"Type"`
+		VideoCodec string `json:"VideoCodec"`
+		AudioCodec string `json:"AudioCodec"`
+	} `json:"DirectPlayProfiles"`
+}
+
+func parseEmbyDeviceProfile(r *http.Request) (*embyDeviceProfile, int64) {
+	if r.Method != http.MethodPost {
+		return nil, 0
+	}
+	body, tooBig := readBody(r, 2<<20)
+	if tooBig || len(body) == 0 {
+		return nil, 0
+	}
+	var wrapper struct {
+		DeviceProfile      embyDeviceProfile `json:"DeviceProfile"`
+		StartTimeTicks     int64             `json:"StartTimeTicks"`
+		StartPositionTicks int64             `json:"StartPositionTicks"`
+	}
+	if json.Unmarshal(body, &wrapper) != nil {
+		return nil, 0
+	}
+	start := wrapper.StartTimeTicks
+	if start <= 0 {
+		start = wrapper.StartPositionTicks
+	}
+	if len(wrapper.DeviceProfile.DirectPlayProfiles) == 0 {
+		return nil, start
+	}
+	return &wrapper.DeviceProfile, start
+}
+
+func embyProfileListHas(list, val string) bool {
+	val = strings.ToLower(strings.TrimSpace(val))
+	if list == "" {
+		return true
+	}
+	for _, item := range strings.Split(list, ",") {
+		if strings.ToLower(strings.TrimSpace(item)) == val {
+			return true
+		}
+	}
+	return false
+}
+
+func embyProfileDirectPlay(prof *embyDeviceProfile, container, vcodec, acodec string) bool {
+	if prof == nil {
+		return true
+	}
+	vc := strings.ToLower(strings.TrimSpace(vcodec))
+	if vc == "" {
+		return true
+	}
+	if vc == "h265" {
+		vc = "hevc"
+	}
+	ct := strings.ToLower(strings.TrimSpace(container))
+	if ct == "strm" || ct == "" {
+		ct = "mp4"
+	}
+	ac := strings.ToLower(strings.TrimSpace(acodec))
+	for _, p := range prof.DirectPlayProfiles {
+		if !strings.EqualFold(p.Type, "Video") {
+			continue
+		}
+		if !embyProfileListHas(p.Container, ct) {
+			continue
+		}
+		if !embyProfileListHas(p.VideoCodec, vc) {
+			continue
+		}
+		if ac != "" && p.AudioCodec != "" && !embyProfileListHas(p.AudioCodec, ac) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.embyRequireAuth(w, r) {
 		return
+	}
+	prof, startTicks := parseEmbyDeviceProfile(r)
+	q := r.URL.Query()
+	for _, key := range []string{"StartTimeTicks", "StartPositionTicks"} {
+		if v := strings.TrimSpace(q.Get(key)); v != "" {
+			if t, err := strconv.ParseInt(v, 10, 64); err == nil && t > 0 {
+				startTicks = t
+				break
+			}
+		}
 	}
 	pub := ""
 	only := int64(0)
@@ -1471,11 +1567,11 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 	if strings.HasPrefix(id, "ep_") {
 		all, _ := s.embyEpisodeFilesForID(r, pub, only)
 		if len(all) > 0 {
-			sources = s.embyMediaSourcesForFiles(r, id, all)
+			sources = s.embyMediaSourcesForFilesProfile(r, id, all, prof, startTicks)
 		}
 	}
 	if len(sources) == 0 {
-		sources = s.embyMediaSources(r, id, pub, only)
+		sources = s.embyMediaSourcesProfile(r, id, pub, only, prof, startTicks)
 	}
 	writeJSON(w, 200, map[string]any{
 		"MediaSources": sources, "PlaySessionId": newOpaqueID(),
@@ -1483,6 +1579,10 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 }
 
 func (s *Server) embyMediaSources(r *http.Request, embyID, pub string, onlyFileID int64) []map[string]any {
+	return s.embyMediaSourcesProfile(r, embyID, pub, onlyFileID, nil, 0)
+}
+
+func (s *Server) embyMediaSourcesProfile(r *http.Request, embyID, pub string, onlyFileID int64, prof *embyDeviceProfile, startTicks int64) []map[string]any {
 	row := s.embyRowByPublic(pub)
 	if row == nil {
 		return []map[string]any{}
@@ -1497,10 +1597,14 @@ func (s *Server) embyMediaSources(r *http.Request, embyID, pub string, onlyFileI
 		}
 		efs = append(efs, embyEpisodeFile{item: row, file: f})
 	}
-	return s.embyMediaSourcesForFiles(r, embyID, efs)
+	return s.embyMediaSourcesForFilesProfile(r, embyID, efs, prof, startTicks)
 }
 
 func (s *Server) embyMediaSourcesForFiles(r *http.Request, embyID string, files []embyEpisodeFile) []map[string]any {
+	return s.embyMediaSourcesForFilesProfile(r, embyID, files, nil, 0)
+}
+
+func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string, files []embyEpisodeFile, prof *embyDeviceProfile, startTicks int64) []map[string]any {
 	out := []map[string]any{}
 	tok := embyTokenFromRequest(r)
 	for _, ef := range files {
@@ -1508,6 +1612,9 @@ func (s *Server) embyMediaSourcesForFiles(r *http.Request, embyID string, files 
 		fid := mapInt64Must(f, "id")
 		host := mapStr(f, "host_path")
 		pr := s.mediaProbeCached(fid, host)
+		if strings.HasSuffix(strings.ToLower(host), ".strm") {
+			pr = s.mediaProbeStrmCached(fid, host)
+		}
 		container := strings.TrimPrefix(filepath.Ext(host), ".")
 		if container == "" {
 			container = pr.Container
@@ -1530,24 +1637,39 @@ func (s *Server) embyMediaSourcesForFiles(r *http.Request, embyID string, files 
 		if tok != "" {
 			streamURL += "&api_key=" + url.QueryEscape(tok)
 		}
-		out = append(out, map[string]any{
+		direct := embyProfileDirectPlay(prof, container, pr.VCodec, pr.ACodec)
+		src := map[string]any{
 			"Id": strconv.FormatInt(fid, 10), "Name": filepath.Base(host), "Path": streamURL,
 			"Protocol": "Http", "Type": "Default", "Container": container,
 			"RequiredHttpHeaders": map[string]string{},
-			"Size": mapInt64Must(f, "size"), "Bitrate": pr.Bitrate,
-			"SupportsDirectPlay": true, "SupportsDirectStream": true, "SupportsTranscoding": false,
+			"Size":                mapInt64Must(f, "size"), "Bitrate": pr.Bitrate,
+			"SupportsDirectPlay": direct, "SupportsDirectStream": direct, "SupportsTranscoding": false,
 			"DirectStreamUrl": streamURL,
 			"RunTimeTicks":    pr.DurationMs * 10000,
 			"MediaStreams":    streams,
-		})
+		}
+		if !direct {
+			// apiClient.getUrl prepends /emby to relative names, so keep this
+			// relative path free of the /emby prefix.
+			transURL := "/Videos/" + url.PathEscape(embyID) + "/transcode?MediaSourceId=" + strconv.FormatInt(fid, 10)
+			if tok != "" {
+				transURL += "&api_key=" + url.QueryEscape(tok)
+			}
+			if startTicks > 0 {
+				transURL += "&StartTimeTicks=" + strconv.FormatInt(startTicks, 10)
+			}
+			src["SupportsTranscoding"] = true
+			src["TranscodingUrl"] = transURL
+			src["TranscodingSubProtocol"] = "http"
+			src["TranscodingContainer"] = "mp4"
+			src["TranscodingMimeType"] = "video/mp4"
+		}
+		out = append(out, src)
 	}
 	return out
 }
 
-func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
-	if !s.embyRequireAuth(w, r) {
-		return
-	}
+func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, id string) string {
 	hp := ""
 	q := r.URL.Query()
 	ms := strings.TrimSpace(q.Get("MediaSourceId"))
@@ -1555,15 +1677,15 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 		pub, fid, ok := embyParseEpisodeID(id)
 		if !ok {
 			writeJSON(w, 404, map[string]any{"error": "not found"})
-			return
+			return ""
 		}
 		if s.denyItemAccess(w, r, pub, true) {
-			return
+			return ""
 		}
 		all, _ := s.embyEpisodeFilesForID(r, pub, fid)
 		if len(all) == 0 {
 			writeJSON(w, 404, map[string]any{"error": "no source"})
-			return
+			return ""
 		}
 		target := all[0]
 		if ms != "" {
@@ -1577,7 +1699,7 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 			}
 		}
 		if s.denyItemAccess(w, r, mapStr(target.item, "public_id"), true) {
-			return
+			return ""
 		}
 		hp = mapStr(target.file, "host_path")
 	} else {
@@ -1586,12 +1708,12 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 			pub = strings.TrimPrefix(id, "mv_")
 		}
 		if s.denyItemAccess(w, r, pub, true) {
-			return
+			return ""
 		}
 		row := s.embyRowByPublic(pub)
 		if row == nil {
 			writeJSON(w, 404, map[string]any{"error": "not found"})
-			return
+			return ""
 		}
 		itemID := mapInt64Must(row, "id")
 		fid := int64(0)
@@ -1611,6 +1733,16 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	if hp == "" {
 		writeJSON(w, 404, map[string]any{"error": "no source"})
+	}
+	return hp
+}
+
+func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	hp := s.embyResolveStreamFile(w, r, id)
+	if hp == "" {
 		return
 	}
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
@@ -1627,6 +1759,84 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 	r2 := r.Clone(r.Context())
 	r2.URL = &url.URL{Path: "/api/local/stream", RawQuery: url.Values{"p": {hp}}.Encode()}
 	s.handleLocalStream(w, r2)
+}
+
+// embyTranscode converts the selected source to H.264/AAC fragmented MP4 for
+// clients whose DeviceProfile cannot direct-play the original codec.
+func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	hp := s.embyResolveStreamFile(w, r, id)
+	if hp == "" {
+		return
+	}
+	input := hp
+	isURL := false
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		u := readStrm(hp)
+		if u == "" {
+			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			return
+		}
+		input = u
+		isURL = true
+	}
+	start := 0.0
+	q := r.URL.Query()
+	if v := strings.TrimSpace(q.Get("StartTimeTicks")); v != "" {
+		if ticks, err := strconv.ParseInt(v, 10, 64); err == nil && ticks > 0 {
+			start = float64(ticks) / 1e7
+		}
+	} else if v := strings.TrimSpace(q.Get("start")); v != "" {
+		start, _ = strconv.ParseFloat(v, 64)
+	}
+	args := []string{"-hide_banner", "-loglevel", "error"}
+	if start > 0 {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", start))
+	}
+	if isURL {
+		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
+	}
+	args = append(args, "-i", input,
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+		"-g", "50",
+		"-vf", "scale='min(1920,iw)':-2",
+		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+		"-f", "mp4", "pipe:1")
+	cmd := exec.CommandContext(r.Context(), ffmpegBin(), args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp4")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	fl, _ := w.(http.Flusher)
+	buf := make([]byte, 64*1024)
+	for {
+		n, rerr := stdout.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				break
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if rerr != nil {
+			break
+		}
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
 }
 
 func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep string) {

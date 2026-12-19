@@ -245,3 +245,14 @@
 - 实测：Emby Web 登录后可见 6 个库与竖版海报，可进 Series → Season → Episode；对 H.264 1280x720 影片点击 Play，`<video>` 显示 1280x720、`readyState=4`、`currentTime` 持续前进，进度写入 `play_progress`。
 - 限制：HEVC 4K 源在无 HEVC 解码器的 Chromium 中会 `MEDIA_ERR_DECODE`；当前 MVP 只做 DirectPlay，未实现转码/HLS。未知可选端点（`ThemeMedia`、`Intros`、`SpecialFeatures`、`Similar`、`DisplayPreferences/usersettings`）返回 404，不影响主流程。
 - 测试：`TestEmbyCompat*` 全部通过；`go test -count=1 ./internal/server -run 'TestEmbyCompat'` ok。
+
+## Step 10 HEVC/转码（2026-12-19）
+
+- 设备画像：`PlaybackInfo` POST 解析客户端 `DeviceProfile.DirectPlayProfiles`，按 container/video codec/audio codec 判断能否 DirectPlay；`h265` 归一为 `hevc`，`.strm` 视为 `mp4` 容器；`DirectPlayProfiles` 为空时不限制。
+- 转码路由：不能 DirectPlay 时返回 `SupportsTranscoding=true` 与 `TranscodingUrl=/Videos/{id}/transcode?MediaSourceId={fid}&api_key=...`（**相对路径，不能带 `/emby` 前缀**，`apiClient.getUrl` 会补 `/emby`）；`SupportsDirectPlay/SupportsDirectStream=false`，`TranscodingSubProtocol=http`、`TranscodingContainer=mp4`、`TranscodingMimeType=video/mp4`。
+- 续播定位：Emby Web 把 `StartTimeTicks` 放在 `PlaybackInfo` 的 **query**（不是 body）；服务端同时兼容 body 的 `StartTimeTicks`/`StartPositionTicks` 与 query 的 `StartTimeTicks`/`StartPositionTicks`，并写入 `TranscodingUrl`；`/transcode` 将 ticks 换算为秒作为 ffmpeg `-ss` 输入定位。
+- `.strm` 懒探测：`mediaProbeCached` 跳过 `.strm`，新增 `mediaProbeStrmCached` 解析 strm302 的真实 CDN 地址，用 ffprobe（带 `cdnUA`）探测并写入 `media_probe`；HEVC 4K 源据此正确判定不可 DirectPlay。
+- 转码实现：`GET /emby/Videos/{id}/transcode` 调用 ffmpeg，参数 `-ss`（可选）`-user_agent cdnUA -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 2 -i INPUT -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -crf 26 -pix_fmt yuv420p -g 50 -vf scale='min(1920,iw)':-2 -c:a aac -b:a 128k -ar 48000 -ac 2 -movflags frag_keyframe+empty_moov+default_base_moof -f mp4 pipe:1`，64KB 分块 flush 输出 `video/mp4`；结束时 `Process.Kill()` 防止 ffmpeg 进程泄漏。
+- 实测（Emby Web，`http://127.0.0.1:9444/web/`，国漫《一世独尊》HEVC 4K）：E01 点击 Resume，`<video>` src 带 `StartTimeTicks=1055670000`，`readyState=4`、`1920x1080`、`currentTime` 持续前进；播放后 `UserData.PlaybackPositionTicks` 由 `1055670000` 前进到 `1150210000`（续播偏移正确）。E02 点击 Play 同样转码播放成功（`1920x1080`、`readyState=4`）。此前 E02 卡在 `readyState=0` 是测试点击时页面尚未就绪，非服务端问题。
+- 直连回归：H.264 1280x720 影片仍走 DirectPlay，不受转码改动影响。
+- 测试：`TestEmbyCompatAuthBrowseAndPlay` 增加 HEVC profile 用例（断言 `SupportsDirectPlay=false`、`SupportsTranscoding=true`、`TranscodingUrl` 以 `/Videos/` 开头并含 `StartTimeTicks`）；`go test -count=1 ./internal/server` → `ok mma/internal/server 88.682s`。

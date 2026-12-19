@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func embyTestReq(t *testing.T, method, url, token string, body any, headers map[string]string) (int, map[string]any, http.Header, []byte) {
@@ -144,6 +145,46 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 	src, _ := sources[0].(map[string]any)
 	if src["SupportsDirectPlay"] != true || src["SupportsTranscoding"] != false {
 		t.Fatalf("MediaSource = %#v", src)
+	}
+
+	// With a DeviceProfile that cannot decode HEVC, PlaybackInfo must offer a
+	// transcoded source instead of direct play.
+	var fileID int64
+	var hostPath string
+	if err := srv.cat.db.QueryRow("select id,host_path from media_file where host_path like '%剧A%S01E01.mp4' limit 1").Scan(&fileID, &hostPath); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(hostPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.cat.db.Exec(`insert into media_probe(media_file_id,width,height,duration_ms,bitrate,video_codec,audio_codec,codec_tag,container,probed_mtime,probed_at,error)
+		values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(media_file_id) do update set video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,container=excluded.container,probed_mtime=excluded.probed_mtime`,
+		fileID, 3840, 2160, 1000, 1000, "hevc", "aac", "", "mp4", st.ModTime().Unix(), time.Now().Unix(), ""); err != nil {
+		t.Fatal(err)
+	}
+	code, pi2, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Items/"+epID+"/PlaybackInfo?StartTimeTicks=160750000", tok, map[string]any{
+		"DeviceProfile": map[string]any{
+			"DirectPlayProfiles": []any{
+				map[string]any{"Container": "mp4,m4v", "Type": "Video", "VideoCodec": "h264,av1,vp8,vp9", "AudioCodec": "mp3,aac,opus,flac,vorbis"},
+			},
+		},
+	}, nil)
+	if code != 200 {
+		t.Fatalf("PlaybackInfo(profile) = %d %v", code, pi2)
+	}
+	sources2, _ := pi2["MediaSources"].([]any)
+	if len(sources2) != 1 {
+		t.Fatalf("MediaSources(profile) = %d, want 1", len(sources2))
+	}
+	src2, _ := sources2[0].(map[string]any)
+	if src2["SupportsDirectPlay"] != false || src2["SupportsTranscoding"] != true {
+		t.Fatalf("MediaSource(profile) = %#v", src2)
+	}
+	if tu, _ := src2["TranscodingUrl"].(string); !strings.Contains(tu, "/transcode") || !strings.Contains(tu, "MediaSourceId=") {
+		t.Fatalf("TranscodingUrl = %q", tu)
+	} else if !strings.HasPrefix(tu, "/Videos/") || !strings.Contains(tu, "StartTimeTicks=160750000") {
+		t.Fatalf("TranscodingUrl = %q", tu)
 	}
 
 	// Range stream through the Emby path.
