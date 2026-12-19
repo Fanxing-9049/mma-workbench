@@ -716,3 +716,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-D9dYgJJq.js` 75.61 kB）。
 - 9216 浏览器回归：《一世独尊》剧集首页 `.se-wrap`、标题、12 张 `.se-card` 正常；季页 `.se-ep-row` 165 行；单集页 `.se-ep-detail`、标题「第1集」正常；点返回季页按钮跳 `#/movie/.../season/1`；`window.__errs []`。
+
+## Step 47 前台模块化：拆分 shell 的界面副作用（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/shellui.ts`（44 行）：服务端登录表单提交与主题切换（`mma_theme`、系统主题监听）。
+- 新增 `web/viewer/src/shellscroll.ts`（82 行）：顶部搜索弹层交互与自定义页面滚动条。
+- `shell.ts` 从 169 行降到 **51 行**，保留 `CFG/LIBS`、`setCfg`、`renderTopDisk`、`ensureLibs`、`startRail` 与对外 re-export；通过副作用导入加载 `shellui`/`shellscroll`。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-Bs0-KB6-.js` 75.61 kB）。
+- 9216 浏览器回归：首页最新入库 20 张卡片；主题 `light → dark → light`；`#pageScroll`/`#pageScrollThumb` 存在；搜索弹层打开后点外部关闭；`window.__errs []`。
