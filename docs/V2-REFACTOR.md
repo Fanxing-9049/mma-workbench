@@ -635,3 +635,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BQFrKym3.js` 75.28 kB）。
 - 9216 浏览器回归：首页 8 条轮播、Hero 标题「大山雀副菌」、最新入库 20 张卡片；收藏 ADN-500 后收藏页显示 1 部/1 张卡片；继续播放页空状态正常；`__errs []`。
+
+## Step 40 前台模块化：拆出 hero.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/hero.ts`（88 行）：承接 `renderKkbHero` 与独立 `HeroDeps`（`currentPage/openFolderDetail/openFolderPlayer/openPlayer`）。
+- `home.ts` 从 239 行降到 **167 行**，`initHome` 同时调用 `initHero(d)`；`renderOverview` 改为导入 `hero.ts` 的 `renderKkbHero`。
+- `overview.ts` 门面改为从 `hero.ts` 导入并 re-export `renderKkbHero`，对外 API 不变。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DBo8Mp8q.js` 75.31 kB）。
+- 9216 浏览器回归：首页 Hero 显示「大山雀副菌」、8 个圆点；点击第 2 个圆点标题切为「严重的奥尔加成瘾4」；点击详情跳转到对应 `#/movie/3de33b2b43fe1962d752456b968f59960127478a`；首页 8 条轮播；`__errs []`。

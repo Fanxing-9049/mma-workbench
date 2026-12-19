@@ -1,5 +1,6 @@
 // @ts-nocheck
-import { initHome, renderKkbHero, renderOverview } from "./home";
+import { initHome, renderOverview } from "./home";
+import { renderKkbHero } from "./hero";
 import { renderFavorites } from "./favorites";
 import { renderContinue } from "./continue";
 
