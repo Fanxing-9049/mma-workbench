@@ -497,6 +497,27 @@ func sessionHash(tok string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// touchSession throttles session last_seen_at writes to at most once per minute
+// per token. Updating on every request caused avoidable SQLite write contention.
+func (s *Server) touchSession(db *sql.DB, tokHash string, now int64) {
+	s.sessionSeenMu.Lock()
+	if s.sessionSeen == nil {
+		s.sessionSeen = map[string]int64{}
+	}
+	last := s.sessionSeen[tokHash]
+	doUpdate := now-last >= 60
+	if doUpdate {
+		if len(s.sessionSeen) > 4096 {
+			s.sessionSeen = map[string]int64{}
+		}
+		s.sessionSeen[tokHash] = now
+	}
+	s.sessionSeenMu.Unlock()
+	if doUpdate && db != nil {
+		_, _ = db.Exec(`update session_token set last_seen_at=? where token_hash=?`, now, tokHash)
+	}
+}
+
 func (s *Server) createSession(db *sql.DB, u *AuthUser, kind, deviceID, deviceName, client string) (string, error) {
 	tok, err := newSessionToken()
 	if err != nil {
@@ -521,14 +542,15 @@ func (s *Server) sessionUser(r *http.Request) *AuthUser {
 		return nil
 	}
 	now := time.Now().Unix()
+	hash := sessionHash(c.Value)
 	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
 		from session_token t join users u on u.id=t.user_id left join role r on r.id=u.role_id
-		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, sessionHash(c.Value), now)
+		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, hash, now)
 	u, err := scanAuthUser(st.db, row)
 	if err != nil {
 		return nil
 	}
-	_, _ = st.db.Exec(`update session_token set last_seen_at=? where token_hash=?`, now, sessionHash(c.Value))
+	s.touchSession(st.db, hash, now)
 	return u
 }
 
@@ -644,6 +666,9 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"ok": false, "error": "bad request"})
 		return
 	}
+	if s.writeLoginBlocked(w, r, req.User) {
+		return
+	}
 	st := s.ensureAuthStore()
 	if st == nil || st.db == nil {
 		writeJSON(w, 500, map[string]any{"ok": false, "error": "state db unavailable"})
@@ -652,16 +677,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	u, hash, err := s.userByUsername(st.db, req.User)
 	if err != nil || u == nil || !u.Enabled {
 		time.Sleep(150 * time.Millisecond)
+		s.loginFailed(r, req.User)
 		s.audit(r, nil, "login_failed", "user", strings.TrimSpace(req.User), "unknown or disabled user")
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "用户名或密码错误"})
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Pass)) != nil {
 		time.Sleep(150 * time.Millisecond)
+		s.loginFailed(r, req.User)
 		s.audit(r, nil, "login_failed", "user", u.ID, "bad password")
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "用户名或密码错误"})
 		return
 	}
+	s.loginSucceeded(r, req.User)
 	tok, err := s.createSession(st.db, u, "web", "", "", r.UserAgent())
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"ok": false, "error": "session create failed"})
@@ -699,12 +727,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	u := s.sessionUser(r)
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
 		if st := s.ensureAuthStore(); st != nil && st.db != nil {
 			_, _ = st.db.Exec(`update session_token set revoked_at=? where token_hash=?`, time.Now().Unix(), sessionHash(c.Value))
 		}
 	}
-	if u := s.sessionUser(r); u != nil {
+	if u != nil {
 		s.audit(r, u, "logout", "user", u.ID, "")
 	}
 	http.SetCookie(w, &http.Cookie{

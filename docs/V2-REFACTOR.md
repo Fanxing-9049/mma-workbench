@@ -539,3 +539,19 @@
 ### 验证
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CQcLNA2i.js` 74.11 kB）。
 - 9216 部署后浏览器回归：ADN-500 播放器打开正常，ArtPlayer 1 个；切换到“原生 video”后 `#pnative` 出现、ArtPlayer 节点为 0；切回 ArtPlayer 后播放器恢复 1 个；页面无 JS 报错。
+
+## Step 32 后全项目漏洞与 BUG 筛查修复（2026-12-19）
+
+### 发现与修复
+1. **本地文件读取根目录越界（高危）** — `internal/server/folder.go` 的 `allowedMediaFile` 把空的 `EmbyMediaHost` 解析为进程工作目录，且空根目录会被回退成 `/`，可能导致 `/api/local/stream` 读取任意本地文件。改为只信任非空配置根目录，空根直接跳过；新增 `internal/server/security_test.go` 覆盖空配置拒绝与配置根目录边界。
+2. **路径映射空 Host（中危）** — `internal/server/features.go` 的 `hostPathRoot` 跳过 `Host` 或 `Container` 为空的映射，避免空根目录再次落到当前工作目录。
+3. **登录暴力破解（中危）** — 新增 `internal/server/loginlimit.go`，网页 `/api/login` 与 Emby `/emby/Users/AuthenticateByName` 共用按「客户端 IP + 用户名」的内存限速：5 分钟内失败 8 次锁定 5 分钟，返回 `429` 与 `Retry-After`，成功登录后清零；不依赖外部存储。
+4. **登出审计丢失（BUG）** — `handleLogout` 先撤销会话再查当前用户，导致 `logout` 审计永远记录不到用户；改为先取用户再撤销会话。
+5. **会话 last_seen 写放大（性能）** — `sessionUser` / `embyUserByToken` 原来每个请求都写一次 SQLite；改为 `touchSession` 按 token 最多每 60 秒写一次，降低读写锁竞争。
+6. **重启后首个播放列表请求卡顿（性能）** — `bootstrap` 完成后立即跑 `maintenance`（cleanup + FTS 全量 count）与首个请求争抢冷 IO；改为 ready 后延迟 3 秒再跑。实测重启后首个 `/api/emby/playlist` 由约 7.8s 降到 0.30s。
+7. **后台存储型 XSS 风险（中危）** — `web/admin/src/logs.ts` 的 `stage`、`task_id` 未转义/未编码就拼进 `innerHTML`；改为 `esc` + `encodeURIComponent`。`web/admin/src/actresses.ts` 的 `avatar` 未转义且 `onerror` 内联拼接演员名；改为 `esc` 与固定安全回退。`web/viewer/src/detail.ts` 的版本宽高改为 `esc` 后输出。
+
+### 验证
+- `CGO_ENABLED=0 GOFLAGS=-mod=mod go vet ./...` 通过；`go test -count=1 ./...` 通过（含新增安全测试）。
+- `npm run build -w viewer` 与 `npm run build -w admin` 通过，产物 `index-Dpabn7H_.js`、`index-DJHb5rkw.js`。
+- 9216 部署后实测：连续 9 次错误登录返回 `401×8 + 429`，正确账号仍可 `200` 登录；重启后首个 `/api/emby/playlist` 返回 `200` 耗时 `0.298s`；浏览器打开 ADN-500 播放器正常（1 个 ArtPlayer，标题正常，`__errs []`）。

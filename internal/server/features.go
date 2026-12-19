@@ -36,6 +36,9 @@ func (s *Server) hostPathRoot(p string) (string, string, bool) {
 		cp += "/"
 	}
 	for _, m := range s.cfg.PathMap {
+		if strings.TrimSpace(m.Host) == "" || m.Container == "" {
+			continue
+		}
 		if strings.HasPrefix(cp, m.Container) {
 			return m.Host + strings.TrimPrefix(cp, m.Container), m.Host, true
 		}

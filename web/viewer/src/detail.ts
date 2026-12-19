@@ -57,7 +57,7 @@ export async function openDetail(id){
     $("dvers").innerHTML = vs.length ? vs.map((v, i) => `<div class="dver ${v.current ? "cur" : ""}">
         <span class="dvlab">${esc(v.label)}</span>
         <span class="dvfile" title="${esc(v.file)}">${esc(v.file)}</span>${v.extZh ? '<span class="kb-ext">外挂字幕</span>' : ''}
-        <span class="dvsize">${v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")}${v.width ? " · " + v.width + "×" + v.height : ""}</span>
+        <span class="dvsize">${v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")}${v.width ? " · " + esc(v.width) + "×" + esc(v.height) : ""}</span>
         <button class="btn" data-v="${i}">播放</button></div>`).join("") : '<div class="empty">没有找到文件</div>';
     $("dvers").querySelectorAll("button[data-v]").forEach(b => b.onclick = () => playDetailVersion(vs[+b.dataset.v]));
     $("dpath").textContent = d.folder || d.path || "";
@@ -92,7 +92,7 @@ function fillDetailCommon(d){
   $("dvers").innerHTML = vs.length ? vs.map((v, i) => `<div class="dver ${v.current ? "cur" : ""}">
       <span class="dvlab">${esc(v.label)}</span>
       <span class="dvfile" title="${esc(v.file)}">${esc(v.file)}</span>
-      <span class="dvsize">${v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")}${v.width ? " · " + v.width + "×" + v.height : ""}</span>
+      <span class="dvsize">${v.size ? fmtBytes(v.size) : (v.kind === "strm" ? "strm" : "")}${v.width ? " · " + esc(v.width) + "×" + esc(v.height) : ""}</span>
       <button class="btn" data-v="${i}">播放</button></div>`).join("") : '<div class="empty">没有找到文件</div>';
   $("dvers").querySelectorAll("button[data-v]").forEach(b => b.onclick = () => playDetailVersion(vs[+b.dataset.v]));
   $("dpath").textContent = d.folder || d.path || "";

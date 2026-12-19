@@ -124,14 +124,15 @@ func (s *Server) embyUserByToken(tok string) *AuthUser {
 		return nil
 	}
 	now := time.Now().Unix()
+	hash := sessionHash(tok)
 	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
 		from session_token t join users u on u.id=t.user_id left join role r on r.id=u.role_id
-		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, sessionHash(tok), now)
+		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, hash, now)
 	u, err := scanAuthUser(st.db, row)
 	if err != nil {
 		return nil
 	}
-	_, _ = st.db.Exec(`update session_token set last_seen_at=? where token_hash=?`, now, sessionHash(tok))
+	s.touchSession(st.db, hash, now)
 	return u
 }
 
@@ -329,6 +330,9 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 		username = catFirst(r.URL.Query().Get("Username"), r.URL.Query().Get("user"))
 		pw = catFirst(pw, r.URL.Query().Get("Pw"), r.URL.Query().Get("pass"))
 	}
+	if s.writeLoginBlocked(w, r, username) {
+		return
+	}
 	st := s.ensureAuthStore()
 	if st == nil || st.db == nil {
 		writeJSON(w, 500, map[string]any{"error": "state db unavailable"})
@@ -337,16 +341,19 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 	u, hash, err := s.userByUsername(st.db, username)
 	if err != nil || u == nil || !u.Enabled {
 		time.Sleep(150 * time.Millisecond)
+		s.loginFailed(r, username)
 		s.audit(r, nil, "login_failed", "user", strings.TrimSpace(username), "emby unknown or disabled user")
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil {
 		time.Sleep(150 * time.Millisecond)
+		s.loginFailed(r, username)
 		s.audit(r, nil, "login_failed", "user", u.ID, "emby bad password")
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
 		return
 	}
+	s.loginSucceeded(r, username)
 	devID := catFirst(r.Header.Get("X-Emby-Device-Id"), r.Header.Get("X-Emby-DeviceId"))
 	devName := catFirst(r.Header.Get("X-Emby-Device-Name"), r.Header.Get("X-Emby-Device"), r.UserAgent())
 	client := catFirst(r.Header.Get("X-Emby-Client"), "Emby Compat")

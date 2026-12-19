@@ -31,8 +31,8 @@ async function loadLogs(){
     $("llist").innerHTML = d.items.length ? `<div class="tblwrap"><table class="tbl">
       <thead><tr><th>任务</th><th>阶段</th><th>级别</th><th>内容</th></tr></thead>
       <tbody>${d.items.map(x => `<tr>
-        <td><a href="http://${location.hostname}:9208/tasks/${x.task_id}" target="_blank" style="color:var(--accent);text-decoration:none">#${x.task_id}</a></td>
-        <td>${x.stage}</td>
+        <td><a href="http://${esc(location.hostname)}:9208/tasks/${encodeURIComponent(String(x.task_id ?? ""))}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none">#${esc(x.task_id)}</a></td>
+        <td>${esc(x.stage)}</td>
         <td><span style="color:${x.level==="Error"?"var(--bad)":x.level==="Warn"?"var(--warn)":"var(--dim)"};font-weight:600">${esc(x.level)}</span></td>
         <td style="word-break:break-all">${esc(x.message)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">没有日志</div>';
     $("lpager").innerHTML = `<button class="btn" id="lprev" ${d.page<=1?"disabled":""}>上一页</button><span>第 ${d.page} 页</span><button class="btn" id="lnext" ${d.has_more?"":"disabled"}>下一页</button>`;

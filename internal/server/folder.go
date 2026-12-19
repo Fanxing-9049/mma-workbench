@@ -498,7 +498,15 @@ func readStrm(hp string) string {
 // allowedMediaFile mirrors _allowed_media_file.
 func (s *Server) allowedMediaFile(hp string) bool {
 	rp := realPath(hp)
-	roots := []string{realPath(s.cfg.EmbyMediaHost)}
+	roots := make([]string, 0, 8)
+	// Only trust roots that are actually configured. An empty EmbyMediaHost
+	// resolves to the process working directory (and an empty resolved root
+	// used to fall back to "/"), which would expose arbitrary local files.
+	if v := strings.TrimSpace(s.cfg.EmbyMediaHost); v != "" {
+		if r := realPath(v); r != "" {
+			roots = append(roots, r)
+		}
+	}
 	for _, l := range s.getLibraries() {
 		if l.Source != "emby" {
 			if r := s.resolveHostPath(l.Path); r != "" {
@@ -509,7 +517,7 @@ func (s *Server) allowedMediaFile(hp string) bool {
 	for _, r := range roots {
 		r = strings.TrimRight(r, "/")
 		if r == "" {
-			r = "/"
+			continue
 		}
 		if isWithin(r, rp) {
 			return true

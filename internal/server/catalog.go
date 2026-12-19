@@ -412,6 +412,10 @@ func (c *Catalog) bootstrap() {
 	c.statusMu.Unlock()
 	go func() {
 		<-c.ready
+		// Give the first request(s) after startup a clean window: cleanup and
+		// the FTS count scan are cold-IO heavy and were delaying the initial
+		// playlist request by several seconds right after a restart.
+		time.Sleep(3 * time.Second)
 		c.maintenance()
 	}()
 }

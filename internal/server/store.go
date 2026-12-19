@@ -65,6 +65,12 @@ type Server struct {
 	cfgStore *configStore
 	prog     *progressStore
 
+	loginMu    sync.Mutex
+	loginFails map[string]*loginAttempt
+
+	sessionSeenMu sync.Mutex
+	sessionSeen   map[string]int64
+
 	featMu sync.RWMutex
 	feat   Features
 

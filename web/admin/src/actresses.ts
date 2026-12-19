@@ -28,7 +28,7 @@ async function loadActresses(){
     $("asub").textContent = `演员档案 · 共 ${fmtNum(d.total)} 位（按作品数排序）`;
     $("alist").innerHTML = d.items.length ? `<div class="agrid">${d.items.map(a => `
       <div class="acard" data-name="${esc(a.name)}">
-        <div class="av">${a.avatar ? `<img src="${a.avatar}" loading="lazy" onerror="this.parentNode.textContent='${esc((a.name||"?").slice(0,1))}'">` : esc((a.name || "?").slice(0,1))}</div>
+        <div class="av">${a.avatar ? `<img src="${esc(a.avatar)}" loading="lazy" onerror="this.parentNode.textContent='?'">` : esc((a.name || "?").slice(0,1))}</div>
         <div class="an" title="${esc(a.name)}">${esc(a.name)}</div>
         <div class="aw">作品 ${fmtNum(a.work_count)}</div>
       </div>`).join("")}</div>` : '<div class="empty">没有匹配的演员</div>';
