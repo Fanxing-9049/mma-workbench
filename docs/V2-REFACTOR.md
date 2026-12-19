@@ -611,3 +611,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-CJ9Sd7Eu.js` 75.24 kB）。
 - 9216 浏览器回归：ADN-500 影片详情正常（标题、版本 1 个）；《一世独尊》剧集详情正常（标题、12 张卡片）；点单集卡片进入 `#/movie/.../episode/1/1` 且显示媒体源信息；回到 ADN-500 点击播放，播放器打开且标题正确；关闭后 `pmodal` 移除 `show`；`__errs []`。
+
+## Step 38 前台模块化：拆出 episodedetail.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/episodedetail.ts`（174 行）：承接 `renderSeriesRoute` 与剧集首页/季页/单集页渲染。
+- `seriesdetail.ts` 缩到 185 行，保留剧集公共辅助、导航与操作绑定（`seriesBindNav` 改为接收 rerender 回调，不再直接依赖路由渲染）。
+- `moviedetail.ts` 改为从 `episodedetail.ts` 导入 `renderSeriesRoute`；`seriesdetail.ts` 导出 `setSeriesState` 供渲染入口写入当前剧集状态。
+- 依赖方向单向：`episodedetail` → `seriesdetail`，`moviedetail` → `episodedetail` + `seriesdetail`。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BklQjDtD.js` 75.26 kB）。
+- 9216 浏览器回归：《一世独尊》剧集首页正常（标题、12 张卡片）；单集页显示媒体源信息；季页显示 165 行剧集；点击单集收藏后仍在原路由且页面正常；切回 ADN-500 影片详情 `#kbPlay` 正常；`__errs []`。

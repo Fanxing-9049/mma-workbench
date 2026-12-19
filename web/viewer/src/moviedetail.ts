@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api, toast } from "../../shared/src/index";
-import { renderSeriesRoute, clearSeriesState } from "./seriesdetail";
+import { clearSeriesState } from "./seriesdetail";
+import { renderSeriesRoute } from "./episodedetail";
 
 export interface MovieDetailDeps {
   currentMovieId: () => string;
