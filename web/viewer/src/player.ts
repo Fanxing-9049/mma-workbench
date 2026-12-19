@@ -17,7 +17,10 @@ let ENG = localStorage.getItem(ENG_KEY) || "artplayer";
 const ENGS = [["artplayer", "ArtPlayer"], ["dplayer", "DPlayer"], ["native", "原生 video"]];
 function destroyPlayer(){
   const old = CUR; CUR = null;
+  // ArtPlayer 的网页全屏会把播放器节点移动到 body；销毁前必须先退回容器，否则会留下盖住页面的孤儿节点
+  if (old && old.art && old.art.fullscreenWeb){ try { old.art.fullscreenWeb = false; } catch(_){} }
   if (old){ try { old.destroy(); } catch(_){} }
+  document.querySelectorAll("body > .art-video-player").forEach(e => { try { e.remove(); } catch(_){} });
   const box = $("pvideo"); if (box){ box.innerHTML = ""; box.className = ""; }
 }
 function curVideo(){ return CUR && CUR.video ? CUR.video : null; }
@@ -79,6 +82,8 @@ function mountEngine(eng, src, pos, meta){
       customType: { mp4: function(video, url){ video.src = url; } },
     };
     if (sub) artOpts.subtitle = { url: sub.url, type: "vtt", encoding: "utf-8", name: sub.label || "外挂字幕", escape: false };
+    // 不把播放器节点搬到 body：避免移动 <video> 后黑屏，也避免销毁时留下盖住页面的孤儿节点
+    try { if (typeof Artplayer !== "undefined") Artplayer.FULLSCREEN_WEB_IN_BODY = false; } catch(_){}
     const art = new Artplayer(artOpts);
     CUR = { kind: "artplayer", video: art.video, art,
       time: () => art.currentTime, seek: (t) => { try { art.currentTime = t; } catch(_){} },
@@ -363,6 +368,8 @@ export function closePlayer(){
   const m = $("pmodal"); if (!m || !m.classList.contains("show")) return;
   let pr = null;
   if (PLAYER && CUR) pr = sendProgress(false);
+  if (document.fullscreenElement){ try { document.exitFullscreen().catch(()=>{}); } catch(_){} }
+  if (CUR && CUR.art && CUR.art.fullscreenWeb){ try { CUR.art.fullscreenWeb = false; } catch(_){} }
   destroyPlayer();
   exitPlayerLandscape();
   m.classList.remove("show"); PLAYER = null; PL = { items: [], idx: 0, sid: "" }; PENDING = null; LAST_POS = 0;
@@ -622,9 +629,17 @@ export function bindPlayer(){
   });
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
-    if (document.fullscreenElement) return; // 让浏览器先退出全屏，不关闭播放器
+    // 全屏/网页全屏时 Esc 只退出全屏回到小窗口，不关闭播放器
+    if (document.fullscreenElement){
+      try { document.exitFullscreen().catch(()=>{}); } catch(_){}
+      return;
+    }
+    if (CUR && CUR.art && CUR.art.fullscreenWeb){
+      try { CUR.art.fullscreenWeb = false; } catch(_){}
+      return;
+    }
     closeDetail(); closePlayer(); closeExt();
-  });
+  }, true);
   if ($("pdetailBtn")) $("pdetailBtn").onclick = () => {
     if (!PLAYER) return;
     if (PLAYER.kind === "folder") openFolderDetail(PLAYER.lib, PLAYER.rel);

@@ -465,3 +465,19 @@
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-Jc79zOcT.js` 72.12 kB）。
 - `go vet ./...` 通过，`go test ./internal/server` 通过（37.223s）。
 - 9216 实测：点击播放器外背景区域后 `#pmodal` 保持 `pmodal show`；在 01:01:00 派发 `error` 后自动从 3663s 续播并提示“播放中断，已从 01:01:00 继续”；关闭再打开续播到 3672s；页面无 JS 报错。
+
+## Step 27 网页全屏/ESC 卡死与黑屏修正（2026-12-19）
+
+### 问题
+- 播放器进入网页全屏后按 ESC 不返回小窗口；再点全屏/缩小图标无反应，画面黑屏，只能刷新。
+- 根因：ArtPlayer `fullscreenWeb` 默认把 `.art-video-player` 节点移动到 `document.body`。在网页全屏状态下按 ESC 时，旧版全局 Esc 监听先关闭播放器并销毁容器内播放器，移到 body 的全屏节点没有被清理，留下一个全屏孤儿节点盖住整个页面；同时移动 `<video>` 节点本身也容易造成黑屏。
+
+### 修复
+- `Artplayer.FULLSCREEN_WEB_IN_BODY = false`：网页全屏改为留在 `#pvideo` 容器内、用 fixed 定位铺满，不再移动 `<video>`，避免黑屏和孤儿节点。
+- `destroyPlayer` 销毁前先把 `art.fullscreenWeb` 置回 false，并清理 `body > .art-video-player` 残留节点。
+- Esc 监听改为捕获阶段：原生全屏时调用 `exitFullscreen()` 只退出全屏；ArtPlayer 网页全屏时置 `fullscreenWeb=false` 只退回小窗口；只有既非原生全屏也非网页全屏时才关闭播放器。
+- 网页全屏下点返回关闭播放器，同样先退出网页全屏再销毁。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json`、`npm run build -w viewer` 通过。
+- 9216 实测：网页全屏时 `.art-video-player` 仍挂在 `#pvideo` 下（`body > .art-video-player` 为 0），按 Esc 后 `art-fullscreen-web` 消失、`#pmodal` 仍为 `pmodal show`、播放器数量 1；再次点击网页全屏可正常进入；原生全屏按 Esc 回到小窗口后可再次进入；网页全屏下点返回关闭后播放器节点为 0。
