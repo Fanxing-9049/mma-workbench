@@ -749,3 +749,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BJ5sNtll.js` 75.92 kB）。
 - 9216 浏览器回归：ADN-500 打开播放器 `#pmodal.show`、标题正确、`#pfile` 60 个选项、当前索引 20、1 个 video；切到下一项 → 标题 ADN-501、索引 21、仍 1 个 video；点 `#pclose` 关闭后 0 个 video；`window.__errs []`。
+
+## Step 50 前台模块化：拆分 versions（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/versionsinfo.ts`（48 行）：版本/剧集信息定位、剧集徽标与播放器标题。
+- 新增 `web/viewer/src/versionsview.ts`（56 行）：字幕下拉、版本/剧集下拉渲染。
+- 新增 `web/viewer/src/versionswitch.ts`（49 行）：`switchVersion` 切换版本/剧集与重新挂载。
+- `versions.ts` 从 138 行降到 **32 行**，保留 `initVersions` 依赖装配与对外 re-export。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-CyM7l5Sx.js` 76.16 kB）。
+- 9216 浏览器回归：ADN-500 播放器标题正常、徽标「版本 · 默认ADN-500 · 共 1 个版本」、字幕下拉 2 项、切字幕仍 1 个 video；《一世独尊》播放 `ptitle`「一世独尊 · 第1集」、徽标「第1集Season 1 · 共 165 集 · S01E01」、`#pver` 165 个选项、1 个 video；`window.__errs []`。
