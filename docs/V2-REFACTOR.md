@@ -528,3 +528,14 @@
 ### 验证
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CBQJ4WRa.js` 73.37 kB）。
 - 9216 部署后浏览器回归：ADN-500 播放器打开后真实点击底部“全屏”按钮，`document.fullscreenElement` 为 `#pvideo`；按 Esc 退出全屏，`document.fullscreenElement` 为空，`#pmodal` 仍为 `pmodal show`；页面无 JS 报错。
+
+## Step 32 前台模块化：拆出 engine.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/engine.ts`：把播放器引擎层 `destroyPlayer`、`curVideo`、`absTime`、`fmtClock`、`sendProgress`、`transcodeURL`、`mountEngine`、`renderEngines` 从 `player.ts` 抽出。
+- 通过 `initEngine({ getCUR/setCUR, getPLAYER, getRATE, getSUB_IDX, getLAST_POS/setLAST_POS, getPROG_T/setPROG_T, getENG/setENG, playNext })` 注入播放器状态与回调，`engine.ts` 不反向导入 `player.ts`。
+- `player.ts` 从 439 行降到 287 行；`engine.ts` 约 180 行。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CQcLNA2i.js` 74.11 kB）。
+- 9216 部署后浏览器回归：ADN-500 播放器打开正常，ArtPlayer 1 个；切换到“原生 video”后 `#pnative` 出现、ArtPlayer 节点为 0；切回 ArtPlayer 后播放器恢复 1 个；页面无 JS 报错。
