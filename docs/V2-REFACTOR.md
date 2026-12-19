@@ -772,3 +772,13 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-Clf1B2H6.js` 76.18 kB）。
 - 9216 浏览器回归：首页最新入库 20 张卡片、标签「近一周新入库 11,076 部」；Hero 标题「大山雀副菌」；8 条轮播；点首张卡片跳 `#/movie/263d0605547c9abaab23f6bf3fa59766d92199f5`，详情 `#kbPlay` 正常；`window.__errs []`。
+
+## Step 52 前台模块化：拆分 detail（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/detailcommon.ts`（30 行）：文件夹库详情公共填充（标题、副标题、海报/背景、元信息、标签、简介、版本列表、路径）。
+- `detail.ts` 从 120 行降到 **93 行**，保留 `openDetail`、`openFolderDetail`、`closeDetail`、`playDetailVersion` 与初始化；`fillDetailCommon(d, playDetailVersion)` 通过回调绑定版本播放。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DYZxtWnT.js` 76.18 kB）。
+- 9216 浏览器回归：ADN-500 播放器就绪后点 `#pdetailBtn` → `#dmodal.show`、标题正确、1 个 `.dver`、7 行元信息、路径正确；点详情里的版本「播放」→ 详情关闭、`#pmodal.show`、1 个 video；`window.__errs []`。
