@@ -680,3 +680,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-DM_cNCKx.js` 75.43 kB）。
 - 9216 浏览器回归：`#/lib/国漫` 加载 60 张卡片，`#libSub`「81 部 · 已加载 60 部 · Emby 库」，面包屑「首页 / 国漫」；点首张《一世独尊》→ `#/movie/65c5e0fb2b15e2347fa8a6b2d5c0bb645697ba8d`，剧集页 `.se-wrap` 与标题正常；返回后点「加载更多」→ 81 张、`#libSub`「81 部 · 已加载 81 部 · Emby 库」；`__errs []`。
+
+## Step 44 前台模块化：拆出 enginecore.ts 与 enginemount.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/enginecore.ts`（59 行）：引擎依赖注入（`initEngine/getDeps`）、`destroyPlayer/curVideo/absTime/fmtClock/sendProgress/transcodeURL`。
+- 新增 `web/viewer/src/enginemount.ts`（119 行）：`mountEngine`、ArtPlayer/DPlayer/原生 video 初始化、字幕、进度恢复、`timeupdate/ended/error` 事件与转码回退。
+- `engine.ts` 从 187 行降到 **23 行**，只保留播放器切换 `renderEngines` 与对外 re-export，API 不变。
+- 修复拆分中 `renderEngines` 漏引入 `absTime` 导致的 `ReferenceError`。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-Da3LSCho.js` 75.47 kB）。
+- 9216 浏览器回归：ADN-500 播放器正常；播放器按钮 `ArtPlayer,DPlayer,原生 video`；切「原生 video」→ `#pnative` 存在、1 个 video；切回 ArtPlayer → `.art-video-player` 存在、1 个 video；`window.__errs []`。
