@@ -658,3 +658,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-C4p4jKfb.js` 75.36 kB）。
 - 9216 浏览器回归：首页 8 条轮播；最新入库 20 张卡片、标签「近一周新入库 11,076 部」；Hero 标题「大山雀副菌」；点击最新入库首张卡片跳到 `#/movie/263d0605547c9abaab23f6bf3fa59766d92199f5`，详情页 `#kbPlay` 正常、标题「大山雀副菌」；`__errs []`。
+
+## Step 42 前台模块化：拆出 router.ts 与 realtime.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/router.ts`（58 行）：`PAGES` 路由表、`currentPage/currentMovieRoute/currentMovieId/currentLib/currentSearchTerm`、`route`、后台路径重定向、导航点击与 `hashchange` 绑定、能力版本 `CAP`。
+- 新增 `web/viewer/src/realtime.ts`（29 行）：`initRealtime` SSE 订阅与 700ms 防抖刷新逻辑。
+- `shell.ts` 从 248 行降到 **169 行**，保留登录、主题、搜索弹层、自定义滚动条、顶栏磁盘、`ensureLibs`、`startRail`；通过 re-export 保持对 `main.ts` 的对外 API 不变。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DeEXhPYy.js` 75.36 kB）。
+- 9216 浏览器回归：登录后首页最新入库 20 张卡片、面包屑「首页」；点导航「收藏」→ `#/favorites`、面包屑「收藏」、`#favSub`「1 部收藏」；点搜索按钮弹层打开，回车搜索 `ADN-500` → `#/search/ADN-500`、面包屑「搜索」；`__errs []`。

@@ -1,25 +1,11 @@
 // @ts-nocheck
-import { $, esc, fmtBytes, api } from "../../shared/src/index";
-import { renderMovie, renderSearch } from "./series";
-import { renderLib } from "./library";
-import { renderOverview, renderFavorites, renderContinue } from "./overview";
+import { $, fmtBytes, api } from "../../shared/src/index";
+import { currentSearchTerm } from "./router";
 
 /* ================= state ================= */
 let CFG = null;
-let CAP = {mdc:true, emby:true, version:""};
 let LIBS = null;
-export function getCap(){ return CAP; }
-export function setCap(v){ CAP = v; }
 export function setCfg(v){ CFG = v; }
-
-const PAGES = {
-  overview: ["", "首页", renderOverview],
-  favorites:["", "收藏", renderFavorites],
-  continue: ["", "继续播放", renderContinue],
-  lib:      ["首页", "媒体库", renderLib],
-  movie:    ["", "详情", renderMovie],
-  search:   ["", "搜索", renderSearch],
-};
 
 /* ================= base helpers ================= */
 /* ---------- 服务端登录 ---------- */
@@ -61,47 +47,7 @@ function applyTheme(){
 if (_mq.addEventListener) _mq.addEventListener("change", () => { if (THM === "system") applyTheme(); });
 applyTheme();
 
-/* ================= router ================= */
-export function currentPage(){ const h = (location.hash || "#/overview").replace(/^#\/?/, ""); if (h.startsWith("lib/")) return "lib"; if (h.startsWith("movie/")) return "movie"; if (h.startsWith("search/")) return "search"; return PAGES[h] ? h : "overview"; }
-export function currentMovieRoute(){
-  const h = (location.hash || "").replace(/^#\/?/, "");
-  if (!h.startsWith("movie/")) return { id:"", view:"home", season:null, episode:null };
-  const parts = h.slice(6).split("/");
-  let id = parts[0] || "";
-  try { id = decodeURIComponent(id); } catch(e){}
-  if (parts[1] === "season" && parts[2] !== undefined && parts[2] !== ""){
-    const s = parseInt(parts[2], 10);
-    if (!isNaN(s)) return { id, view:"season", season:s, episode:null };
-  }
-  if (parts[1] === "episode" && parts[2] !== undefined && parts[3] !== undefined){
-    const s = parseInt(parts[2], 10), e = parseInt(parts[3], 10);
-    if (!isNaN(s) && !isNaN(e)) return { id, view:"episode", season:s, episode:e };
-  }
-  return { id, view:"home", season:null, episode:null };
-}
-export function currentMovieId(){ return currentMovieRoute().id; }
-export function currentLib(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("lib/")) return ""; try { return decodeURIComponent(h.slice(4)); } catch(e){ return ""; } }
-export function currentSearchTerm(){ const h = (location.hash || "").replace(/^#\/?/, ""); if (!h.startsWith("search/")) return ""; try { return decodeURIComponent(h.slice(7)); } catch(e){ return ""; } }
-const ADMIN_REDIRECT = { emby: "emby", mdc: "mdc", tasks: "tasks", actresses: "actresses", data: "data", settings: "settings", logs: "logs", gaps: "gaps", history: "history" };
-function applyCapabilities(){
-  if ($("ver") && CAP.version) $("ver").textContent = "v" + CAP.version;
-}
-export function route(){
-  const raw = (location.hash || "#/overview").replace(/^#\/?/, "").split("/")[0];
-  if (ADMIN_REDIRECT[raw]){ location.replace("/admin#/" + ADMIN_REDIRECT[raw]); return; }
-  const pg = currentPage();
-  document.body.classList.toggle("pg-overview", pg === "overview");
-  document.body.classList.toggle("pg-movie", pg === "movie");
-  document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
-  const meta = PAGES[pg];
-  const mlabel = pg === "lib" ? (currentLib() || "媒体库") : meta[1];
-  $("crumb").innerHTML = meta[0] ? `${meta[0]} / <b>${esc(mlabel)}</b>` : `<b>${esc(mlabel)}</b>`;
-  window.scrollTo(0, 0);
-  meta[2]();
-}
-document.querySelectorAll(".sitem").forEach(s => s.onclick = () => { location.hash = "#/" + s.dataset.page; });
 if ($("thm")) $("thm").onchange = e => { THM = e.target.value; localStorage.setItem(THM_KEY, THM); applyTheme(); };
-window.addEventListener("hashchange", route);
 const _nsb = $("navSearchBtn"), _nsp = $("searchPop"), _nsi = $("navSearchInput");
 function closeSearchPop(){ if(_nsp) _nsp.classList.remove("open"); if(_nsb) _nsb.classList.remove("open"); }
 if (_nsb && _nsp && _nsi){
@@ -124,7 +70,6 @@ if (_nsb && _nsp && _nsi){
     if (!_nsp.contains(e.target) && !_nsb.contains(e.target)) closeSearchPop();
   });
 }
-
 /* ================= custom page scrollbar ================= */
 const _ps = $("pageScroll"), _pst = $("pageScrollThumb");
 let _psDrag = false, _psStartY = 0, _psStartTop = 0, _psThumbH = 0;
@@ -181,7 +126,6 @@ if (_ps && _pst){
   }
   setTimeout(psUpdate, 300);
 }
-
 /* ================= topbar disk ================= */
 export function renderTopDisk(){
   const disks = (CFG && CFG.disks) || [];
@@ -190,7 +134,6 @@ export function renderTopDisk(){
   const pct = d.total ? Math.round(d.used / d.total * 100) : 0;
   $("topdisk").innerHTML = `<span>存储空间管理</span><span class="pill">已用 ${pct}% · 剩余 ${fmtBytes(d.free)}</span>`;
 }
-
 /* ================= 概览 ================= */
 export async function ensureLibs(){
   if (LIBS) return LIBS;
@@ -222,27 +165,5 @@ export function startRail(track){
   return { nudge, update };
 }
 
-/* ================= 实时更新（SSE） ================= */
-let _rtTimer = null;
-export function initRealtime(){
-  if (!window.EventSource) return;
-  let es;
-  try { es = new EventSource("/api/events"); } catch(e){ return; }
-  es.addEventListener("item", ev => {
-    let d = {};
-    try { d = JSON.parse((ev && ev.data) || "{}"); } catch(e){}
-    const pg = currentPage();
-    clearTimeout(_rtTimer);
-    _rtTimer = setTimeout(() => {
-      const sy = window.scrollY;
-      if (pg === "overview"){
-        renderOverview().then(() => window.scrollTo(0, sy));
-      } else if (pg === "lib"){
-        if (!d.lib || d.lib === currentLib()) renderLib().then(() => window.scrollTo(0, sy));
-      } else if (pg === "movie"){
-        if (d.id === currentMovieId() || d.action === "removed") renderMovie();
-      }
-    }, 700);
-  });
-}
-/* PWA：注册 Service Worker（仅 https 或 localhost 生效，局域网 http 下浏览器会跳过，不影响使用） */
+export { getCap, setCap, currentPage, currentMovieRoute, currentMovieId, currentLib, currentSearchTerm, route } from "./router";
+export { initRealtime } from "./realtime";
