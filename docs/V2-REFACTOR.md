@@ -669,3 +669,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-DeEXhPYy.js` 75.36 kB）。
 - 9216 浏览器回归：登录后首页最新入库 20 张卡片、面包屑「首页」；点导航「收藏」→ `#/favorites`、面包屑「收藏」、`#favSub`「1 部收藏」；点搜索按钮弹层打开，回车搜索 `ADN-500` → `#/search/ADN-500`、面包屑「搜索」；`__errs []`。
+
+## Step 43 前台模块化：拆出 libcard.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/libcard.ts`（98 行）：媒体库卡片渲染（`libCardTitle/libCardAttrs/libCardFields/libCardDate/libCardHome/libCardEmby/libCardForLib`）、通用 `libCard`、卡片样式切换（`libStyleSync/libStyleSet`）。
+- `library.ts` 从 192 行降到 **112 行**，保留媒体库页骨架、`LIBSTATE/LIBCACHE`、分页加载、滚动加载、文件夹/详情点击与缓存恢复。
+- `libcard.ts` 通过 `initLibCard({getCap,getState})` 注入依赖，不反向导入 `library.ts`；`library.ts` 重新导出 `libCard` 供 `favorites/continue/series` 使用。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DM_cNCKx.js` 75.43 kB）。
+- 9216 浏览器回归：`#/lib/国漫` 加载 60 张卡片，`#libSub`「81 部 · 已加载 60 部 · Emby 库」，面包屑「首页 / 国漫」；点首张《一世独尊》→ `#/movie/65c5e0fb2b15e2347fa8a6b2d5c0bb645697ba8d`，剧集页 `.se-wrap` 与标题正常；返回后点「加载更多」→ 81 张、`#libSub`「81 部 · 已加载 81 部 · Emby 库」；`__errs []`。
