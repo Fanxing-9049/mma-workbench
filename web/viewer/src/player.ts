@@ -10,23 +10,42 @@ export function initPlayer(d: PlayerDeps): void {
 }
 
 let CUR = null, PLAYER = null, PROG_T = 0, RATE = 1, SUB_IDX = 0;
+let LAST_POS = 0;
 let PL = { items: [], idx: 0, sid: "" };
 const ENG_KEY = "mma_engine";
 let ENG = localStorage.getItem(ENG_KEY) || "artplayer";
 const ENGS = [["artplayer", "ArtPlayer"], ["dplayer", "DPlayer"], ["native", "原生 video"]];
 function destroyPlayer(){
-  if (CUR){ try { CUR.destroy(); } catch(_){} CUR = null; }
+  const old = CUR; CUR = null;
+  if (old){ try { old.destroy(); } catch(_){} }
   const box = $("pvideo"); if (box){ box.innerHTML = ""; box.className = ""; }
 }
 function curVideo(){ return CUR && CUR.video ? CUR.video : null; }
+function absTime(){
+  if (!CUR) return 0;
+  const v = curVideo();
+  const raw = (typeof CUR.time === "function") ? CUR.time() : (v ? v.currentTime : 0);
+  const n = Number(raw);
+  return (isFinite(n) ? n : 0) + ((PLAYER && PLAYER._t0) || 0);
+}
+function fmtClock(sec){
+  sec = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  return (h > 0 ? String(h).padStart(2, "0") + ":" : "") + String(m).padStart(2, "0") + ":" + String(ss).padStart(2, "0");
+}
 function sendProgress(stopped){
   if (!PLAYER || !CUR) return;
   if (PLAYER.kind === "folder") return;
   const v = curVideo() || {};
-  const t = (typeof CUR.time === "function") ? CUR.time() : (v.currentTime || 0);
-  const ticks = Math.round(((t || 0) + (PLAYER._t0 || 0)) * 1e7);
-  const dur = Number(v.duration);
-  const durTicks = (isFinite(dur) && dur > 0) ? Math.round(dur * 1e7) : 0;
+  const ticks = Math.round(absTime() * 1e7);
+  let durTicks = 0;
+  const pd = Number(PLAYER.duration_ticks);
+  if (isFinite(pd) && pd > 0){
+    durTicks = Math.round(pd);
+  } else {
+    const dur = Number(v.duration);
+    durTicks = (isFinite(dur) && dur > 0) ? Math.round(dur * 1e7) : 0;
+  }
   return fetch("/api/emby/progress", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id:PLAYER.id, ver:PLAYER.ver || "", msid:PLAYER.msid, session:PLAYER.session, ticks, duration_ticks: durTicks, stopped: !!stopped, paused: !!(v && v.paused) }) }).catch(() => {});
 }
 function transcodeURL(meta, start){
@@ -40,9 +59,15 @@ function transcodeURL(meta, start){
 }
 function mountEngine(eng, src, pos, meta){
   const box = $("pvideo");
+  // 切换/恢复前退出全屏，避免旧播放器被销毁后浏览器停留在 fullscreen 状态
+  if (document.fullscreenElement){ try { document.exitFullscreen().catch(()=>{}); } catch(_){} }
+  const pm = $("pmodal"); if (pm) pm.classList.remove("landscape-fs");
   destroyPlayer();
   const transcoded = !!(meta && meta.__transcoding);
-  if (PLAYER) PLAYER._t0 = transcoded ? pos : 0;
+  const absPos = Number(pos) || 0;
+  const enginePos = transcoded ? 0 : absPos;
+  if (PLAYER) PLAYER._t0 = transcoded ? absPos : 0;
+  LAST_POS = absPos;
   const subs = (meta && meta.subtitles) || [];
   const sub = (SUB_IDX >= 0 && subs[SUB_IDX]) ? subs[SUB_IDX] : null;
   if (eng === "artplayer" && typeof Artplayer !== "undefined"){
@@ -58,7 +83,7 @@ function mountEngine(eng, src, pos, meta){
     CUR = { kind: "artplayer", video: art.video, art,
       time: () => art.currentTime, seek: (t) => { try { art.currentTime = t; } catch(_){} },
       rate: (r) => { try { art.playbackRate = r; } catch(_){} }, destroy: () => art.destroy() };
-    art.on("ready", () => { if (pos > 1 && (!art.duration || pos < art.duration - 5)) CUR.seek(pos); CUR.rate(RATE); });
+    art.on("ready", () => { try { if (CUR) CUR.rate(RATE); } catch(_){} });
   } else if (eng === "dplayer" && typeof DPlayer !== "undefined"){
     const dpOpts = { container: box, autoplay: true, theme: "#4c8dff", video: { url: src, pic: "" }, danmaku: false };
     if (sub) dpOpts.subtitle = { url: sub.url, type: "webvtt" };
@@ -66,18 +91,8 @@ function mountEngine(eng, src, pos, meta){
     CUR = { kind: "dplayer", video: dp.video, dp,
       time: () => dp.video.currentTime, seek: (t) => { try { dp.seek(t); } catch(_){} },
       rate: (r) => { try { dp.video.playbackRate = r; } catch(_){} }, destroy: () => dp.destroy() };
-    if (pos > 1){
-      let seeked = false;
-      const trySeek = () => {
-        if (seeked) return;
-        const v = dp.video; if (!v || !v.duration) return;
-        seeked = true;
-        if (pos < v.duration - 5) CUR.seek(pos);
-      };
-      dp.on("loadedmetadata", trySeek); dp.on("canplay", trySeek);
-    }
     if (sub && dp.subtitle && typeof dp.subtitle.show === "function"){ try { dp.subtitle.show(); } catch(_){} }
-    CUR.rate(RATE);
+    try { CUR.rate(RATE); } catch(_){}
   } else {
     box.innerHTML = '<video id="pnative" controls autoplay playsinline preload="auto" style="display:block;width:100%;height:min(68vh,calc(92vw*0.5625));background:#000"></video>';
     const v = $("pnative"); v.src = src;
@@ -87,12 +102,30 @@ function mountEngine(eng, src, pos, meta){
       rate: (r) => { try { v.playbackRate = r; } catch(_){} },
       destroy: () => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch(_){} } };
     if (sub && v.textTracks && v.textTracks[0]){ try { v.textTracks[0].mode = "showing"; } catch(_){} }
-    v.addEventListener("loadedmetadata", () => { if (sub && v.textTracks && v.textTracks[0]){ try { v.textTracks[0].mode = "showing"; } catch(_){} } if (pos > 1 && (!v.duration || pos < v.duration - 5)) CUR.seek(pos); CUR.rate(RATE); });
+    v.addEventListener("loadedmetadata", () => { if (sub && v.textTracks && v.textTracks[0]){ try { v.textTracks[0].mode = "showing"; } catch(_){} } });
   }
   const v = curVideo();
   if (!v) return;
+  // 只恢复一次：防止媒体重新加载/元数据再次触发时把进度拉回初始位置
+  let resumed = false;
+  const tryResume = () => {
+    if (resumed || !CUR || CUR.video !== v) return;
+    const d = Number(v.duration);
+    if (!isFinite(d) || d <= 0) return;
+    resumed = true;
+    if (enginePos > 1 && enginePos < d - 5){ try { CUR.seek(enginePos); } catch(_){} }
+    try { CUR.rate(RATE); } catch(_){}
+  };
+  v.addEventListener("loadedmetadata", tryResume);
+  v.addEventListener("canplay", tryResume);
+  if (v.readyState >= 1) tryResume();
   v.addEventListener("timeupdate", () => {
     if (!CUR || CUR.video !== v || !PLAYER) return;
+    const a = absTime();
+    if (isFinite(a) && a > 0){
+      LAST_POS = a;
+      if (PLAYER.__recover && a > (Number(PLAYER.__recoverFrom) || 0) + 10) PLAYER.__recover = 0;
+    }
     const now = Date.now(); if (now - PROG_T < 10000) return; PROG_T = now;
     sendProgress(false);
   });
@@ -103,8 +136,19 @@ function mountEngine(eng, src, pos, meta){
   });
   v.addEventListener("error", () => {
     if (!CUR || CUR.video !== v) return;
+    const cur = absTime();
+    const t = (isFinite(cur) && cur > 1) ? cur : LAST_POS;
     if (!transcoded && PLAYER){
-      const t = (typeof CUR.time === "function") ? CUR.time() : 0;
+      const tries = Number(PLAYER.__recover || 0);
+      if (tries < 1){
+        PLAYER.__recover = tries + 1;
+        PLAYER.__recoverFrom = t;
+        toast("播放中断，已从 " + fmtClock(t) + " 继续");
+        mountEngine(ENG, PLAYER.src, t, PLAYER);
+        return;
+      }
+      PLAYER.__recover = tries + 1;
+      PLAYER.__recoverFrom = t;
       toast("当前浏览器不支持该编码，切换 ffmpeg 转码");
       const m2 = Object.assign({}, meta || {}, { __transcoding: true });
       mountEngine(ENG, transcodeURL(meta, t), t, m2);
@@ -117,6 +161,7 @@ function mountEngine(eng, src, pos, meta){
     meta && meta.width ? meta.width + "×" + meta.height : ""].filter(Boolean).join(" · ");
   $("pfoot").textContent = foot + (transcoded ? (foot ? " · " : "") + "ffmpeg 转码" : "");
 }
+
 function renderEngines(){
   const box = $("pengines"); if (!box) return;
   box.innerHTML = `<span style="font-size:11.5px;color:var(--dim2);align-self:center;margin-right:2px">播放器</span>` +
@@ -124,7 +169,7 @@ function renderEngines(){
   box.querySelectorAll("[data-eng]").forEach(b => b.onclick = () => {
     ENG = b.dataset.eng; localStorage.setItem(ENG_KEY, ENG);
     renderEngines();
-    if (PLAYER) mountEngine(ENG, PLAYER.src, CUR ? CUR.time() : 0, PLAYER);
+    if (PLAYER) mountEngine(ENG, PLAYER.src, absTime(), PLAYER);
   });
 }
 async function playNext(){
@@ -170,7 +215,7 @@ function renderSubs(){
   if (!subs.length){ sel.style.display = "none"; sel.innerHTML = ""; return; }
   sel.style.display = "inline-block";
   sel.innerHTML = `<option value="-1" ${SUB_IDX < 0 ? "selected" : ""}>字幕：关闭</option>` + subs.map((s, i) => `<option value="${i}" ${i === SUB_IDX ? "selected" : ""}>字幕：${esc(s.label || s.file || "外挂字幕")}</option>`).join("");
-  sel.onchange = () => { SUB_IDX = +sel.value; if (PLAYER) mountEngine(ENG, PLAYER.src, CUR ? CUR.time() : 0, PLAYER); };
+  sel.onchange = () => { SUB_IDX = +sel.value; if (PLAYER) mountEngine(ENG, PLAYER.src, absTime(), PLAYER); };
 }
 function playerVersionInfo(){
   const vs = (PLAYER && PLAYER.versions) || [];
@@ -236,13 +281,15 @@ function renderVersions(){
 }
 async function switchVersion(v){
   if (!PLAYER) return;
-  const t = CUR ? CUR.time() : 0;
+  const t = absTime();
+  const wasEpisode = !!PLAYER.episode_mode;
+  const startAt = wasEpisode ? 0 : t;
   if (PLAYER.kind === "folder"){
     try {
       const d = await api(`/api/lib/play?lib=${encodeURIComponent(PLAYER.lib)}&rel=${encodeURIComponent(PLAYER.rel)}&ver=${encodeURIComponent(v.file || "")}`);
       PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = v.file || "";
       SUB_IDX = 0; renderVersions(); renderSubs();
-      mountEngine(ENG, d.src, t > 1 ? t : d.position_ticks / 1e7, d);
+      mountEngine(ENG, d.src, startAt > 1 ? startAt : d.position_ticks / 1e7, d);
       toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
     } catch(e){ toast("切换版本失败：" + e.message, true); }
     return;
@@ -255,7 +302,7 @@ async function switchVersion(v){
     const d = await api("/api/emby/play?id=" + encodeURIComponent(id) + (vf ? "&ver=" + encodeURIComponent(vf) : ""));
     PLAYER = d; PLAYER.baseId = baseId; PLAYER.ver = vf;
     SUB_IDX = 0; renderVersions(); renderSubs();
-    mountEngine(ENG, d.src, t > 1 ? t : d.position_ticks / 1e7, d);
+    mountEngine(ENG, d.src, startAt > 1 ? startAt : d.position_ticks / 1e7, d);
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
     toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
   } catch(e){ toast("切换版本失败：" + e.message, true); }
@@ -318,7 +365,7 @@ export function closePlayer(){
   if (PLAYER && CUR) pr = sendProgress(false);
   destroyPlayer();
   exitPlayerLandscape();
-  m.classList.remove("show"); PLAYER = null; PL = { items: [], idx: 0, sid: "" }; PENDING = null;
+  m.classList.remove("show"); PLAYER = null; PL = { items: [], idx: 0, sid: "" }; PENDING = null; LAST_POS = 0;
   const refresh = () => { if (window.__mmaRefreshContinue) window.__mmaRefreshContinue(); };
   if (pr && pr.finally) pr.finally(() => setTimeout(refresh, 200)); else setTimeout(refresh, 300);
 }
@@ -520,9 +567,9 @@ function exitPlayerLandscape(){
 document.addEventListener("fullscreenchange", () => {
   const m = $("pmodal");
   if (document.fullscreenElement){
-    if (m && m.classList.contains("show")){
+    if (m && m.classList.contains("show") && isMobileUI()){
       m.classList.add("landscape-fs");
-      if (isMobileUI()) lockPlayerLandscape();
+      lockPlayerLandscape();
     }
   } else if (m){
     m.classList.remove("landscape-fs");
@@ -552,7 +599,7 @@ function openExt(){
 }
 export function bindPlayer(){
   const m = $("pmodal");
-  if (m) m.addEventListener("click", e => { if (e.target === m) closePlayer(); });
+  // 播放器不响应点击背景关闭：避免播放中误触直接退出，关闭走返回按钮或 Esc
   if ($("pclose")) $("pclose").onclick = closePlayer;
   const dm = $("dmodal");
   if (dm) dm.addEventListener("click", e => { if (e.target === dm) closeDetail(); });
@@ -573,7 +620,11 @@ export function bindPlayer(){
     try { location.href = extScheme(kind, url); } catch(_){}
     setTimeout(closeExt, 600);
   });
-  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closeDetail(); closePlayer(); closeExt(); } });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (document.fullscreenElement) return; // 让浏览器先退出全屏，不关闭播放器
+    closeDetail(); closePlayer(); closeExt();
+  });
   if ($("pdetailBtn")) $("pdetailBtn").onclick = () => {
     if (!PLAYER) return;
     if (PLAYER.kind === "folder") openFolderDetail(PLAYER.lib, PLAYER.rel);

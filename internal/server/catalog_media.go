@@ -653,7 +653,7 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		"ok": true, "id": pub, "name": mapStr(it, "title"), "lib": mapStr(it, "lib"), "src": src,
 		"codec": vcodec, "acodec": acodec, "codec_tag": tag,
 		"width": playW, "height": playH,
-		"container": playContainer, "duration_ms": pr.DurationMs, "duration_ticks": int64(0), "position_ticks": pos * 10000,
+		"container": playContainer, "duration_ms": pr.DurationMs, "duration_ticks": pr.DurationMs * 10000, "position_ticks": pos * 10000,
 		"file": filepath.Base(hostFile), "versions": versions, "episode_mode": episodeMode, "offline": true, "subtitles": subsOut,
 		"num": selNum, "version_tag": selTag, "poster": selPoster, "poster_scope": selScope,
 	}, nil

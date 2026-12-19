@@ -447,3 +447,21 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-B7LA7jAl.js` 71.29 kB），`tsc --noEmit -p viewer/tsconfig.json` 无报错。
 - 9216 部署后浏览器回归：首页正常（32 个链接、Hero/继续播放/rail 渲染）、媒体库 A 页 `20,269 部 · 已加载 60 部` 且 `#libGrid .lcard` 60 张、搜索 ADN-500 1 张卡片并点击进入详情正常；页面无 JS 报错。
+
+## Step 26 播放器稳定性与交互修正（2026-12-19）
+
+### 问题
+- 播放中途偶发回到开头，进度条停在旧位置，最大化/缩小和返回按钮无响应，只能刷新。
+- 非全屏时点击播放器外的背景区域会立即关闭播放器。
+
+### 原因与修复
+- **中途错误恢复从 0 重开**：原 `error` 处理直接取 `CUR.time()`，媒体错误时浏览器可能已把 `currentTime` 重置为 0，导致从 0 转码重开。现在用 `LAST_POS` 记录最近有效绝对播放位置（含转码偏移），错误时从该位置续播；先重试原直链一次，再失败才回退 ffmpeg 转码。
+- **全屏状态残留**：切换/恢复播放器前先退出全屏并移除 `landscape-fs`，避免旧播放器被销毁后浏览器/弹层卡在全屏；`fullscreenchange` 只在移动端加 `landscape-fs`，桌面端不再把弹层改成固定全屏布局；补 `#pvideo:fullscreen` 尺寸规则。Esc 在全屏时只退出全屏，不再同时关闭播放器。
+- **进度条/续播位置错乱**：媒体元数据多次触发时只恢复一次，避免 `loadedmetadata`/`ready` 把进度反复拉回初始位置；`sendProgress` 统一用绝对时间，并优先使用 `PLAYER.duration_ticks`（catalog 播放响应补上 `duration_ms*10000`），避免转码流用剩余时长误判“已播完”而清掉进度。
+- **自动下一集继承旧时间**：`switchVersion` 在剧集模式下不再把上一集播放位置带到下一集；只有切换同一作品的不同版本才保留当前时间。
+- **点击背景误关闭**：移除 `#pmodal` 背景点击关闭监听，播放器只能通过返回按钮或 Esc 关闭。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-Jc79zOcT.js` 72.12 kB）。
+- `go vet ./...` 通过，`go test ./internal/server` 通过（37.223s）。
+- 9216 实测：点击播放器外背景区域后 `#pmodal` 保持 `pmodal show`；在 01:01:00 派发 `error` 后自动从 3663s 续播并提示“播放中断，已从 01:01:00 继续”；关闭再打开续播到 3672s；页面无 JS 报错。

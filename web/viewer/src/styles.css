@@ -303,6 +303,9 @@
   /* ---------- ArtPlayer ---------- */
   .pvid #pvideo{width:100%;height:min(74vh,calc(94vw*0.5625));min-height:240px}
   .pvid #pvideo .art-video-player{background:#000}
+  #pvideo:fullscreen{width:100vw!important;height:100vh!important;min-height:0!important;background:#000}
+  #pvideo:fullscreen .art-video-player,#pvideo:fullscreen .dplayer{width:100%!important;height:100%!important}
+  #pvideo:fullscreen video{width:100%!important;height:100%!important;object-fit:contain;background:#000}
   /* ---------- MDC detail modal ---------- */
   .pbox.mdb{width:min(1120px,96vw)}
   .mdbd{padding:14px 16px;overflow:auto;max-height:78vh}
