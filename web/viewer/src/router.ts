@@ -54,5 +54,9 @@ export function route(){
   window.scrollTo(0, 0);
   meta[2]();
 }
-document.querySelectorAll(".sitem").forEach(s => s.onclick = () => { location.hash = "#/" + s.dataset.page; });
+document.querySelectorAll(".sitem").forEach(s => s.onclick = () => {
+  const h = "#/" + s.dataset.page;
+  if ((location.hash || "#/overview") === h) route();
+  else location.hash = h;
+});
 window.addEventListener("hashchange", route);

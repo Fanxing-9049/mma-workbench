@@ -36,8 +36,8 @@ bindPlayer();
     const cap = await api("/api/capabilities");
     setCap(Object.assign({ mdc:true, emby:true }, cap));
   } catch(e){}
-  await api("/api/config").then(d => { setCfg(d); }).catch(() => {});
-  renderTopDisk();
+  // 配置只用于顶部磁盘条，不阻塞首页渲染；/api/config 偶发慢查询时首页仍可立即出内容
+  api("/api/config").then(d => { setCfg(d); renderTopDisk(); }).catch(() => {});
   route();
   initRealtime();
 })();

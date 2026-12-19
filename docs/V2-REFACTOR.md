@@ -823,3 +823,24 @@
 - 点击网页全屏：`.art-fullscreen-web` 生效，播放器父节点仍是 `#adPlayer`（未被搬到 body）。
 - 第一次 Esc：退出网页全屏，弹层保持打开；第二次 Esc：关闭弹层并销毁播放器。
 - `window.__errs []`。
+
+## 首页轮播加载/播放结束返回刷新修复（2026-12-20）
+
+### 问题
+- 首页各库轮播依赖 `IntersectionObserver` 懒加载，快速滚动或回到首页时部分库一直停在「加载中…」。
+- 启动流程 `await /api/config` 后才 `route()`；该接口偶发慢查询（实测 3.8–14s）会把整个首页渲染拖住。
+- 播放器是从首页打开的弹层，URL 一直停在 `#/overview`；播放结束点「首页」时 hash 未变化，不会触发 `route()`，页面不刷新；关闭播放器也只刷新「继续播放」一条 rail。
+
+### 改动
+- `web/viewer/src/homerail.ts`：首页「继续播放 / 最新入库 / 所有库轮播」改为并发直接加载，去掉 `IntersectionObserver` 懒加载，避免卡在「加载中…」。
+- `web/viewer/src/main.ts`：`/api/config` 改为后台加载，仅用于顶部磁盘条，不再阻塞 `route()` 首屏渲染。
+- `web/viewer/src/home.ts`：暴露 `window.__mmaRefreshHome()`，在首页当前页重新渲染并恢复滚动位置。
+- `web/viewer/src/playlist.ts`：`closePlayer()` 关闭后优先调用 `__mmaRefreshHome()`，让首页全部 rail 立即刷新。
+- `web/viewer/src/router.ts`：导航点击当前相同 hash 时也主动调用 `route()`，解决在首页点「首页」不刷新的问题。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-D2t8_aol.js` 76.39 kB）。
+- 9216 桌面视口 1440×900 首屏 1.5s 内 Hero/继续播放/最新入库/8 个库 rail 全部出卡片，`加载中…` 计数 0；8 个库各 20 张卡。
+- 在首页再次点击「首页」：`/api/home/*` 请求数 11 → 22，所有 rail 重新加载完成，无残留「加载中…」。
+- 从详情页点「首页」：`/api/home/*` 请求数 11 → 22，首页立即刷新。
+- 手动调用 `window.__mmaRefreshHome()`：`/api/home/*` 请求数 22 → 33，8 个库 rail 各 20 张卡。

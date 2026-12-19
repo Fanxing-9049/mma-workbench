@@ -51,4 +51,10 @@ export async function renderOverview(){
     renderKkbHero(rails);
     startHomeRails(c, hr);
   }
+  window.__mmaRefreshHome = async () => {
+    if (deps.currentPage() !== "overview") return;
+    const sy = window.scrollY;
+    await renderOverview();
+    window.scrollTo(0, sy);
+  };
 }

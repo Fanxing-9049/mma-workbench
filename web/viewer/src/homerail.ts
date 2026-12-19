@@ -44,33 +44,21 @@ export function startHomeRails(c, hr): void {
         }
         return r;
       };
-      await window.__mmaRefreshContinue();
-      const latestRes = await loadRail($("railLatest"), "/api/home/latest?limit=20", "");
-      const latestWrap = $("railLatest");
-      if (latestWrap){
-        const sub = latestWrap.querySelector(".railhead span");
-        const n = latestRes && latestRes.total != null ? latestRes.total : latestWrap.querySelectorAll(".rpost").length;
-        const label = latestRes && latestRes.scope === "week" ? "近一周新入库" : "今日新入库";
-        if (sub) sub.textContent = `${label} ${fmtNum(n)} 部`;
-      }
-      const lazyRail = async (wrap, lib) => {
-        if (!wrap || wrap.dataset.loaded) return;
-        wrap.dataset.loaded = "1";
-        await loadRail(wrap, `/api/home/lib_latest?lib=${encodeURIComponent(lib)}&limit=20`, lib);
-      };
+      const pContinue = window.__mmaRefreshContinue();
+      const pLatest = loadRail($("railLatest"), "/api/home/latest?limit=20", "").then(latestRes => {
+        const latestWrap = $("railLatest");
+        if (latestWrap){
+          const sub = latestWrap.querySelector(".railhead span");
+          const n = latestRes && latestRes.total != null ? latestRes.total : latestWrap.querySelectorAll(".rpost").length;
+          const label = latestRes && latestRes.scope === "week" ? "近一周新入库" : "今日新入库";
+          if (sub) sub.textContent = `${label} ${fmtNum(n)} 部`;
+        }
+        return latestRes;
+      });
+      // 首页所有库轮播直接并发加载，不再依赖 IntersectionObserver；避免快速滚动/回到首页时卡在“加载中…”
       const railEls = [...c.querySelectorAll(".heroRail[data-lib]")];
-      if ("IntersectionObserver" in window){
-        const io = new IntersectionObserver((entries) => {
-          for (const en of entries){
-            if (!en.isIntersecting) continue;
-            io.unobserve(en.target);
-            lazyRail(en.target, en.target.dataset.lib);
-          }
-        }, {rootMargin: "500px 0px"});
-        railEls.forEach(w => io.observe(w));
-      } else {
-        for (const w of railEls) await lazyRail(w, w.dataset.lib);
-      }
+      const pLibs = Promise.all(railEls.map(w => loadRail(w, `/api/home/lib_latest?lib=${encodeURIComponent(w.dataset.lib)}&limit=20`, w.dataset.lib)));
+      await Promise.all([pContinue, pLatest, pLibs]);
       setTimeout(() => {
         if (deps.currentPage() !== "overview") return;
         const vis = [...document.querySelectorAll(".heroRail")].filter(x => x.style.display !== "none");

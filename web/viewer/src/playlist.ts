@@ -73,7 +73,10 @@ export function closePlayer(): void {
   deps.setPL({ items: [], idx: 0, sid: "" });
   clearPending();
   deps.setLAST_POS(0);
-  const refresh = () => { if (window.__mmaRefreshContinue) window.__mmaRefreshContinue(); };
+  const refresh = () => {
+    if (window.__mmaRefreshHome) { window.__mmaRefreshHome(); return; }
+    if (window.__mmaRefreshContinue) window.__mmaRefreshContinue();
+  };
   if (pr && pr.finally) pr.finally(() => setTimeout(refresh, 200)); else setTimeout(refresh, 300);
 }
 
