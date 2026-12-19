@@ -344,3 +344,15 @@
 - `GET /emby/System/Info` 无 token → `401`；`GET /emby/System/Info/Public` 无 token → `200`；带 token `/System/Info` → `200`；`/emby/System/Ping` → `200`。
 - Emby Web 清空 cookie 后用 localStorage token 启动：首页标题 `🐴 Emby`、库列表与 Continue Watching 正常渲染，`/emby/Users/...` 响应补发 HttpOnly `mma_emby_token`；E01 详情页 5 张图 4 张完成、0 broken，Resume 按钮出现。
 - 目标测试 `TestEmbyCompat|TestEmbyImageRequiresAuthOrCookie|TestEmbySystemInfoRequiresAuth` 通过；`CGO_ENABLED=0 go vet ./...` 通过。
+
+## Step 18 HLS 2 秒分片（2026-12-19）
+
+### 改动
+- `embyHLSSegmentSeconds` 从 4.0 改为 2.0；播放列表 `#EXT-X-TARGETDURATION` 按常量动态生成。
+- ffmpeg 输出改为 `-hls_time 2`，并加 `-force_key_frames expr:gte(t,n_forced*2)` 保证每 2 秒一个关键帧/分片边界；`startIdx`、`-ss`、`-start_number`、`EXT-X-START` 自动按 2 秒计算。
+
+### 验证
+- 播放列表：`#EXT-X-TARGETDURATION:2`、`#EXTINF:2.000000`；会话目录 `/tmp/mma-hls-*` 生成 `seg_52.ts`、`seg_53.ts`…；ffmpeg 参数 `-ss 104.000 -start_number 52 -hls_time 2 -force_key_frames expr:gte(t,n_forced*2)`。
+- E01 Resume 105.567s：首帧 **6.03s**（Step 15 为 8.68s、Step 14 为 8.51s），`currentTime=105.57`、`buffered [104,106]`、`readyState=1`；继续播放后 `ct=108.05`、`buffered [104,110]`、`readyState=4`，分片连续无断档。
+- E02 Play 0s 回归：首帧 12.68s（冷启动/115 CDN 波动），`1920x1080`、`currentTime` 正常推进，未出现解码错误。
+- `TestEmbyCompat` 通过。

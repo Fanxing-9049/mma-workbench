@@ -1892,7 +1892,7 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 	_ = cmd.Wait()
 }
 
-const embyHLSSegmentSeconds = 4.0
+const embyHLSSegmentSeconds = 2.0
 
 func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.embyRequireAuth(w, r) {
@@ -1955,7 +1955,7 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	}
 	qenc := qs.Encode()
 	var b strings.Builder
-	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n")
+	b.WriteString(fmt.Sprintf("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:%d\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n", int(math.Ceil(embyHLSSegmentSeconds))))
 	if startSec > 0 {
 		b.WriteString(fmt.Sprintf("#EXT-X-START:TIME-OFFSET=%.3f\n", startSec))
 	}
@@ -2107,12 +2107,13 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
 		"-g", "50",
+		"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", embyHLSSegmentSeconds),
 		"-vf", "setpts=PTS-STARTPTS,scale='min(1920,iw)':-2",
 		"-af", "asetpts=PTS-STARTPTS",
 		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
 		"-output_ts_offset", fmt.Sprintf("%.3f", start),
 		"-muxdelay", "0", "-muxpreload", "0",
-		"-f", "hls", "-hls_time", "4", "-hls_list_size", "0",
+		"-f", "hls", "-hls_time", strconv.FormatFloat(embyHLSSegmentSeconds, 'f', -1, 64), "-hls_list_size", "0",
 		"-hls_segment_filename", filepath.Join(dir, "seg_%d.ts"),
 		"-start_number", strconv.Itoa(idx),
 		"-hls_flags", "temp_file",
