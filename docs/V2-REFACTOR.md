@@ -286,3 +286,11 @@
 - 边界：`startSec >= duration` 时夹到 `duration-0.05`；`startIdx <= 0` 不预启动；`startSec` 为 0（从头播放）时不输出 `EXT-X-START`，行为与 Step 12 相同。
 - 实测：E01 Resume 105.567s，点击 Resume 后约 9.35 秒出现 `currentTime=105.57`、`readyState=1`、`1920x1080`、`buffered [104,108]`；继续播放 `currentTime` 推进到 122.78、`buffered [104,124]`、`readyState=4`。服务端仅创建 `/tmp/mma-hls-*` 一个会话，`index.m3u8` 的 `#EXT-X-MEDIA-SEQUENCE:26`，ffmpeg 参数 `-ss 104.000 -start_number 26`，未出现 `seg_0` 会话。
 - 测试：`TestEmbyCompat` 断言 `TranscodingUrl` 含 `StartTimeTicks=160750000` 且播放列表含 `#EXT-X-START:TIME-OFFSET=`，通过；`go build` 通过并部署 9216。
+
+## Step 14 PlaybackInfo 阶段预启动（2026-12-19）
+
+- 把 HLS 预启动从 `master.m3u8` 请求提前到 `PlaybackInfo`：`embyPlaybackInfo` 在构造完 MediaSources 后，若 `StartTimeTicks > 0` 且 `MediaSources[0].SupportsTranscoding == true`，用 `MediaSources[0].Id` 查 `media_file.host_path`，按 `RunTimeTicks` 夹取起始秒数后调用 `hlsPrestart(hp, idx)`。
+- 抽出 `hlsPrestart(hp, idx)`：解析 `.strm` 目标、异步调用 `hlsGetSession`；播放列表 handler 复用同一函数，避免两处逻辑分叉。`idx <= 0` 或 `.strm` 为空时不启动。
+- 实测：单独 POST `Items/<E01>/PlaybackInfo`（`StartTimeTicks=1055670000`，不可直放 DeviceProfile）后，未请求 `master.m3u8` 即出现 `/tmp/mma-hls-3599307507`，进程参数 `-ss 104.000 -start_number 26`；返回的 `TranscodingUrl` 为 `/Videos/ep_.../master.m3u8?MediaSourceId=1&StartTimeTicks=1055670000&api_key=...`。
+- 浏览器 E01 Resume 105.567s：点击 Resume 到 `currentTime=105.57`、`readyState=1`、`1920x1080`、`buffered [104,108]` 约 8.51 秒（Step 13 为 9.35 秒）；续播正常推进。
+- 测试：`TestEmbyCompat` 通过；`go build` 通过并部署 9216。
