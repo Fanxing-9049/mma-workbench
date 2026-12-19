@@ -793,3 +793,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BOx6f1g4.js` 76.28 kB）。
 - 9216 浏览器回归：ADN-500 标题正常、1 个 video、`#pfoot`「strm · 本地直读」；切「原生 video」`#pnative` 存在且 1 个 video；切回 ArtPlayer `.art-video-player` 存在且 1 个 video；`window.__errs []`。
+
+## Step 54 前台模块化：拆分 library（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/libload.ts`（66 行）：库缓存 `LIBCACHE`、`libRenderChrome`、`libLoadNext`、`libScroll` 与滚动加载监听；通过 `initLibLoad({ getDeps, getState })` 注入访问器。
+- `library.ts` 从 112 行降到 **59 行**，保留 `LibraryDeps`、`initLibrary`、`renderLib` 与卡片点击处理。
+- 修复拆分过程中 `LIBSTATE` 声明丢失、`getState` 被误调用、`LIBCACHE` 未导出三处引用错误。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DZiul8tZ.js` 76.41 kB）。
+- 9216 浏览器回归：`#/lib/国漫` 60 张卡片、`#libSub`「81 部 · 已加载 60 部 · Emby 库」、面包屑「首页 / 国漫」；点「加载更多（剩余 21）」→ 81 张、`#libSub`「81 部 · 已加载 81 部 · Emby 库」、`#libMore`「已全部加载」；`window.__errs []`、`__bootErr []`。
+- 至此按 ≤100 行口径的前台待拆文件全部拆完。
