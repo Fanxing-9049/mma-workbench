@@ -782,3 +782,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-DYZxtWnT.js` 76.18 kB）。
 - 9216 浏览器回归：ADN-500 播放器就绪后点 `#pdetailBtn` → `#dmodal.show`、标题正确、1 个 `.dver`、7 行元信息、路径正确；点详情里的版本「播放」→ 详情关闭、`#pmodal.show`、1 个 video；`window.__errs []`。
+
+## Step 53 前台模块化：拆分 enginemount（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/enginebackends.ts`（41 行）：ArtPlayer/DPlayer/原生 video 三种播放器初始化。
+- 新增 `web/viewer/src/engineevents.ts`（62 行）：进度恢复、`timeupdate`、`ended`、`error` 事件与转码回退；通过 `remount` 回调重新挂载。
+- `enginemount.ts` 从 119 行降到 **31 行**，保留 `mountEngine` 前置清理、转码标记、字幕选择、调用后端与事件绑定、底部信息展示。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BOx6f1g4.js` 76.28 kB）。
+- 9216 浏览器回归：ADN-500 标题正常、1 个 video、`#pfoot`「strm · 本地直读」；切「原生 video」`#pnative` 存在且 1 个 video；切回 ArtPlayer `.art-video-player` 存在且 1 个 video；`window.__errs []`。
