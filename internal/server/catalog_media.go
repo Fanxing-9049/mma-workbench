@@ -580,9 +580,6 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		chosen = files[0]
 	}
 	hostFile := mapStr(chosen, "host_path")
-	if bad, reason := s.strmBadSource(hostFile); bad {
-		return nil, fmt.Errorf("源文件损坏或不可读：%s", reason)
-	}
 	src := s.srcForHostfile(hostFile)
 	if src == "" {
 		return nil, fmt.Errorf("没有可播放的源: %s", hostFile)
