@@ -21,9 +21,18 @@ function exitAdminFs(art){
   try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
   try { if (art && art.fullscreenWeb) art.fullscreenWeb = false; } catch(_){}
 }
+function stopMediaEl(v){
+  if (!v) return;
+  try { v.pause(); } catch(_){}
+  try { v.autoplay = false; v.removeAttribute("autoplay"); } catch(_){}
+  try { v.removeAttribute("src"); v.load(); } catch(_){}
+}
 function destroyArt(){
   exitAdminFs(ART);
+  const v = ART && ART.video;
+  if (v){ try { v.pause(); v.autoplay = false; } catch(_){} }
   if (ART){ try { ART.destroy(); } catch(_){} ART = null; }
+  stopMediaEl(v);
 }
 function sendProgress(stopped){
   if (!PLAYER || !ART) return;
@@ -44,7 +53,7 @@ export async function openPlayer(id, detailUrl){
     if (detailUrl){ $("pdetail").href = detailUrl; $("pdetail").style.display = ""; }
     $("pfoot").textContent = [d.container, d.codec && d.acodec ? d.codec + "/" + d.acodec : d.codec, d.width ? d.width + "×" + d.height : ""].filter(Boolean).join(" · ");
     if (typeof Artplayer === "undefined"){ $("pfoot").textContent += " · 播放器脚本未加载"; return; }
-    try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; } catch(_){}
+    try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; Artplayer.REMOVE_SRC_WHEN_DESTROY = true; Artplayer.RECONNECT_TIME_MAX = 0; } catch(_){}
     ART = new Artplayer({
       container: $("pvideo"),
       url: d.src,
@@ -98,7 +107,10 @@ function adFmtSize(n){
 }
 function destroyAdArt(){
   exitAdminFs(AD_ART);
+  const v = AD_ART && AD_ART.video;
+  if (v){ try { v.pause(); v.autoplay = false; } catch(_){} }
   if (AD_ART){ try { AD_ART.destroy(); } catch(_){} AD_ART = null; }
+  stopMediaEl(v);
   const c = $("adPlayer"); if (c) c.innerHTML = "";
 }
 function adVersions(){
@@ -218,7 +230,7 @@ function adMount(p){
     if (v) v.addEventListener("ended", adOnEnded);
     return;
   }
-  try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; } catch(_){}
+  try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; Artplayer.REMOVE_SRC_WHEN_DESTROY = true; Artplayer.RECONNECT_TIME_MAX = 0; } catch(_){}
   AD_ART = new Artplayer({
     container: box,
     url: p.src,
