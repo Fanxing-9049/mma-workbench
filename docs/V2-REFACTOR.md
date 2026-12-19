@@ -692,3 +692,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-Da3LSCho.js` 75.47 kB）。
 - 9216 浏览器回归：ADN-500 播放器正常；播放器按钮 `ArtPlayer,DPlayer,原生 video`；切「原生 video」→ `#pnative` 存在、1 个 video；切回 ArtPlayer → `.art-video-player` 存在、1 个 video；`window.__errs []`。
+
+## Step 45 前台模块化：拆分 seriesdetail（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/serieshelpers.ts`（53 行）：季/集标签、分组、缩略图、文件元信息、路由生成、进度百分比、单集操作按钮与单集卡片渲染。
+- 新增 `web/viewer/src/seriesactions.ts`（56 行）：剧集收藏/已看切换与单集文件级操作。
+- 新增 `web/viewer/src/seriesnav.ts`（74 行）：播放版本、逐层返回、剧集卡片/播放/返回按钮绑定、Backspace 逐层返回监听。
+- `seriesdetail.ts` 从 185 行降到 **34 行**，保留 `SERIES_STATE` 存取、`initSeriesDetail` 与对外 re-export。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BA0zc1TP.js` 75.61 kB）。
+- 9216 浏览器回归：《一世独尊》`#/movie/65c5...` `.se-wrap` 正常、标题「一世独尊」、12 张 `.se-card`；单集路由 `#/movie/.../episode/1/1` 媒体源信息正常；Backspace 逐层返回 episode → season → 剧集首页；收藏按钮切换 `＋ 收藏` → `✓ 已收藏` 再恢复；`window.__errs []`。
