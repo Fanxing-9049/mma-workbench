@@ -761,3 +761,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-CyM7l5Sx.js` 76.16 kB）。
 - 9216 浏览器回归：ADN-500 播放器标题正常、徽标「版本 · 默认ADN-500 · 共 1 个版本」、字幕下拉 2 项、切字幕仍 1 个 video；《一世独尊》播放 `ptitle`「一世独尊 · 第1集」、徽标「第1集Season 1 · 共 165 集 · S01E01」、`#pver` 165 个选项、1 个 video；`window.__errs []`。
+
+## Step 51 前台模块化：拆分 homerail（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/railcards.ts`（59 行）：首页/轮播卡片 HTML 生成与卡片点击、已看按钮绑定。
+- `homerail.ts` 从 133 行降到 **80 行**，保留 `HomeRailDeps`、`initHomeRails`、`startHomeRails`、`loadRail`、继续播放刷新、最新入库标签、IntersectionObserver 懒加载与空库提示。
+- `railcards.ts` 通过 `openFolderDetail` 参数接收文件夹详情回调，不反向导入 `homerail.ts`。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-Clf1B2H6.js` 76.18 kB）。
+- 9216 浏览器回归：首页最新入库 20 张卡片、标签「近一周新入库 11,076 部」；Hero 标题「大山雀副菌」；8 条轮播；点首张卡片跳 `#/movie/263d0605547c9abaab23f6bf3fa59766d92199f5`，详情 `#kbPlay` 正常；`window.__errs []`。
