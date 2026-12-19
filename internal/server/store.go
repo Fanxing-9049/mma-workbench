@@ -140,6 +140,9 @@ type Server struct {
 	cdnMu  sync.Mutex
 	cdnLoc map[string]*cdnEntry
 
+	strmBadMu sync.Mutex
+	strmBad   map[string]*strmBadEntry
+
 	hlsMu       sync.Mutex
 	hlsSessions map[string]*hlsSession
 
@@ -170,6 +173,7 @@ func New(cfg Config) *Server {
 		verMap:       map[string]*verCacheEntry{},
 		libScan:      map[string]*scanEntry{},
 		cdnLoc:       map[string]*cdnEntry{},
+		strmBad:      map[string]*strmBadEntry{},
 		authSessions: map[string]int64{},
 		events:       newEventHub(),
 	}

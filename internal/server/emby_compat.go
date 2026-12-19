@@ -1671,8 +1671,15 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 		fid := mapInt64Must(f, "id")
 		host := mapStr(f, "host_path")
 		pr := s.mediaProbeCached(fid, host)
+		badSource := false
+		badReason := ""
 		if strings.HasSuffix(strings.ToLower(host), ".strm") {
-			pr = s.mediaProbeStrmCached(fid, host)
+			badSource, badReason = s.strmBadSource(host)
+			if badSource {
+				pr = mediaProbeInfo{Error: badReason}
+			} else {
+				pr = s.mediaProbeStrmCached(fid, host)
+			}
 		}
 		container := strings.TrimPrefix(filepath.Ext(host), ".")
 		if container == "" {
@@ -1697,6 +1704,9 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 			streamURL += "&api_key=" + url.QueryEscape(tok)
 		}
 		direct := embyProfileDirectPlay(prof, container, pr.VCodec, pr.ACodec)
+		if badSource {
+			direct = false
+		}
 		src := map[string]any{
 			"Id": strconv.FormatInt(fid, 10), "Name": filepath.Base(host), "Path": streamURL,
 			"Protocol": "Http", "Type": "Default", "Container": container,
@@ -1707,7 +1717,10 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 			"RunTimeTicks":    pr.DurationMs * 10000,
 			"MediaStreams":    streams,
 		}
-		if !direct {
+		if badSource {
+			src["Error"] = badReason
+		}
+		if !direct && !badSource {
 			// apiClient.getUrl prepends /emby to relative names, so keep this
 			// relative path free of the /emby prefix. HLS playlists cover the
 			// whole timeline; clients seek to the resume position themselves.

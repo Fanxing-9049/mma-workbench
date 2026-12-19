@@ -453,6 +453,9 @@ func (s *Server) embyPlay(iid, ver string) (map[string]any, error) {
 			hostFile = cand
 		}
 	}
+	if bad, reason := s.strmBadSource(hostFile); bad {
+		return nil, errStr("源文件损坏或不可读：" + reason)
+	}
 	src := s.srcForHostfile(hostFile)
 	if src == "" {
 		return nil, errStr("没有可播放的源: " + mapStr(row, "Path"))

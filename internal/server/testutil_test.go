@@ -58,7 +58,9 @@ func jsonResp(w http.ResponseWriter, code int, v any) {
 }
 
 func newFakeUpstream() *fakeUpstream {
-	f := &fakeUpstream{cdnBytes: []byte(strings.Repeat("0123456789ABCDEF", 64))} // 1 KiB
+	cdn := []byte(strings.Repeat("0123456789ABCDEF", 64)) // 1 KiB
+	copy(cdn, []byte{0, 0, 0, 0x1c, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0})
+	f := &fakeUpstream{cdnBytes: cdn}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", f.handle)
 	f.srv = httptest.NewServer(mux)

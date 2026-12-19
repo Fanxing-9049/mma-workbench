@@ -435,3 +435,24 @@
 - API：ADN-500 `pos=498 start=478 index=20 total=790`，`offset=538` 返回下一窗口首条 ADN-541；ADN-539/540 索引仍指向自身。
 - 浏览器：搜索 ADN-583 → 播放 → 播放列表选窗口末条 ADN-624（idx 59）→ 触发 `ended` → 自动切到 ADN-625，新窗口 60 条、首条 ADN-603、idx 20；再次 `ended` 窗口内正常切到 ADN-626（idx 21）。
 - `TestCatalogPlaylistBeyond300`、`TestEmbyCompat` 通过；全量 `go test ./internal/server` 通过（43.234s）；`CGO_ENABLED=0 go vet ./...` 通过。
+
+## Step 24 `.strm` 坏源预检（2026-12-19）
+
+### 根因
+- `.strm` 指向的远端文件可能损坏（例如《一世独尊》E03 前 ~64MB 全为 0）。播放前没有校验媒体头，客户端一路等到解复用器报 `DEMUXER_ERROR_COULD_NOT_OPEN`，Emby 还会因为 `SupportsDirectPlay=true` 直接让浏览器拉坏源。
+- 预检需要便宜：只取前 64 字节，且按 host path + mtime 缓存 10 分钟，避免每次播放都打远端。
+
+### 改动
+- 新增 `internal/server/strm_health.go`：
+  - `mediaHeaderLooksValid` 识别 MP4/MOV（`ftyp` 等）、MKV/WebM（EBML）、TS（`0x47`）、FLV、RIFF、MPEG-PS 及全零/短数据判定。
+  - `strmBadSource` 读取 `.strm`，strm302 先解析 CDN Location，再 `Range: bytes=0-63` 取头；坏源缓存 10 分钟（`Server.strmBad`）。
+- `internal/server/catalog_media.go` `catalogPlay`：播放前调用 `strmBadSource`，坏源返回 `源文件损坏或不可读：媒体头无效（前 64 字节不是可识别的视频容器）`。
+- `internal/server/emby.go` `embyPlay`：同样拦截坏源。
+- `internal/server/emby_compat.go` `embyMediaSourcesForFilesProfile`：坏源跳过 ffprobe，`SupportsDirectPlay/SupportsDirectStream/SupportsTranscoding` 全部为 false，并带上 `Error` 原因，不生成转码 URL。
+- 新增 `internal/server/strm_health_test.go`：容器头单测 + httptest 全零源/正常 MP4 源判定。
+
+### 验证
+- `GET /api/emby/play?id=<一世独尊>&ver=一世独尊.2023.S01E03.strm` → HTTP 404 `{"error":"源文件损坏或不可读：媒体头无效（前 64 字节不是可识别的视频容器）"}`；E01/E02/E04 正常返回。
+- `PlaybackInfo` E03 → `SupportsDirectPlay=false, SupportsDirectStream=false, SupportsTranscoding=false, Error=媒体头无效…`；E01 仍为 `SupportsDirectPlay=true`、`RunTimeTicks=9340800000`。
+- 浏览器：9216 搜索《一世独尊》→ 选第 3 集 → 播放，播放器标题“打开失败”，底部显示“源文件损坏或不可读：媒体头无效（前 64 字节不是可识别的视频容器）”；第 1 集仍正常打开（`video.currentSrc` 指向 E01）。
+- `TestMediaHeaderLooksValid`、`TestStrmBadSource`、`TestCatalogPlaylistBeyond300`、`TestEmbyCompat` 通过；全量 `go test ./internal/server` 与 `go vet ./...` 通过。
