@@ -505,3 +505,15 @@
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CqMWdCjY.js` 73.23 kB）。
 - 9216 部署后浏览器回归：影片详情页点播放，`#pmodal` 打开、ArtPlayer 1 个；播放器内点“ⓘ 详情”正常打开 `#dmodal`，标题 `ADN-500 与醉酒的人妻女上司在宾馆疯狂做爱到早上。`，页面无 JS 报错。
 - 9216 当前媒体库均为 `local` 类型，没有 `folder` 类型库；文件夹播放路径本次完成构建与接口/模块装配检查，未在浏览器点击实测。
+
+## Step 30 前台模块化：拆出 ext.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/ext.ts`：把外部播放器弹窗 `extScheme`、`closeExt`、`openExt` 以及弹窗事件绑定 `bindExt` 从 `player.ts` 抽出。
+- 通过 `initExt({ getURL })` 注入当前播放链接获取函数（`player.ts` 的 `playerStreamURL`），`ext.ts` 不依赖播放器内部状态。
+- `player.ts` 删除外部播放器绑定代码，`bindPlayer` 里调用 `bindExt()`；Esc 关闭弹窗继续使用 `ext.ts` 的 `closeExt`。
+- `player.ts` 从 509 行降到约 482 行；`ext.ts` 41 行。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-Dv_uxMMN.js` 73.35 kB）。
+- 9216 部署后浏览器回归：ADN-500 播放器打开后点“外部播放”，`#extModal` 显示 `extmodal show`，`#extUrl` 为 `http://127.0.0.1:9216/api/stream?id=f20b7c26b2e61d056e0a488b3a676680b19f9a87`；点 `#extClose` 后关闭；页面无 JS 报错。
