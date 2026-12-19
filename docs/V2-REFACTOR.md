@@ -333,3 +333,14 @@
 - 鉴权关闭时图片仍免鉴权（与全局关闭鉴权一致）。
 - `/emby/System/Info` 仍是 public，仅暴露低敏信息。
 - 依赖 cookie 的客户端首次请求图片前需要先有一次带 token 的 Emby API 响应（Emby Web 正常流程满足）；不支持 cookie 的客户端应在图片 URL 带 `api_key` 或使用 header。
+
+## Step 17 System/Info 收紧（2026-12-19）
+
+### 改动
+- `embyPublicPath` 移除 `/system/info`，只保留 `/system/info/public`；`/emby/System/Info` 现在需要有效 Emby 凭据（token 或 `mma_emby_token` cookie）。
+- 新增 `TestEmbySystemInfoRequiresAuth`：`/System/Info/Public` 无 token 200；`/System/Info` 无 token 401；登录后带 token 200。
+
+### 验证
+- `GET /emby/System/Info` 无 token → `401`；`GET /emby/System/Info/Public` 无 token → `200`；带 token `/System/Info` → `200`；`/emby/System/Ping` → `200`。
+- Emby Web 清空 cookie 后用 localStorage token 启动：首页标题 `🐴 Emby`、库列表与 Continue Watching 正常渲染，`/emby/Users/...` 响应补发 HttpOnly `mma_emby_token`；E01 详情页 5 张图 4 张完成、0 broken，Resume 按钮出现。
+- 目标测试 `TestEmbyCompat|TestEmbyImageRequiresAuthOrCookie|TestEmbySystemInfoRequiresAuth` 通过；`CGO_ENABLED=0 go vet ./...` 通过。

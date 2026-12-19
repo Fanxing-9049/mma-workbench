@@ -58,7 +58,7 @@ const embyCookieName = "mma_emby_token"
 
 func embyPublicPath(p string) bool {
 	switch strings.ToLower(p) {
-	case "/", "/system/ping", "/system/info/public", "/system/info", "/system/configuration/public", "/users/public", "/users/authenticatebyname",
+	case "/", "/system/ping", "/system/info/public", "/system/configuration/public", "/users/public", "/users/authenticatebyname",
 		"/web/manifest.json", "/web/index.html", "/web/strings/en-us.json":
 		return true
 	}

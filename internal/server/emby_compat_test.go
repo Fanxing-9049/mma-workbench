@@ -224,6 +224,29 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 	}
 }
 
+func TestEmbySystemInfoRequiresAuth(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Info/Public", "", nil, nil); code != 200 {
+		t.Fatalf("public System/Info/Public = %d", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Info", "", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("no-token System/Info = %d, want 401", code)
+	}
+	code, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, nil)
+	if code != 200 {
+		t.Fatalf("login = %d %v", code, login)
+	}
+	tok := login["AccessToken"].(string)
+	if code, _, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/System/Info", tok, nil, nil); code != 200 {
+		t.Fatalf("token System/Info = %d, want 200", code)
+	}
+}
+
 func TestEmbyImageRequiresAuthOrCookie(t *testing.T) {
 	srv := newRBACTestServer(t)
 	ts := httptest.NewServer(srv.Handler())
