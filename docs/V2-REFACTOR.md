@@ -294,3 +294,20 @@
 - 实测：单独 POST `Items/<E01>/PlaybackInfo`（`StartTimeTicks=1055670000`，不可直放 DeviceProfile）后，未请求 `master.m3u8` 即出现 `/tmp/mma-hls-3599307507`，进程参数 `-ss 104.000 -start_number 26`；返回的 `TranscodingUrl` 为 `/Videos/ep_.../master.m3u8?MediaSourceId=1&StartTimeTicks=1055670000&api_key=...`。
 - 浏览器 E01 Resume 105.567s：点击 Resume 到 `currentTime=105.57`、`readyState=1`、`1920x1080`、`buffered [104,108]` 约 8.51 秒（Step 13 为 9.35 秒）；续播正常推进。
 - 测试：`TestEmbyCompat` 通过；`go build` 通过并部署 9216。
+
+## Step 15 strm302 最终地址复用与审计（2026-12-19）
+
+### 改动
+- `hlsGetSession` 在 `input` 为 `/api/strm302/` 时先调用 `strm302LocationCached` 取最终 CDN Location（复用 probe/代理的 90s 缓存），直接把 CDN 地址交给 ffmpeg，不再让 ffmpeg 自己跟随 302。
+- `hlsStopLocked` 不再立即删除旧会话目录：先 kill ffmpeg，目录延迟 30 秒清理，避免 seek 重启会话时另一个正在读已就绪分片的请求被 `RemoveAll` 打断。
+- 实测：PlaybackInfo 预启动后 ffmpeg 输入为 `https://cdnfhnfile.115cdn.net/...?...&t=...` 而非 `192.168.1.2:8080/api/strm302/redirect`；E01 Resume 105.567s 首帧 8.68s（Step 14 为 8.51s，属测量噪声），`currentTime` 后续推进到 123.66s、`buffered [104,124]`、`readyState=4`。
+- 结论：strm302 重定向实测 `time_redirect=0.00087s`、CDN TTFB `0.42s`，不是 8.5s 首帧的主要瓶颈；剩余耗时主要在 ffmpeg 4K HEVC seek/解码与首个 4 秒分片编码完成。
+
+### 审计发现（2026-12-19）
+1. **全量测试坑**：默认 `TMPDIR` 在 btrfs scratch 下，`TestPathMappingAndLibs` 会卡在 modernc sqlite fsync 导致全量超时；`TMPDIR=/tmp go test -count=1 ./internal/server` 全量通过（34.256s）。后续跑全量测试固定 `TMPDIR=/tmp`。
+2. **未认证图片访问（已复现）**：`GET /emby/Items/<id>/Images/Primary` 无 token 返回 200（59KB）；`GET /emby/Videos/<id>/stream` 无 token 返回 401。原因：authMiddleware 对所有 GET `/images/` 放行，`itemAccessAllowed` 对 `u==nil` 返回 true。这是为了兼容 Emby Web `<img>` 不带 token 的必要妥协，但会暴露任意库的海报/背景（ACL 绕过）。后续如要收紧，需要给 Emby 图片加 cookie/签名 URL 或代理层注入 token。
+3. **public 路径**：`/emby/System/Info` 无 token 返回 200；当前仅暴露版本/ServerId 等低敏信息，后续可评估是否收紧。
+4. **HLS 会话并发**：已用延迟 30s 清理旧目录缓解 seek 重启时读旧分片的竞态；仍存在“重启会 kill 旧 ffmpeg，等待中的旧请求可能 502”的固有限制。
+5. **预启动范围**：`PlaybackInfo` 只预启动 `MediaSources[0]`；多版本客户端选第二版本会浪费一次预启动；非播放类 PlaybackInfo 也可能触发预启动，依赖 2 分钟空闲回收。
+6. **临时目录残留**：服务异常退出后 `/tmp/mma-hls-*` 不会自动清理；当前演示环境手动清理，后续可在启动时清理超过 1 小时的 `mma-hls-*`。
+7. `go vet ./...` 无告警；`TestEmbyCompat` 通过。

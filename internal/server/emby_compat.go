@@ -1982,7 +1982,12 @@ func (s *Server) hlsStopLocked(sess *hlsSession) {
 	if sess.cmd != nil && sess.cmd.Process != nil {
 		_ = sess.cmd.Process.Kill()
 	}
-	_ = os.RemoveAll(sess.dir)
+	// Keep the old directory briefly: another request may already be serving
+	// a completed segment from it while a seek restarts the session.
+	dir := sess.dir
+	if dir != "" {
+		time.AfterFunc(30*time.Second, func() { _ = os.RemoveAll(dir) })
+	}
 }
 
 func (s *Server) hlsCleanupLocked(now time.Time) {
@@ -2069,6 +2074,11 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 		return nil
 	}
 	start := float64(idx) * embyHLSSegmentSeconds
+	if isURL && strings.Contains(input, "/api/strm302/") {
+		if loc := s.strm302LocationCached(input, false, 20*time.Second); loc != "" {
+			input = loc
+		}
+	}
 	args := []string{"-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", start)}
 	if isURL {
 		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
