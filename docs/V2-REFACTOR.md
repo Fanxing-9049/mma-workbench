@@ -356,3 +356,18 @@
 - E01 Resume 105.567s：首帧 **6.03s**（Step 15 为 8.68s、Step 14 为 8.51s），`currentTime=105.57`、`buffered [104,106]`、`readyState=1`；继续播放后 `ct=108.05`、`buffered [104,110]`、`readyState=4`，分片连续无断档。
 - E02 Play 0s 回归：首帧 12.68s（冷启动/115 CDN 波动），`1920x1080`、`currentTime` 正常推进，未出现解码错误。
 - `TestEmbyCompat` 通过。
+
+## Step 19 0 秒起播预启动（2026-12-19）
+
+### 改动
+- `PlaybackInfo` 不再要求 `startTicks > 0`：只要 `MediaSources[0].SupportsTranscoding` 为 true，就按 `startSec / embyHLSSegmentSeconds` 计算 `idx`（下限 0）并调用 `hlsPrestart`。
+- `hlsPrestart` 允许 `idx >= 0`；`embyHLSPlaylist` 的预启动条件改为 `startIdx >= 0`。
+- 因此从 0 秒开始播放也会在 `PlaybackInfo`/播放列表阶段提前启动 `ffmpeg -ss 0.000`。
+
+### 验证
+- 直接 `POST /emby/Items/<E02>/PlaybackInfo`（无 `StartTimeTicks`，DeviceProfile 不能直放 HEVC）返回 `SupportsTranscoding=true`，随即出现 `/tmp/mma-hls-2456445975`，ffmpeg 参数 `-ss 0.000`。
+- Emby Web 打开 E02 详情页时已触发预启动（详情页加载会调用 PlaybackInfo）；等待 5 秒后点击 Play：首帧 **2.71s**（Step 18 未预启动为 12.68s），`ct=0.12`、`buffered [0.02,2.02]`、`readyState=1`；继续播放 `ct=2.11`、`buffered [0.02,16.02]`、`readyState=4`。
+- `TestEmbyCompat` 通过。
+
+### 备注
+- 由于 Emby Web 详情页加载即调用 PlaybackInfo，现在打开详情页就会预启动 0 秒会话，空闲 2 分钟后回收；后续如要避免仅浏览详情页浪费 CPU，可区分详情页预取与真实播放意图。
