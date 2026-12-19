@@ -386,3 +386,16 @@
 
 ### 结论
 - 仅浏览详情页不再浪费 ffmpeg；真实点击 Play/Resume 时仍通过 `PlaybackInfo` 预启动，首帧比完全无预启动快约 6.7 秒。
+
+## Step 21 首段 1 秒、后续 2 秒分片（2026-12-19）
+
+### 改动
+- 新增 `hlsSegStart` / `hlsSegIndex` / `hlsSegCount` / `hlsSegDuration`：分片 0 覆盖 0–1s，之后每片 2s；`PlaybackInfo`、播放列表、`hlsGetSession` 的索引与 `-ss`/`-start_number` 全部改用这些函数。
+- `idx == 0` 的 ffmpeg 会话使用 `-hls_time 1` + `-force_key_frames expr:gte(t,1+2*n_forced)`，产出 `seg_0.ts` 1s、`seg_1.ts` 之后 2s；`idx > 0` 的续播会话继续 `-hls_time 2` + `expr:gte(t,n_forced*2)`，与播放列表里 2s 分片对齐。
+
+### 验证
+- E02 播放列表：`#EXT-X-TARGETDURATION:2`、首段 `#EXTINF:1.000`（`seg_0.ts`），之后 `#EXTINF:2.000`；总 366 段（730s）。
+- ffmpeg 会话目录 `/tmp/mma-hls-*`：`index.m3u8` 为 `#EXTINF:1.000000` 后接 `2.000000`；ffmpeg 参数含 `-force_key_frames expr:gte(t,1+2*n_forced) -hls_time 1 -start_number 0`。
+- E02 Play 0s：首帧 **3.63s**（Step 20 为 5.98s），`ct=0.09`、`buffered [0.02,1.02]`、`readyState=4`；继续播放 `ct=3.43`、`buffered [0.02,5.02]`。
+- E01 Resume 105.567s 回归：`hlsSegIndex` → 53、`hlsSegStart` → 105.000；首帧 7.45s（单会话），`ct=105.57`、`buffered [105,107]`；继续 `ct=108.88`、`buffered [105,109]`，时间线正确。
+- `TestEmbyCompat` 通过。

@@ -1622,7 +1622,7 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 								startSec = total - 0.05
 							}
 						}
-						idx := int(startSec / embyHLSSegmentSeconds)
+						idx := hlsSegIndex(startSec)
 						if idx < 0 {
 							idx = 0
 						}
@@ -1901,6 +1901,43 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 }
 
 const embyHLSSegmentSeconds = 2.0
+const embyHLSFirstSegmentSeconds = 1.0
+
+func hlsSegStart(idx int) float64 {
+	if idx <= 0 {
+		return 0
+	}
+	return embyHLSFirstSegmentSeconds + float64(idx-1)*embyHLSSegmentSeconds
+}
+
+func hlsSegIndex(sec float64) int {
+	if sec <= embyHLSFirstSegmentSeconds {
+		return 0
+	}
+	return 1 + int((sec-embyHLSFirstSegmentSeconds)/embyHLSSegmentSeconds)
+}
+
+func hlsSegCount(totalSec float64) int {
+	if totalSec <= 0 || totalSec <= embyHLSFirstSegmentSeconds {
+		return 1
+	}
+	return 1 + int(math.Ceil((totalSec-embyHLSFirstSegmentSeconds)/embyHLSSegmentSeconds))
+}
+
+func hlsSegDuration(idx int, totalSec float64) float64 {
+	start := hlsSegStart(idx)
+	dur := embyHLSSegmentSeconds
+	if idx == 0 {
+		dur = embyHLSFirstSegmentSeconds
+	}
+	if rem := totalSec - start; rem < dur {
+		dur = rem
+	}
+	if dur < 0 {
+		dur = 0
+	}
+	return dur
+}
 
 func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.embyRequireAuth(w, r) {
@@ -1923,10 +1960,7 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 		writeJSON(w, 500, map[string]any{"error": "duration unavailable"})
 		return
 	}
-	segCount := int(math.Ceil(totalSec / embyHLSSegmentSeconds))
-	if segCount < 1 {
-		segCount = 1
-	}
+	segCount := hlsSegCount(totalSec)
 	startSec := 0.0
 	q := r.URL.Query()
 	for _, key := range []string{"StartTimeTicks", "StartPositionTicks"} {
@@ -1949,7 +1983,7 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	}
 	startIdx := 0
 	if startSec > 0 {
-		startIdx = int(startSec / embyHLSSegmentSeconds)
+		startIdx = hlsSegIndex(startSec)
 		if startIdx >= segCount {
 			startIdx = segCount - 1
 		}
@@ -1968,13 +2002,7 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 		b.WriteString(fmt.Sprintf("#EXT-X-START:TIME-OFFSET=%.3f\n", startSec))
 	}
 	for i := 0; i < segCount; i++ {
-		segDur := embyHLSSegmentSeconds
-		if rem := totalSec - float64(i)*embyHLSSegmentSeconds; rem < segDur {
-			segDur = rem
-		}
-		if segDur < 0 {
-			segDur = 0
-		}
+		segDur := hlsSegDuration(i, totalSec)
 		b.WriteString(fmt.Sprintf("#EXTINF:%.3f,\n", segDur))
 		seg := "seg_" + strconv.Itoa(i) + ".ts"
 		if qenc != "" {
@@ -2101,7 +2129,7 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 	if err != nil {
 		return nil
 	}
-	start := float64(idx) * embyHLSSegmentSeconds
+	start := hlsSegStart(idx)
 	if isURL && strings.Contains(input, "/api/strm302/") {
 		if loc := s.strm302LocationCached(input, false, 20*time.Second); loc != "" {
 			input = loc
@@ -2111,17 +2139,24 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 	if isURL {
 		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
 	}
+	hlsTime := embyHLSSegmentSeconds
+	keyExpr := fmt.Sprintf("expr:gte(t,n_forced*%g)", embyHLSSegmentSeconds)
+	if idx == 0 {
+		// First segment is 1s, then 2s segments: keyframes at 1,3,5,...
+		hlsTime = embyHLSFirstSegmentSeconds
+		keyExpr = fmt.Sprintf("expr:gte(t,%g+%g*n_forced)", embyHLSFirstSegmentSeconds, embyHLSSegmentSeconds)
+	}
 	args = append(args, "-i", input,
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
 		"-g", "50",
-		"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%g)", embyHLSSegmentSeconds),
+		"-force_key_frames", keyExpr,
 		"-vf", "setpts=PTS-STARTPTS,scale='min(1920,iw)':-2",
 		"-af", "asetpts=PTS-STARTPTS",
 		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
 		"-output_ts_offset", fmt.Sprintf("%.3f", start),
 		"-muxdelay", "0", "-muxpreload", "0",
-		"-f", "hls", "-hls_time", strconv.FormatFloat(embyHLSSegmentSeconds, 'f', -1, 64), "-hls_list_size", "0",
+		"-f", "hls", "-hls_time", strconv.FormatFloat(hlsTime, 'f', -1, 64), "-hls_list_size", "0",
 		"-hls_segment_filename", filepath.Join(dir, "seg_%d.ts"),
 		"-start_number", strconv.Itoa(idx),
 		"-hls_flags", "temp_file",
