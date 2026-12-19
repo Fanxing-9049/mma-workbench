@@ -5,6 +5,7 @@ import { initFolder, startFolderItem, openFolderPlayer } from "./folder";
 import { initExt, bindExt, closeExt } from "./ext";
 import { initFullscreen, enterPlayerFullscreen, exitPlayerLandscape } from "./fullscreen";
 import { initEngine, destroyPlayer, absTime, sendProgress, mountEngine, renderEngines } from "./engine";
+import { initVersions, renderSubs, renderVersions, switchVersion } from "./versions";
 
 export interface PlayerDeps {}
 
@@ -27,6 +28,13 @@ initEngine({
   getPROG_T: () => PROG_T, setPROG_T: (v) => { PROG_T = v; },
   getENG: () => ENG, setENG: (v) => { ENG = v; },
   playNext,
+});
+initVersions({
+  getPLAYER: () => PLAYER,
+  setPLAYER: (v) => { PLAYER = v; },
+  getSUB_IDX: () => SUB_IDX,
+  setSUB_IDX: (n) => { SUB_IDX = n; },
+  mountEngine: (src, pos, meta) => mountEngine(ENG, src, pos, meta),
 });
 async function playNext(){
   // 剧集模式：优先切到当前作品的下一集（不依赖 PL 列表）
@@ -65,104 +73,6 @@ async function playItem(i){
   else await startItem(it.id);
 }
 let PENDING = null;
-function renderSubs(){
-  const sel = $("psub"); if (!sel) return;
-  const subs = (PLAYER && PLAYER.subtitles) || [];
-  if (!subs.length){ sel.style.display = "none"; sel.innerHTML = ""; return; }
-  sel.style.display = "inline-block";
-  sel.innerHTML = `<option value="-1" ${SUB_IDX < 0 ? "selected" : ""}>字幕：关闭</option>` + subs.map((s, i) => `<option value="${i}" ${i === SUB_IDX ? "selected" : ""}>字幕：${esc(s.label || s.file || "外挂字幕")}</option>`).join("");
-  sel.onchange = () => { SUB_IDX = +sel.value; if (PLAYER) mountEngine(ENG, PLAYER.src, absTime(), PLAYER); };
-}
-function playerVersionInfo(){
-  const vs = (PLAYER && PLAYER.versions) || [];
-  if (!PLAYER || !vs.length) return null;
-  const bn = f => String(f || "").split("/").pop();
-  let idx = vs.findIndex(v => v.current && (PLAYER.kind === "folder" || String(v.id) === String(PLAYER.id)));
-  if (idx < 0) idx = vs.findIndex(v => bn(v.file) === bn(PLAYER.file));
-  if (idx < 0 && PLAYER.ver) idx = vs.findIndex(v => bn(v.file) === bn(PLAYER.ver));
-  if (idx < 0) idx = 0;
-  return { vs, idx, v: vs[idx] };
-}
-function playerEpisodeInfo(){
-  if (!PLAYER || !PLAYER.episode_mode) return null;
-  return playerVersionInfo();
-}
-function renderEpisodeBadge(){
-  const b = $("pepbadge"); if (!b) return;
-  const info = playerVersionInfo();
-  if (!info){ b.style.display = "none"; b.innerHTML = ""; return; }
-  const ep = !!PLAYER.episode_mode;
-  const v = info.v || {};
-  const num = v.num || "";
-  const tag = v.version_tag || "";
-  if (!ep && !num && (!tag || tag === "默认") && info.vs.length < 2){ b.style.display = "none"; b.innerHTML = ""; return; }
-  b.style.display = "flex";
-  if (ep){
-    const label = v.label || ("第" + (info.idx + 1) + "集");
-    const code = v.episode_code ? " · " + v.episode_code : "";
-    const extra = [num, tag && tag !== "默认" ? tag : ""].filter(Boolean).join(" · ");
-    b.innerHTML = `<span class="epmain">${esc(label)}</span><span class="epsub">${esc((extra ? extra + " · " : "") + "共 " + info.vs.length + " 集" + code)}</span>`;
-  } else {
-    const main = "版本 · " + (tag || "默认");
-    const sub = [num, "共 " + info.vs.length + " 个版本"].filter(Boolean).join(" · ");
-    b.innerHTML = `<span class="epmain">${esc(main)}</span><span class="epsub">${esc(sub)}</span>`;
-  }
-}
-function updatePlayerTitle(){
-  if (!PLAYER) return;
-  const info = playerEpisodeInfo();
-  const base = PLAYER.name || PLAYER.id || "";
-  $("ptitle").textContent = info ? base + " · " + ((info.v && info.v.label) || ("第" + (info.idx + 1) + "集")) : base;
-}
-function renderVersions(){
-  const sel = $("pver");
-  updatePlayerTitle();
-  renderEpisodeBadge();
-  if (!sel) return;
-  const vs = (PLAYER && PLAYER.versions) || [];
-  if (!vs.length || (vs.length < 2 && !PLAYER.episode_mode)){ sel.style.display = "none"; sel.innerHTML = ""; return; }
-  sel.style.display = "inline-block";
-  const bn = f => String(f || "").split("/").pop();
-  let curIdx = vs.findIndex(v => v.current && (PLAYER.kind === "folder" || String(v.id) === String(PLAYER.id)));
-  if (curIdx < 0) curIdx = vs.findIndex(v => bn(v.file) === bn(PLAYER.file));
-  if (curIdx < 0 && PLAYER.ver) curIdx = vs.findIndex(v => bn(v.file) === bn(PLAYER.ver));
-  if (curIdx < 0) curIdx = 0;
-  const vprefix = PLAYER.episode_mode ? "剧集" : "版本";
-  sel.innerHTML = vs.map((v, i) => {
-    const lab = (v.label && v.label !== "默认") ? v.label : (v.version_tag && v.version_tag !== "默认" ? v.version_tag : (v.label === "默认" ? "默认" : bn(v.file)));
-    const extra = v.version_tag && v.version_tag !== "默认" && v.version_tag !== lab ? " · " + v.version_tag : "";
-    return `<option value="${i}" ${i === curIdx ? "selected" : ""}>${vprefix}：${esc(lab + extra)}</option>`;
-  }).join("");
-  sel.onchange = () => { const v = vs[+sel.value]; if (v) switchVersion(v); };
-}
-async function switchVersion(v){
-  if (!PLAYER) return;
-  const t = absTime();
-  const wasEpisode = !!PLAYER.episode_mode;
-  const startAt = wasEpisode ? 0 : t;
-  if (PLAYER.kind === "folder"){
-    try {
-      const d = await api(`/api/lib/play?lib=${encodeURIComponent(PLAYER.lib)}&rel=${encodeURIComponent(PLAYER.rel)}&ver=${encodeURIComponent(v.file || "")}`);
-      PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = v.file || "";
-      SUB_IDX = 0; renderVersions(); renderSubs();
-      mountEngine(ENG, d.src, startAt > 1 ? startAt : d.position_ticks / 1e7, d);
-      toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
-    } catch(e){ toast("切换版本失败：" + e.message, true); }
-    return;
-  }
-  const baseId = PLAYER.baseId || PLAYER.id;
-  const useBase = String(v.id) === String(baseId);
-  const id = useBase ? baseId : v.id;
-  const vf = (useBase && !v.current) ? v.file : "";
-  try {
-    const d = await api("/api/emby/play?id=" + encodeURIComponent(id) + (vf ? "&ver=" + encodeURIComponent(vf) : ""));
-    PLAYER = d; PLAYER.baseId = baseId; PLAYER.ver = vf;
-    SUB_IDX = 0; renderVersions(); renderSubs();
-    mountEngine(ENG, d.src, startAt > 1 ? startAt : d.position_ticks / 1e7, d);
-    if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
-    toast((d.episode_mode ? "已切换剧集：" : "已切换版本：") + v.label);
-  } catch(e){ toast("切换版本失败：" + e.message, true); }
-}
 async function startItem(id, verFile){
   let vf = verFile || "";
   if (!vf && PENDING && PENDING.id === String(id)) vf = PENDING.file;

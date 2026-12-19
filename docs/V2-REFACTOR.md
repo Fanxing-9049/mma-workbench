@@ -555,3 +555,14 @@
 - `CGO_ENABLED=0 GOFLAGS=-mod=mod go vet ./...` 通过；`go test -count=1 ./...` 通过（含新增安全测试）。
 - `npm run build -w viewer` 与 `npm run build -w admin` 通过，产物 `index-Dpabn7H_.js`、`index-DJHb5rkw.js`。
 - 9216 部署后实测：连续 9 次错误登录返回 `401×8 + 429`，正确账号仍可 `200` 登录；重启后首个 `/api/emby/playlist` 返回 `200` 耗时 `0.298s`；浏览器打开 ADN-500 播放器正常（1 个 ArtPlayer，标题正常，`__errs []`）。
+
+## Step 33 前台模块化：拆出 versions.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/versions.ts`（138 行）：从 `player.ts` 抽出 `renderSubs`、`playerVersionInfo`、`playerEpisodeInfo`、`renderEpisodeBadge`、`updatePlayerTitle`、`renderVersions`、`switchVersion`。
+- 通过 `initVersions({ getPLAYER/setPLAYER, getSUB_IDX/setSUB_IDX, mountEngine })` 注入播放器状态与引擎挂载，`versions.ts` 只依赖 `engine.ts` 的 `absTime`，不反向导入 `player.ts`。
+- `player.ts` 从 287 行降到 196 行，只保留播放列表/打开关闭/事件绑定与模块初始化。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BllLFQWX.js` 74.52 kB）。
+- 9216 部署后浏览器回归：ADN-500 播放器正常，标题正确；版本下拉隐藏、字幕下拉 2 项、徽标显示「版本 · 默认 · 共 1 个版本」；切换字幕到「简体中文」后播放器仍为 1 个、无 JS 报错；详情弹窗打开/关闭正常，`__errs []`。
