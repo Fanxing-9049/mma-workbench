@@ -140,6 +140,9 @@ type Server struct {
 	cdnMu  sync.Mutex
 	cdnLoc map[string]*cdnEntry
 
+	hlsMu       sync.Mutex
+	hlsSessions map[string]*hlsSession
+
 	apiClient *http.Client
 	rawClient *http.Client
 

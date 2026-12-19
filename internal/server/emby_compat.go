@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -1805,7 +1807,8 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
 		"-g", "50",
-		"-vf", "scale='min(1920,iw)':-2",
+		"-vf", "setpts=PTS-STARTPTS,scale='min(1920,iw)':-2",
+		"-af", "asetpts=PTS-STARTPTS",
 		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
 		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
 		"-f", "mp4", "pipe:1")
@@ -1901,6 +1904,144 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	_, _ = w.Write([]byte(b.String()))
 }
 
+const hlsSessionIdle = 2 * time.Minute
+
+type hlsSession struct {
+	dir      string
+	startIdx int
+	lastIdx  int
+	cmd      *exec.Cmd
+	done     chan struct{}
+	lastUsed time.Time
+}
+
+func (s *Server) hlsStopLocked(sess *hlsSession) {
+	if sess == nil {
+		return
+	}
+	if sess.cmd != nil && sess.cmd.Process != nil {
+		_ = sess.cmd.Process.Kill()
+	}
+	_ = os.RemoveAll(sess.dir)
+}
+
+func (s *Server) hlsCleanupLocked(now time.Time) {
+	for k, sess := range s.hlsSessions {
+		if now.Sub(sess.lastUsed) > 10*time.Minute {
+			s.hlsStopLocked(sess)
+			delete(s.hlsSessions, k)
+		}
+	}
+}
+
+func (s *Server) hlsReap(hp string, sess *hlsSession) {
+	s.hlsMu.Lock()
+	if s.hlsSessions[hp] != sess {
+		s.hlsMu.Unlock()
+		return
+	}
+	if time.Since(sess.lastUsed) < hlsSessionIdle {
+		s.hlsMu.Unlock()
+		time.AfterFunc(hlsSessionIdle/2, func() { s.hlsReap(hp, sess) })
+		return
+	}
+	s.hlsStopLocked(sess)
+	delete(s.hlsSessions, hp)
+	s.hlsMu.Unlock()
+}
+
+func hlsSegmentReady(dir string, idx int) bool {
+	name := fmt.Sprintf("seg_%d.ts", idx)
+	b, err := os.ReadFile(filepath.Join(dir, "index.m3u8"))
+	if err != nil {
+		return false
+	}
+	found := false
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == name {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return false
+	}
+	fi, err := os.Stat(filepath.Join(dir, name))
+	return err == nil && fi.Size() > 0
+}
+
+func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSession {
+	s.hlsMu.Lock()
+	defer s.hlsMu.Unlock()
+	if s.hlsSessions == nil {
+		s.hlsSessions = map[string]*hlsSession{}
+	}
+	now := time.Now()
+	s.hlsCleanupLocked(now)
+	if sess := s.hlsSessions[hp]; sess != nil {
+		ready := hlsSegmentReady(sess.dir, idx)
+		restart := idx < sess.startIdx
+		if !restart && !ready && idx > sess.lastIdx+2 {
+			restart = true
+		}
+		if !restart {
+			select {
+			case <-sess.done:
+				if !ready {
+					restart = true
+				}
+			default:
+			}
+		}
+		if restart {
+			s.hlsStopLocked(sess)
+			delete(s.hlsSessions, hp)
+		} else {
+			sess.lastUsed = now
+			if idx > sess.lastIdx {
+				sess.lastIdx = idx
+			}
+			return sess
+		}
+	}
+	dir, err := os.MkdirTemp("", "mma-hls-*")
+	if err != nil {
+		return nil
+	}
+	start := float64(idx) * embyHLSSegmentSeconds
+	args := []string{"-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", start)}
+	if isURL {
+		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
+	}
+	args = append(args, "-i", input,
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+		"-g", "50",
+		"-vf", "setpts=PTS-STARTPTS,scale='min(1920,iw)':-2",
+		"-af", "asetpts=PTS-STARTPTS",
+		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+		"-output_ts_offset", fmt.Sprintf("%.3f", start),
+		"-muxdelay", "0", "-muxpreload", "0",
+		"-f", "hls", "-hls_time", "4", "-hls_list_size", "0",
+		"-hls_segment_filename", filepath.Join(dir, "seg_%d.ts"),
+		"-start_number", strconv.Itoa(idx),
+		"-hls_flags", "temp_file",
+		filepath.Join(dir, "index.m3u8"))
+	cmd := exec.Command(ffmpegBin(), args...)
+	if err := cmd.Start(); err != nil {
+		_ = os.RemoveAll(dir)
+		return nil
+	}
+	sess := &hlsSession{dir: dir, startIdx: idx, lastIdx: idx, cmd: cmd, done: make(chan struct{}), lastUsed: now}
+	go func() {
+		_ = cmd.Wait()
+		close(sess.done)
+	}()
+	s.hlsSessions[hp] = sess
+	time.AfterFunc(hlsSessionIdle, func() { s.hlsReap(hp, sess) })
+	return sess
+}
+
 func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub string) {
 	if !s.embyRequireAuth(w, r) {
 		return
@@ -1919,7 +2060,6 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 		writeJSON(w, 400, map[string]any{"error": "bad segment index"})
 		return
 	}
-	start := float64(idx) * embyHLSSegmentSeconds
 	input := hp
 	isURL := false
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
@@ -1931,57 +2071,45 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 		input = u
 		isURL = true
 	}
-	args := []string{"-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", start)}
-	if isURL {
-		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
+	sess := s.hlsGetSession(hp, input, isURL, idx)
+	if sess == nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment session failed"})
+		return
 	}
-	args = append(args, "-i", input, "-t", fmt.Sprintf("%.3f", embyHLSSegmentSeconds),
-		"-map", "0:v:0", "-map", "0:a:0?",
-		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
-		"-g", "50",
-		"-vf", "scale='min(1920,iw)':-2",
-		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
-		"-output_ts_offset", fmt.Sprintf("%.3f", start),
-		"-muxdelay", "0", "-muxpreload", "0",
-		"-f", "mpegts", "pipe:1")
-	cmd := exec.CommandContext(r.Context(), ffmpegBin(), args...)
-	stdout, err := cmd.StdoutPipe()
+	deadline := time.Now().Add(35 * time.Second)
+	for !hlsSegmentReady(sess.dir, idx) {
+		if time.Now().After(deadline) {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment timeout"})
+			return
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-sess.done:
+			if !hlsSegmentReady(sess.dir, idx) {
+				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment transcode failed"})
+				return
+			}
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	name := fmt.Sprintf("seg_%d.ts", idx)
+	f, err := os.Open(filepath.Join(sess.dir, name))
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment missing"})
 		return
 	}
-	if err := cmd.Start(); err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
-		return
-	}
-	buf := make([]byte, 64*1024)
-	n, rerr := stdout.Read(buf)
-	if n == 0 {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment transcode failed"})
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || fi.Size() == 0 {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment empty"})
 		return
 	}
 	w.Header().Set("Content-Type", "video/mp2t")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", strconv.FormatInt(fi.Size(), 10))
 	w.WriteHeader(200)
-	fl, _ := w.(http.Flusher)
-	for {
-		if n > 0 {
-			if _, werr := w.Write(buf[:n]); werr != nil {
-				break
-			}
-			if fl != nil {
-				fl.Flush()
-			}
-		}
-		if rerr != nil {
-			break
-		}
-		n, rerr = stdout.Read(buf)
-	}
-	_ = cmd.Process.Kill()
-	_ = cmd.Wait()
+	_, _ = io.Copy(w, f)
 }
 
 func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep string) {

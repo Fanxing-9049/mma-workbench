@@ -267,3 +267,13 @@
 - 实测（Emby Web，E02 HEVC 4K）：hls.js 1.7.5 请求 `master.m3u8`（372 行 / 183 段）与 `seg_0.ts`、`seg_1.ts`，`<video>` 为 blob MSE，`readyState=4`、`1920x1080`、`currentTime` 从 3.9 推进到 7.95，无播放错误。将 E02 进度设为 40s 后点击 Resume，`currentTime` 定位到 40.00 并推进到 40.58，`readyState=4`、`1920x1080`，HLS 续播偏移正确。
 - 已知限制：高频请求分片会触发 115 CDN `403 {"message":"115 pmt user 11-10"}`（冷却几分钟后恢复，期间分片返回 502）；E01/E02 在 104s 附近 `-ss ... -t 4` 出现 HEVC `Invalid NAL unit size` 解码错误并输出 0 字节，HLS 续播到该区间会失败；Step 10 的整段 fMP4 转码无 `-t` 时可跨过该区间。
 - 测试：`TestEmbyCompatAuthBrowseAndPlay` 断言 HLS 字段（`TranscodingSubProtocol=="hls"`、`TranscodingUrl` 以 `/Videos/` 开头且含 `/master.m3u8` 与 `MediaSourceId=`）；`go test -count=1 ./internal/server -run 'TestEmbyCompat'` ok；`go build` 通过并部署 9216。
+
+## Step 12 HLS 单会话分片（2026-12-19）
+
+- 问题：Step 11 每个 4 秒分片都启动一次 ffmpeg 并重新请求 strm302/115 CDN，高频请求触发 115 `403 {"message":"115 pmt user 11-10"}`；E01 在 104s 附近 `-t 4` 分片输出 0 字节。
+- 会话：`hlsGetSession` 以媒体 host_path 为键，为一次播放启动**单个** ffmpeg 进程，使用 `-f hls -hls_time 4 -hls_list_size 0 -hls_segment_filename <dir>/seg_%d.ts -start_number <idx> -hls_flags temp_file`，从请求的分片索引起始（`-ss idx*4`）连续生成后续分片；`index.m3u8` 出现对应 `seg_<i>.ts` 且文件非空后才返回该分片。
+- 跳转：记录 `lastIdx`；当请求索引比 `lastIdx` 大 2 以上且目标分片尚未生成时（例如 hls.js 先探测 seg_0 再 seek 到 40s/105s），停止旧会话并从目标索引重启；向后跳转（`idx < startIdx`）同样重启。
+- 时间戳：ffmpeg 参数加 `-vf setpts=PTS-STARTPTS,scale='min(1920,iw)':-2` 与 `-af asetpts=PTS-STARTPTS`，配合输出端 `-output_ts_offset start`、`-muxdelay 0 -muxpreload 0`，强制分片从 `start` 开始。修复 E01（HEVC 4K）在 104s 附近首帧 PTS 漂到 111.367 导致 hls.js 无法 append 的问题。
+- 生命周期：空闲 2 分钟由 `hlsReap` 杀掉 ffmpeg 并删除临时目录；服务重启后旧临时目录不自动清理（演示环境可手动清 `/tmp/mma-hls-*`）。
+- 实测：E02 Resume 40s，`currentTime` 40.00→40.20→42.21，`readyState=4`、`1920x1080`；E01 Resume 105.567s，`currentTime` 105.57→106.13→113.11，`buffered` 覆盖 `[104,116]`，`readyState=4`、`1920x1080`，跨过 104s 解码异常区间；E02 Play 0s 正常推进。服务端同时只有一个 ffmpeg 会话进程。
+- 测试：`TestEmbyCompat` 通过；`go build` 通过并部署 9216。
