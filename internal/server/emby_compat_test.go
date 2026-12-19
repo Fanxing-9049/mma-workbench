@@ -178,12 +178,12 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 		t.Fatalf("MediaSources(profile) = %d, want 1", len(sources2))
 	}
 	src2, _ := sources2[0].(map[string]any)
-	if src2["SupportsDirectPlay"] != false || src2["SupportsTranscoding"] != true {
+	if src2["SupportsDirectPlay"] != false || src2["SupportsTranscoding"] != true || src2["TranscodingSubProtocol"] != "hls" {
 		t.Fatalf("MediaSource(profile) = %#v", src2)
 	}
-	if tu, _ := src2["TranscodingUrl"].(string); !strings.Contains(tu, "/transcode") || !strings.Contains(tu, "MediaSourceId=") {
+	if tu, _ := src2["TranscodingUrl"].(string); !strings.Contains(tu, "/master.m3u8") || !strings.Contains(tu, "MediaSourceId=") {
 		t.Fatalf("TranscodingUrl = %q", tu)
-	} else if !strings.HasPrefix(tu, "/Videos/") || !strings.Contains(tu, "StartTimeTicks=160750000") {
+	} else if !strings.HasPrefix(tu, "/Videos/") {
 		t.Fatalf("TranscodingUrl = %q", tu)
 	}
 

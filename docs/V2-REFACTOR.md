@@ -256,3 +256,14 @@
 - 实测（Emby Web，`http://127.0.0.1:9444/web/`，国漫《一世独尊》HEVC 4K）：E01 点击 Resume，`<video>` src 带 `StartTimeTicks=1055670000`，`readyState=4`、`1920x1080`、`currentTime` 持续前进；播放后 `UserData.PlaybackPositionTicks` 由 `1055670000` 前进到 `1150210000`（续播偏移正确）。E02 点击 Play 同样转码播放成功（`1920x1080`、`readyState=4`）。此前 E02 卡在 `readyState=0` 是测试点击时页面尚未就绪，非服务端问题。
 - 直连回归：H.264 1280x720 影片仍走 DirectPlay，不受转码改动影响。
 - 测试：`TestEmbyCompatAuthBrowseAndPlay` 增加 HEVC profile 用例（断言 `SupportsDirectPlay=false`、`SupportsTranscoding=true`、`TranscodingUrl` 以 `/Videos/` 开头并含 `StartTimeTicks`）；`go test -count=1 ./internal/server` → `ok mma/internal/server 88.682s`。
+
+## Step 11 HLS 分片（2026-12-19）
+
+- 客户端适配：Emby Web 在 Chromium 走 hls.js（1.7.5，MSE）。`playbackmanager.js` 对 `TranscodingSubProtocol === "hls"` 设置 `playerStartPositionTicks = startPosition`，由客户端自己 seek，因此 `TranscodingUrl` 不再携带 `StartTimeTicks`。
+- 服务端：`PlaybackInfo` 对不可 DirectPlay 的源返回 `TranscodingSubProtocol="hls"`、`TranscodingContainer="ts"`、`TranscodingMimeType="application/x-mpegURL"`、`TranscodingUrl=/Videos/{id}/master.m3u8?MediaSourceId={fid}&api_key=...`。
+- 播放列表：`GET /emby/Videos/{id}/master.m3u8`（及 `main.m3u8`）按 `media_probe` 时长生成 VOD 播放列表，`#EXT-X-TARGETDURATION:4`，每 4 秒一段，`#EXTINF` 末段按剩余时长裁剪，URI 为相对路径 `seg_<i>.ts?MediaSourceId=...&api_key=...`，`Content-Type: application/vnd.apple.mpegurl`，`Cache-Control: no-store`。
+- 分片：`GET /emby/Videos/{id}/seg_<i>.ts` 每次按需调用 ffmpeg：`-ss i*4 -t 4 -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -crf 26 -pix_fmt yuv420p -g 50 -vf scale='min(1920,iw)':-2 -c:a aac -b:a 128k -ar 48000 -ac 2 -output_ts_offset i*4 -muxdelay 0 -muxpreload 0 -f mpegts pipe:1`；`.strm` 输入加 `-user_agent cdnUA -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 2`。`-output_ts_offset` 放在输出端，配合 `-muxdelay 0 -muxpreload 0` 使分片 PTS 与时间线对齐（E02 `-ss 40 -t 2` 验证首包 PTS 40.000000）。
+- 失败处理：先读 ffmpeg 第一块输出，若无任何数据则返回 `502 {"error":"segment transcode failed"}`，不再以空 200 让 hls.js 报 `Failed to find demuxer by probing fragment data`。
+- 实测（Emby Web，E02 HEVC 4K）：hls.js 1.7.5 请求 `master.m3u8`（372 行 / 183 段）与 `seg_0.ts`、`seg_1.ts`，`<video>` 为 blob MSE，`readyState=4`、`1920x1080`、`currentTime` 从 3.9 推进到 7.95，无播放错误。将 E02 进度设为 40s 后点击 Resume，`currentTime` 定位到 40.00 并推进到 40.58，`readyState=4`、`1920x1080`，HLS 续播偏移正确。
+- 已知限制：高频请求分片会触发 115 CDN `403 {"message":"115 pmt user 11-10"}`（冷却几分钟后恢复，期间分片返回 502）；E01/E02 在 104s 附近 `-ss ... -t 4` 出现 HEVC `Invalid NAL unit size` 解码错误并输出 0 字节，HLS 续播到该区间会失败；Step 10 的整段 fMP4 转码无 `-t` 时可跨过该区间。
+- 测试：`TestEmbyCompatAuthBrowseAndPlay` 断言 HLS 字段（`TranscodingSubProtocol=="hls"`、`TranscodingUrl` 以 `/Videos/` 开头且含 `/master.m3u8` 与 `MediaSourceId=`）；`go test -count=1 ./internal/server -run 'TestEmbyCompat'` ok；`go build` 通过并部署 9216。

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -1017,6 +1018,10 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 		s.embyStream(w, r, id)
 	case subL == "transcode":
 		s.embyTranscode(w, r, id)
+	case subL == "master.m3u8" || subL == "main.m3u8":
+		s.embyHLSPlaylist(w, r, id)
+	case strings.HasPrefix(subL, "seg_") && strings.HasSuffix(subL, ".ts"):
+		s.embyHLSSegment(w, r, id, subL)
 	case subL == "playbackinfo":
 		s.embyPlaybackInfo(w, r, id)
 	default:
@@ -1650,19 +1655,17 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 		}
 		if !direct {
 			// apiClient.getUrl prepends /emby to relative names, so keep this
-			// relative path free of the /emby prefix.
-			transURL := "/Videos/" + url.PathEscape(embyID) + "/transcode?MediaSourceId=" + strconv.FormatInt(fid, 10)
+			// relative path free of the /emby prefix. HLS playlists cover the
+			// whole timeline; clients seek to the resume position themselves.
+			transURL := "/Videos/" + url.PathEscape(embyID) + "/master.m3u8?MediaSourceId=" + strconv.FormatInt(fid, 10)
 			if tok != "" {
 				transURL += "&api_key=" + url.QueryEscape(tok)
 			}
-			if startTicks > 0 {
-				transURL += "&StartTimeTicks=" + strconv.FormatInt(startTicks, 10)
-			}
 			src["SupportsTranscoding"] = true
 			src["TranscodingUrl"] = transURL
-			src["TranscodingSubProtocol"] = "http"
-			src["TranscodingContainer"] = "mp4"
-			src["TranscodingMimeType"] = "video/mp4"
+			src["TranscodingSubProtocol"] = "hls"
+			src["TranscodingContainer"] = "ts"
+			src["TranscodingMimeType"] = "application/x-mpegURL"
 		}
 		out = append(out, src)
 	}
@@ -1834,6 +1837,148 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 		if rerr != nil {
 			break
 		}
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+}
+
+const embyHLSSegmentSeconds = 4.0
+
+func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	hp := s.embyResolveStreamFile(w, r, id)
+	if hp == "" {
+		return
+	}
+	fid := int64(0)
+	if rows := s.catQueryMaps("select id from media_file where host_path=? limit 1", hp); len(rows) > 0 {
+		fid = mapInt64Must(rows[0], "id")
+	}
+	pr := s.mediaProbeCached(fid, hp)
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		pr = s.mediaProbeStrmCached(fid, hp)
+	}
+	totalSec := float64(pr.DurationMs) / 1000.0
+	if totalSec <= 0 {
+		writeJSON(w, 500, map[string]any{"error": "duration unavailable"})
+		return
+	}
+	segCount := int(math.Ceil(totalSec / embyHLSSegmentSeconds))
+	if segCount < 1 {
+		segCount = 1
+	}
+	qs := url.Values{}
+	if ms := strings.TrimSpace(r.URL.Query().Get("MediaSourceId")); ms != "" {
+		qs.Set("MediaSourceId", ms)
+	}
+	if tok := embyTokenFromRequest(r); tok != "" {
+		qs.Set("api_key", tok)
+	}
+	qenc := qs.Encode()
+	var b strings.Builder
+	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n")
+	for i := 0; i < segCount; i++ {
+		segDur := embyHLSSegmentSeconds
+		if rem := totalSec - float64(i)*embyHLSSegmentSeconds; rem < segDur {
+			segDur = rem
+		}
+		if segDur < 0 {
+			segDur = 0
+		}
+		b.WriteString(fmt.Sprintf("#EXTINF:%.3f,\n", segDur))
+		seg := "seg_" + strconv.Itoa(i) + ".ts"
+		if qenc != "" {
+			seg += "?" + qenc
+		}
+		b.WriteString(seg + "\n")
+	}
+	b.WriteString("#EXT-X-ENDLIST\n")
+	w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	_, _ = w.Write([]byte(b.String()))
+}
+
+func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub string) {
+	if !s.embyRequireAuth(w, r) {
+		return
+	}
+	hp := s.embyResolveStreamFile(w, r, id)
+	if hp == "" {
+		return
+	}
+	base := strings.TrimSuffix(sub, ".ts")
+	if !strings.HasPrefix(base, "seg_") {
+		writeJSON(w, 404, map[string]any{"error": "bad segment"})
+		return
+	}
+	idx, err := strconv.Atoi(strings.TrimPrefix(base, "seg_"))
+	if err != nil || idx < 0 || idx > 1000000 {
+		writeJSON(w, 400, map[string]any{"error": "bad segment index"})
+		return
+	}
+	start := float64(idx) * embyHLSSegmentSeconds
+	input := hp
+	isURL := false
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		u := readStrm(hp)
+		if u == "" {
+			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			return
+		}
+		input = u
+		isURL = true
+	}
+	args := []string{"-hide_banner", "-loglevel", "error", "-ss", fmt.Sprintf("%.3f", start)}
+	if isURL {
+		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
+	}
+	args = append(args, "-i", input, "-t", fmt.Sprintf("%.3f", embyHLSSegmentSeconds),
+		"-map", "0:v:0", "-map", "0:a:0?",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+		"-g", "50",
+		"-vf", "scale='min(1920,iw)':-2",
+		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
+		"-output_ts_offset", fmt.Sprintf("%.3f", start),
+		"-muxdelay", "0", "-muxpreload", "0",
+		"-f", "mpegts", "pipe:1")
+	cmd := exec.CommandContext(r.Context(), ffmpegBin(), args...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := cmd.Start(); err != nil {
+		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		return
+	}
+	buf := make([]byte, 64*1024)
+	n, rerr := stdout.Read(buf)
+	if n == 0 {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment transcode failed"})
+		return
+	}
+	w.Header().Set("Content-Type", "video/mp2t")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(200)
+	fl, _ := w.(http.Flusher)
+	for {
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				break
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if rerr != nil {
+			break
+		}
+		n, rerr = stdout.Read(buf)
 	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
