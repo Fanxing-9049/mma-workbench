@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api, toast } from "../../shared/src/index";
 import { initDetail, closeDetail, openDetail, openFolderDetail } from "./detail";
+import { initFolder, startFolderItem, openFolderPlayer } from "./folder";
 
 export interface PlayerDeps {}
 
@@ -378,55 +379,6 @@ export function closePlayer(){
   if (pr && pr.finally) pr.finally(() => setTimeout(refresh, 200)); else setTimeout(refresh, 300);
 }
 
-async function startFolderItem(lib, rel, verFile){
-  $("ptitle").textContent = "加载中…";
-  $("pfoot").textContent = "";
-  SUB_IDX = 0;
-  destroyPlayer();
-  try {
-    const d = await api(`/api/lib/play?lib=${encodeURIComponent(lib)}&rel=${encodeURIComponent(rel)}` + (verFile ? "&ver=" + encodeURIComponent(verFile) : ""));
-    PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = verFile || ""; PLAYER.kind = "folder";
-    $("ptitle").textContent = d.name || rel;
-    $("pdetail").style.display = "none";
-    if ($("aEmby")) $("aEmby").style.display = "none";
-    renderVersions();
-    renderSubs();
-    mountEngine(ENG, d.src, d.position_ticks / 1e7, d);
-    if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
-  } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
-}
-export async function openFolderPlayer(lib, rel, verFile){
-  const m = $("pmodal"); if (!m) return;
-  m.classList.add("show");
-  $("ptitle").textContent = "加载中…"; $("pfoot").textContent = "";
-  $("pdetail").style.display = "none";
-  if ($("aEmby")) $("aEmby").style.display = "";
-  if ($("pver")){ $("pver").style.display = "none"; $("pver").innerHTML = ""; }
-  if ($("psub")){ $("psub").style.display = "none"; $("psub").innerHTML = ""; }
-  if ($("pepbadge")){ $("pepbadge").style.display = "none"; $("pepbadge").innerHTML = ""; }
-  if ($("pfile")) $("pfile").innerHTML = "";
-  PL = { items: [], idx: 0, sid: "", folder: true };
-  renderEngines();
-  try {
-    const d = await api(`/api/lib/play?lib=${encodeURIComponent(lib)}&rel=${encodeURIComponent(rel)}` + (verFile ? "&ver=" + encodeURIComponent(verFile) : ""));
-    PL = { items: d.playlist || [], idx: d.index || 0, sid: "", folder: true };
-    const sel = $("pfile");
-    if (sel){
-      sel.innerHTML = PL.items.map((x, i) => `<option value="${i}">${esc(x.name || x.rel)}</option>`).join("");
-      sel.value = String(PL.idx);
-      sel.onchange = () => playItem(+sel.value);
-    }
-    PLAYER = d; PLAYER.baseId = d.id; PLAYER.ver = verFile || ""; PLAYER.kind = "folder";
-    $("ptitle").textContent = d.name || rel;
-    SUB_IDX = 0;
-    renderVersions();
-    renderSubs();
-    mountEngine(ENG, d.src, d.position_ticks / 1e7, d);
-    if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
-  } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
-}
-
-
 function isMobileUI(){
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
 }
@@ -492,9 +444,17 @@ function openExt(){
   const u = $("extUrl"); if (u) u.textContent = url;
   const m = $("extModal"); if (m) m.classList.add("show");
 }
+initFolder({
+  setPlayer: (v) => { PLAYER = v; },
+  setPL: (v) => { PL = v; },
+  setSubIdx: (n) => { SUB_IDX = n; },
+  renderEngines, playItem, renderVersions, renderSubs,
+  mount: (src, pos, meta) => mountEngine(ENG, src, pos, meta),
+  destroy: destroyPlayer,
+});
 initDetail({ openPlayer, openFolderPlayer, getSid: () => PL.sid });
 
-export { openDetail, openFolderDetail, closeDetail };
+export { openDetail, openFolderDetail, closeDetail, openFolderPlayer };
 
 export function bindPlayer(){
   const m = $("pmodal");

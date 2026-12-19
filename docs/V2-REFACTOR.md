@@ -493,3 +493,15 @@
 ### 验证
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-e9Zy6DtM.js` 72.88 kB）。
 - 9216 部署后浏览器回归：影片详情页点播放 → 播放器内点“ⓘ 详情” → `#dmodal` 打开，标题 `ADN-500 与醉酒的人妻女上司在宾馆疯狂做爱到早上。`，版本数 1，页面无 JS 报错；点 `#dclose` 关闭后 `#dmodal` 变回 `pmodal`。
+
+## Step 29 前台模块化：拆出 folder.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/folder.ts`：把文件夹库播放逻辑 `startFolderItem`、`openFolderPlayer` 从 `player.ts` 抽出，通过 `initFolder({ setPlayer, setPL, setSubIdx, renderEngines, playItem, renderVersions, renderSubs, mount, destroy })` 注入播放器状态与渲染函数，不反向导入 `player.ts`。
+- `player.ts` 的 `playItem` 改为调用 `folder.ts` 的 `startFolderItem`；`openFolderPlayer` 继续从 `player.ts` 导出，保持 `main.ts`/`overview.ts` 调用不变。
+- `player.ts` 从约 550 行降到 509 行；`folder.ts` 55 行。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CqMWdCjY.js` 73.23 kB）。
+- 9216 部署后浏览器回归：影片详情页点播放，`#pmodal` 打开、ArtPlayer 1 个；播放器内点“ⓘ 详情”正常打开 `#dmodal`，标题 `ADN-500 与醉酒的人妻女上司在宾馆疯狂做爱到早上。`，页面无 JS 报错。
+- 9216 当前媒体库均为 `local` 类型，没有 `folder` 类型库；文件夹播放路径本次完成构建与接口/模块装配检查，未在浏览器点击实测。
