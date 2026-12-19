@@ -371,3 +371,18 @@
 
 ### 备注
 - 由于 Emby Web 详情页加载即调用 PlaybackInfo，现在打开详情页就会预启动 0 秒会话，空闲 2 分钟后回收；后续如要避免仅浏览详情页浪费 CPU，可区分详情页预取与真实播放意图。
+
+## Step 20 区分详情页预取与播放意图（2026-12-19）
+
+### 改动
+- `parseEmbyDeviceProfile` 增加解析 `IsPlayback`、`AutoOpenLiveStream`，返回第三个值 `playbackIntent`。
+- `PlaybackInfo` 只有 `playbackIntent == true`（Emby Web 真正播放/续播时发送 `IsPlayback:true, AutoOpenLiveStream:true`）才调用 `hlsPrestart`；详情页预取（`IsPlayback:false`）不再启动 ffmpeg。
+
+### 验证
+- `POST /emby/Items/<E02>/PlaybackInfo` 带 `IsPlayback:false, AutoOpenLiveStream:false` → 200、`SupportsTranscoding=true`，1.5 秒后无 `/tmp/mma-hls-*`。
+- 同一请求带 `IsPlayback:true, AutoOpenLiveStream:true` → 200，出现 `/tmp/mma-hls-52348901`，ffmpeg `-ss 0.000`。
+- Emby Web 打开 E02 详情页等待 5 秒：无 `/tmp/mma-hls-*`、无 ffmpeg；点击 Play 后首帧 **5.98s**（Step 18 无预启动为 12.68s；Step 19 为 2.71s 是因为详情页提前 5 秒启动了 ffmpeg），`ct=0.12`、`buffered [0.02,2.02]`、`readyState=1`；继续播放 `ct=2.89`、`buffered [0.02,4.02]`、`readyState=4`。
+- `TestEmbyCompat` 通过。
+
+### 结论
+- 仅浏览详情页不再浪费 ffmpeg；真实点击 Play/Resume 时仍通过 `PlaybackInfo` 预启动，首帧比完全无预启动快约 6.7 秒。

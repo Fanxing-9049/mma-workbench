@@ -1486,30 +1486,33 @@ type embyDeviceProfile struct {
 	} `json:"DirectPlayProfiles"`
 }
 
-func parseEmbyDeviceProfile(r *http.Request) (*embyDeviceProfile, int64) {
+func parseEmbyDeviceProfile(r *http.Request) (*embyDeviceProfile, int64, bool) {
 	if r.Method != http.MethodPost {
-		return nil, 0
+		return nil, 0, false
 	}
 	body, tooBig := readBody(r, 2<<20)
 	if tooBig || len(body) == 0 {
-		return nil, 0
+		return nil, 0, false
 	}
 	var wrapper struct {
 		DeviceProfile      embyDeviceProfile `json:"DeviceProfile"`
 		StartTimeTicks     int64             `json:"StartTimeTicks"`
 		StartPositionTicks int64             `json:"StartPositionTicks"`
+		IsPlayback         bool              `json:"IsPlayback"`
+		AutoOpenLiveStream bool              `json:"AutoOpenLiveStream"`
 	}
 	if json.Unmarshal(body, &wrapper) != nil {
-		return nil, 0
+		return nil, 0, false
 	}
 	start := wrapper.StartTimeTicks
 	if start <= 0 {
 		start = wrapper.StartPositionTicks
 	}
+	playbackIntent := wrapper.IsPlayback || wrapper.AutoOpenLiveStream
 	if len(wrapper.DeviceProfile.DirectPlayProfiles) == 0 {
-		return nil, start
+		return nil, start, playbackIntent
 	}
-	return &wrapper.DeviceProfile, start
+	return &wrapper.DeviceProfile, start, playbackIntent
 }
 
 func embyProfileListHas(list, val string) bool {
@@ -1563,7 +1566,7 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 	if !s.embyRequireAuth(w, r) {
 		return
 	}
-	prof, startTicks := parseEmbyDeviceProfile(r)
+	prof, startTicks, playbackIntent := parseEmbyDeviceProfile(r)
 	q := r.URL.Query()
 	for _, key := range []string{"StartTimeTicks", "StartPositionTicks"} {
 		if v := strings.TrimSpace(q.Get(key)); v != "" {
@@ -1600,7 +1603,7 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 	if len(sources) == 0 {
 		sources = s.embyMediaSourcesProfile(r, id, pub, only, prof, startTicks)
 	}
-	if len(sources) > 0 {
+	if playbackIntent && len(sources) > 0 {
 		if src := sources[0]; src["SupportsTranscoding"] == true {
 			if sid, _ := src["Id"].(string); sid != "" {
 				if fid, err := strconv.ParseInt(sid, 10, 64); err == nil && fid > 0 {
