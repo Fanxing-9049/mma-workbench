@@ -67,9 +67,16 @@ function mountEngine(eng, src, pos, meta){
       time: () => dp.video.currentTime, seek: (t) => { try { dp.seek(t); } catch(_){} },
       rate: (r) => { try { dp.video.playbackRate = r; } catch(_){} }, destroy: () => dp.destroy() };
     if (pos > 1){
-      const trySeek = () => { const v = dp.video; if (v && (!v.duration || pos < v.duration - 5)) CUR.seek(pos); };
+      let seeked = false;
+      const trySeek = () => {
+        if (seeked) return;
+        const v = dp.video; if (!v || !v.duration) return;
+        seeked = true;
+        if (pos < v.duration - 5) CUR.seek(pos);
+      };
       dp.on("loadedmetadata", trySeek); dp.on("canplay", trySeek);
     }
+    if (sub && dp.subtitle && typeof dp.subtitle.show === "function"){ try { dp.subtitle.show(); } catch(_){} }
     CUR.rate(RATE);
   } else {
     box.innerHTML = '<video id="pnative" controls autoplay playsinline preload="auto" style="display:block;width:100%;height:min(68vh,calc(92vw*0.5625));background:#000"></video>';
@@ -79,7 +86,8 @@ function mountEngine(eng, src, pos, meta){
       time: () => v.currentTime, seek: (t) => { try { v.currentTime = t; } catch(_){} },
       rate: (r) => { try { v.playbackRate = r; } catch(_){} },
       destroy: () => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch(_){} } };
-    v.addEventListener("loadedmetadata", () => { if (pos > 1 && (!v.duration || pos < v.duration - 5)) CUR.seek(pos); CUR.rate(RATE); });
+    if (sub && v.textTracks && v.textTracks[0]){ try { v.textTracks[0].mode = "showing"; } catch(_){} }
+    v.addEventListener("loadedmetadata", () => { if (sub && v.textTracks && v.textTracks[0]){ try { v.textTracks[0].mode = "showing"; } catch(_){} } if (pos > 1 && (!v.duration || pos < v.duration - 5)) CUR.seek(pos); CUR.rate(RATE); });
   }
   const v = curVideo();
   if (!v) return;
@@ -278,6 +286,12 @@ export async function openPlayer(id, detailUrl, verFile){
     PL = { items: pl.items || [], idx: pl.index || 0, sid: pl.sid || "" };
   } catch(e){ PL = { items: [{ id, name: "" }], idx: 0, sid: "" }; }
   if (!PL.items.length) PL.items = [{ id, name: "" }];
+  // 保证当前播放索引一定指向请求的条目，避免列表索引漂移时播到别的资源
+  const want = String(id);
+  let hit = -1;
+  for (let i = 0; i < PL.items.length; i++){ if (String(PL.items[i] && PL.items[i].id) === want){ hit = i; break; } }
+  if (hit >= 0){ PL.idx = hit; }
+  else { PL.items = [{ id, name: "" }]; PL.idx = 0; }
   const sel = $("pfile");
   if (sel){
     sel.innerHTML = PL.items.map((x, i) => `<option value="${i}">${esc(x.name || x.id)}</option>`).join("");

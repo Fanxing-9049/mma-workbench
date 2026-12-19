@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -627,5 +628,32 @@ func TestEmbyCompatCaseInsensitiveRoutes(t *testing.T) {
 	}
 	if code, _, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/sessions/playing/ping", tok, nil, nil); code != 204 {
 		t.Fatalf("lowercase ping = %d", code)
+	}
+}
+
+func TestCatalogPlaylistBeyond300(t *testing.T) {
+	srv := newRBACTestServer(t)
+	var libID int64
+	if err := srv.cat.db.QueryRow("select id from library limit 1").Scan(&libID); err != nil {
+		t.Fatal(err)
+	}
+	var lastPub string
+	for i := 1; i <= 350; i++ {
+		pub := fmt.Sprintf("pl%038d", i)
+		title := fmt.Sprintf("TST-%03d", i)
+		if _, err := srv.cat.db.Exec(`insert into item(public_id,library_id,rel_dir,title,sort_title,series_key,season_no,has_poster,poster_ver,deleted_at) values(?,?,?,?,?,'',0,0,1,0)`,
+			pub, libID, "TST/"+title, title, title); err != nil {
+			t.Fatal(err)
+		}
+		lastPub = pub
+	}
+	pl := srv.catalogPlaylist(lastPub, 60)
+	items, _ := pl["items"].([]map[string]any)
+	idx := numInt(pl["index"])
+	if len(items) != 60 || idx < 0 || idx >= len(items) {
+		t.Fatalf("playlist shape: len=%d idx=%d", len(items), idx)
+	}
+	if mapStr(items[idx], "id") != lastPub || mapStr(items[idx], "name") != "TST-350" {
+		t.Fatalf("playlist current = %v, want TST-350", items[idx])
 	}
 }

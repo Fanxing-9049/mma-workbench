@@ -399,3 +399,22 @@
 - E02 Play 0s：首帧 **3.63s**（Step 20 为 5.98s），`ct=0.09`、`buffered [0.02,1.02]`、`readyState=4`；继续播放 `ct=3.43`、`buffered [0.02,5.02]`。
 - E01 Resume 105.567s 回归：`hlsSegIndex` → 53、`hlsSegStart` → 105.000；首帧 7.45s（单会话），`ct=105.57`、`buffered [105,107]`；继续 `ct=108.88`、`buffered [105,109]`，时间线正确。
 - `TestEmbyCompat` 通过。
+
+## Step 22 修复搜索点播错资源与字幕显示（2026-12-19）
+
+### 根因
+- `catalogPlaylist` / `embyPlaylist` 只取同前缀条目前 300 条再找当前条目；JAV 库同一番号前缀常超过 300 条（如 ADN 790、NHDTB 1001），当前条目落在 300 名之后时 `pos=-1`，索引退回 0，播放器播到该前缀第 1 条（ADN-001），表现为“搜到了但点播放不是对应资源”。
+- 前端 `openPlayer` 直接信任服务端返回的 `index`；索引漂移时也会播错。
+- DPlayer 的 `loadedmetadata/canplay` 续播 seek 未做一次性保护，seek 后可能被再次拉回旧进度；DPlayer 字幕层可能被历史用户设置隐藏。原生 video 的 `<track>` 未显式设置 `mode=showing`。
+
+### 改动
+- `internal/server/catalog_media.go`：`catalogPlaylist` 改为 SQL 先算当前条目在整组同前缀条目中的位置，再按 `limit/offset` 取当前窗口；当前条目不在窗口或计数异常时只返回当前条目，绝不退回第 0 条。
+- `internal/server/emby.go`：`embyPlaylist` 同样改为计数+窗口查询并校验 `items[idx]` 必须是当前条目。
+- `web/viewer/src/player.ts`：`openPlayer` 强制校验/修正 `PL.idx` 指向请求 id；DPlayer 续播 seek 改为一次性；DPlayer 字幕初始化后调用 `subtitle.show()`；原生 video 字幕显式 `textTracks[0].mode="showing"`。
+- 新增回归测试 `TestCatalogPlaylistBeyond300`（350 条同前缀条目，校验第 350 条播放列表索引指向自身）。
+
+### 验证
+- 修复前：`GET /api/emby/playlist?id=<ADN-500>` → `idx 0`，当前项为 ADN-001（错）。
+- 修复后：ADN-500/501/502/503/504 全部 `idx 20` 且当前项 id 与请求一致；`GET /api/emby/play?id=<ADN-500>` 返回 ADN-500 与 1 条字幕。
+- 浏览器：搜索 ADN-500 → 点卡片 → 播放，`#ptitle` 为 ADN-500、`video.currentSrc` 指向 ADN-500；跳到 1.5s，ArtPlayer `.art-subtitle` 显示「（和喝醉倒的人妻女主管）（在飯店瘋狂做愛到早上）」；切 DPlayer 后 `.dplayer-subtitle` 显示「（夏目彩春）」。
+- `TestCatalogPlaylistBeyond300`、`TestEmbyListsAndHome`、`TestEmby*` 通过；`go vet ./...` 通过。

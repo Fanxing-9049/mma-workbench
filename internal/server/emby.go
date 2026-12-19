@@ -574,24 +574,50 @@ func (s *Server) embyPlaylist(iid string) map[string]any {
 	}
 	if m != nil && lib != nil {
 		pre := m[1] + "-"
-		rows, err := queryMaps(db, "select Id, Name from MediaItems where type=5 and Path like ? and Name like ? order by Name limit 300",
-			strings.TrimRight(lib.Path, "/")+"/%", pre+"%")
-		if err == nil && len(rows) > 1 {
-			items := make([]map[string]any, 0, len(rows))
-			for _, x := range rows {
-				items = append(items, map[string]any{"id": mapStr(x, "Id"), "name": mapStr(x, "Name")})
+		pathPat := strings.TrimRight(lib.Path, "/") + "/%"
+		cntRows, cerr := queryMaps(db, "select count(*) as n from MediaItems where type=5 and Path like ? and Name like ?", pathPat, pre+"%")
+		total := 0
+		if cerr == nil && len(cntRows) > 0 {
+			total = int(mapInt64Must(cntRows[0], "n"))
+		}
+		posRows, perr := queryMaps(db, "select count(*) as n from MediaItems where type=5 and Path like ? and Name like ? and (Name < ? or (Name = ? and Id < ?))",
+			pathPat, pre+"%", name, name, iid)
+		pos := -1
+		if perr == nil && len(posRows) > 0 {
+			pos = int(mapInt64Must(posRows[0], "n"))
+		}
+		if total > 0 && pos >= 0 && pos < total {
+			start := pos - 60/3
+			if start < 0 {
+				start = 0
 			}
-			if len(items) > 60 {
-				items = items[:60]
-			}
-			idx := 0
-			for i, x := range items {
-				if x["id"] == iid {
-					idx = i
-					break
+			if start+60 > total {
+				start = total - 60
+				if start < 0 {
+					start = 0
 				}
 			}
-			return map[string]any{"items": items, "index": idx, "sid": s.embyServerID()}
+			rows, err := queryMaps(db, "select Id, Name from MediaItems where type=5 and Path like ? and Name like ? order by Name, Id limit 60 offset ?",
+				pathPat, pre+"%", start)
+			if err == nil && len(rows) > 0 {
+				items := make([]map[string]any, 0, len(rows))
+				for _, x := range rows {
+					items = append(items, map[string]any{"id": mapStr(x, "Id"), "name": mapStr(x, "Name")})
+				}
+				idx := pos - start
+				if idx < 0 || idx >= len(items) || items[idx]["id"] != iid {
+					idx = -1
+					for i, x := range items {
+						if x["id"] == iid {
+							idx = i
+							break
+						}
+					}
+				}
+				if idx >= 0 {
+					return map[string]any{"items": items, "index": idx, "sid": s.embyServerID()}
+				}
+			}
 		}
 	}
 	return map[string]any{"items": []any{map[string]any{"id": iid, "name": name}}, "index": 0, "sid": s.embyServerID()}

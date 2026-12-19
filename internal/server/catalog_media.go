@@ -714,47 +714,68 @@ func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
 		limit = 60
 	}
 	name := mapStr(it, "title")
+	libID := mapInt64Must(it, "library_id")
 	re := regexp.MustCompile(`^([A-Za-z0-9]+)-`)
-	rows := []map[string]any{}
+	single := map[string]any{"items": []map[string]any{{"id": pub, "name": name}}, "index": 0, "sid": ""}
 	if m := re.FindStringSubmatch(name); len(m) > 1 {
 		pre := m[1] + "-"
-		rows = s.catQueryMaps(`select public_id as id, title as name from item
-			where library_id=? and deleted_at=0 and title like ? order by title limit 300`,
-			mapInt64Must(it, "library_id"), pre+"%")
-	}
-	if len(rows) <= 1 {
-		return map[string]any{"items": []map[string]any{{"id": pub, "name": name}}, "index": 0, "sid": ""}
-	}
-	pos := -1
-	for i, x := range rows {
-		if mapStr(x, "id") == pub {
-			pos = i
-			break
+		// 先算出当前条目在整组同前缀条目中的真实位置，再按窗口取 limit 条。
+		// 不能只查前 300 条再找当前条目：前缀条目可能上千条，超出窗口时 pos=-1 会退回第 0 条（播错资源）。
+		cntRows := s.catQueryMaps(`select count(*) as n from item
+			where library_id=? and deleted_at=0 and title like ?`, libID, pre+"%")
+		total := 0
+		if len(cntRows) > 0 {
+			total = int(mapInt64Must(cntRows[0], "n"))
 		}
-	}
-	start := 0
-	if pos >= 0 {
-		start = pos - limit/3
+		if total <= 0 {
+			return single
+		}
+		posRows := s.catQueryMaps(`select count(*) as n from item
+			where library_id=? and deleted_at=0 and title like ?
+			  and (title < ? or (title = ? and public_id < ?))`, libID, pre+"%", name, name, pub)
+		pos := -1
+		if len(posRows) > 0 {
+			pos = int(mapInt64Must(posRows[0], "n"))
+		}
+		if pos < 0 || pos >= total {
+			return single
+		}
+		start := pos - limit/3
 		if start < 0 {
 			start = 0
 		}
-		if start+limit > len(rows) {
-			start = len(rows) - limit
+		if start+limit > total {
+			start = total - limit
 			if start < 0 {
 				start = 0
 			}
 		}
-	}
-	items := []map[string]any{}
-	idx := 0
-	for i := start; i < len(rows) && len(items) < limit; i++ {
-		x := map[string]any{"id": mapStr(rows[i], "id"), "name": mapStr(rows[i], "name")}
-		if x["id"] == pub {
-			idx = len(items)
+		rows := s.catQueryMaps(`select public_id as id, title as name from item
+			where library_id=? and deleted_at=0 and title like ? order by title, public_id limit ? offset ?`,
+			libID, pre+"%", limit, start)
+		if len(rows) == 0 {
+			return single
 		}
-		items = append(items, x)
+		idx := pos - start
+		if idx < 0 || idx >= len(rows) || mapStr(rows[idx], "id") != pub {
+			idx = -1
+			for i, x := range rows {
+				if mapStr(x, "id") == pub {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				return single
+			}
+		}
+		items := make([]map[string]any, 0, len(rows))
+		for _, x := range rows {
+			items = append(items, map[string]any{"id": mapStr(x, "id"), "name": mapStr(x, "name")})
+		}
+		return map[string]any{"items": items, "index": idx, "sid": ""}
 	}
-	return map[string]any{"items": items, "index": idx, "sid": ""}
+	return single
 }
 
 // ---- user state ----
