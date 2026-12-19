@@ -17,7 +17,12 @@ export function initDetail(d: DetailDeps): void {
 
 /* ================= in-dashboard Emby player (ArtPlayer) ================= */
 let ART = null, PLAYER = null, PROG_T = 0;
+function exitAdminFs(art){
+  try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{}); } catch(_){}
+  try { if (art && art.fullscreenWeb) art.fullscreenWeb = false; } catch(_){}
+}
 function destroyArt(){
+  exitAdminFs(ART);
   if (ART){ try { ART.destroy(); } catch(_){} ART = null; }
 }
 function sendProgress(stopped){
@@ -39,6 +44,7 @@ export async function openPlayer(id, detailUrl){
     if (detailUrl){ $("pdetail").href = detailUrl; $("pdetail").style.display = ""; }
     $("pfoot").textContent = [d.container, d.codec && d.acodec ? d.codec + "/" + d.acodec : d.codec, d.width ? d.width + "×" + d.height : ""].filter(Boolean).join(" · ");
     if (typeof Artplayer === "undefined"){ $("pfoot").textContent += " · 播放器脚本未加载"; return; }
+    try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; } catch(_){}
     ART = new Artplayer({
       container: $("pvideo"),
       url: d.src,
@@ -52,8 +58,8 @@ export async function openPlayer(id, detailUrl){
       aspectRatio: true,
       hotkey: true,
       fastForward: true,
-      autoMini: true,
-      backdrop: true,
+      autoMini: false,
+      backdrop: false,
       airplay: false,
       theme: "#4c8dff",
       lang: "zh-cn",
@@ -91,6 +97,7 @@ function adFmtSize(n){
   return (n / 1073741824).toFixed(2) + " GB";
 }
 function destroyAdArt(){
+  exitAdminFs(AD_ART);
   if (AD_ART){ try { AD_ART.destroy(); } catch(_){} AD_ART = null; }
   const c = $("adPlayer"); if (c) c.innerHTML = "";
 }
@@ -211,6 +218,7 @@ function adMount(p){
     if (v) v.addEventListener("ended", adOnEnded);
     return;
   }
+  try { Artplayer.FULLSCREEN_WEB_IN_BODY = false; } catch(_){}
   AD_ART = new Artplayer({
     container: box,
     url: p.src,
@@ -224,8 +232,8 @@ function adMount(p){
     aspectRatio: true,
     hotkey: true,
     fastForward: true,
-    autoMini: true,
-    backdrop: true,
+    autoMini: false,
+    backdrop: false,
     airplay: false,
     theme: "#4c8dff",
     lang: "zh-cn",
@@ -511,5 +519,21 @@ export function bindPlayer(){
   if ($("adMdcOpen")) $("adMdcOpen").onclick = () => { if (ADETAIL && ADETAIL.mdc_id) deps.openMdcDetail(ADETAIL.mdc_id); };
   if ($("adMdcRestart")) $("adMdcRestart").onclick = adMdcRestart;
   if ($("adMdcAdd")) $("adMdcAdd").onclick = adMdcAdd;
-  document.addEventListener("keydown", e => { if (e.key === "Escape"){ closePlayer(); deps.closeMdcDetail(); closeAdminDetail(); } });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    const adm = $("admodal"), pm = $("pmodal");
+    const activeArt = (adm && adm.classList.contains("show")) ? AD_ART : ART;
+    // 全屏/网页全屏时 Esc 只退出全屏回到小窗口，不关闭弹层
+    if (document.fullscreenElement){
+      e.preventDefault();
+      try { document.exitFullscreen().catch(()=>{}); } catch(_){}
+      return;
+    }
+    if (activeArt && activeArt.fullscreenWeb){
+      e.preventDefault();
+      try { activeArt.fullscreenWeb = false; } catch(_){}
+      return;
+    }
+    closePlayer(); deps.closeMdcDetail(); closeAdminDetail();
+  }, true);
 }

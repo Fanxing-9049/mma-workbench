@@ -805,3 +805,21 @@
 - `npm run build -w viewer` 通过（`index-DZiul8tZ.js` 76.41 kB）。
 - 9216 浏览器回归：`#/lib/国漫` 60 张卡片、`#libSub`「81 部 · 已加载 60 部 · Emby 库」、面包屑「首页 / 国漫」；点「加载更多（剩余 21）」→ 81 张、`#libSub`「81 部 · 已加载 81 部 · Emby 库」、`#libMore`「已全部加载」；`window.__errs []`、`__bootErr []`。
 - 至此按 ≤100 行口径的前台待拆文件全部拆完。
+
+## 后台播放器全屏/Esc 修复（2026-12-19）
+
+### 问题
+后台媒体库详情播放（`web/admin/src/detail.ts`）仍使用 Artplayer 默认的网页全屏行为：`FULLSCREEN_WEB_IN_BODY` 默认 true，会把播放器节点搬到 `body`；Esc 退出后弹层/节点残留，出现黑屏加载圈、无法返回、无法缩回小窗。
+
+### 改动
+- 两处 Artplayer（`ART`、`AD_ART`）构造前设置 `Artplayer.FULLSCREEN_WEB_IN_BODY = false`，网页全屏留在 `#adPlayer` / `#pvideo` 容器内。
+- `destroyArt` / `destroyAdArt` 先退出浏览器全屏与 `art.fullscreenWeb`，再销毁播放器。
+- 全局 Esc 监听改为捕获阶段：全屏时先退出全屏；网页全屏时先退出网页全屏；否则关闭弹层。
+- 后台播放器关闭 `autoMini` 与 `backdrop`，减少弹层内缩放/模糊带来的卡顿。
+
+### 验证
+- `npm run build -w admin` 通过（`index-BkSJiKKF.js` 105.24 kB）。
+- 9216 `/admin#/emby` 打开媒体库条目：`#admodal.show`、`#adPlayer .art-video-player`、1 个 video、`#adFoot`「strm · 后台预览不写入播放记录」。
+- 点击网页全屏：`.art-fullscreen-web` 生效，播放器父节点仍是 `#adPlayer`（未被搬到 body）。
+- 第一次 Esc：退出网页全屏，弹层保持打开；第二次 Esc：关闭弹层并销毁播放器。
+- `window.__errs []`。
