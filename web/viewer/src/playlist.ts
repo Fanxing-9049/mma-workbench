@@ -59,16 +59,18 @@ export async function playNext(): Promise<void> {
   toast("已是最后一个");
 }
 export function closePlayer(): void {
-  const m = $("pmodal"); if (!m || !m.classList.contains("show")) return;
+  const m = $("pmodal");
   const PLAYER = deps.getPLAYER();
   const CUR = deps.getCUR();
+  const hadPlayer = !!(PLAYER || CUR);
+  if (!hadPlayer && (!m || !m.classList.contains("show"))){ destroyPlayer(); return; }
   let pr = null;
   if (PLAYER && CUR) pr = sendProgress(false);
   if (document.fullscreenElement){ try { document.exitFullscreen().catch(()=>{}); } catch(_){} }
   if (CUR && CUR.art && CUR.art.fullscreenWeb){ try { CUR.art.fullscreenWeb = false; } catch(_){} }
   destroyPlayer();
   exitPlayerLandscape();
-  m.classList.remove("show");
+  if (m) m.classList.remove("show");
   deps.setPLAYER(null);
   deps.setPL({ items: [], idx: 0, sid: "" });
   clearPending();

@@ -844,3 +844,24 @@
 - 在首页再次点击「首页」：`/api/home/*` 请求数 11 → 22，所有 rail 重新加载完成，无残留「加载中…」。
 - 从详情页点「首页」：`/api/home/*` 请求数 11 → 22，首页立即刷新。
 - 手动调用 `window.__mmaRefreshHome()`：`/api/home/*` 请求数 22 → 33，8 个库 rail 各 20 张卡。
+
+## 播放卡顿重载后残留播放器/关闭仍有声音修复（2026-12-20）
+
+### 问题
+- 播放卡顿触发错误重载后，感觉“后面还有一个在播放”；关闭播放器后仍能听到播放声音，必须刷新页面才消失。
+
+### 根因
+- ArtPlayer 自带异步重连：`video:error` 后等待 1 秒再把 `art.url` 写回旧 `<video>`（最多 5 次）。我们的 `engineevents.ts` 同时在 `error` 时 `remount`，旧 ArtPlayer 被销毁后其重连定时器仍会执行，把 src 写回已经脱离 DOM 的旧 `<video>`；旧视频带着 `autoplay=true`，继续在后台播放音频。
+- `destroyPlayer()` 只清理当前 `CUR` 和 `body > .art-video-player`，无法找到已经脱离 DOM 的旧 `<video>`。
+- `closePlayer()` 在 `#pmodal` 没有 `show` 时直接 return，不执行销毁，残留媒体不会被清理。
+
+### 改动
+- `web/viewer/src/enginebackends.ts`：创建 ArtPlayer 前设置 `Artplayer.RECONNECT_TIME_MAX = 0`（关闭内置异步重连，由我们自己的 error 处理统一 remount）、`REMOVE_SRC_WHEN_DESTROY = true`；所有引擎（ArtPlayer/DPlayer/原生 video）创建后登记媒体节点，销毁时先 `pause()`、`autoplay=false`，再销毁并停掉媒体。
+- `web/viewer/src/enginecore.ts`：新增 `trackMedia()` / `stopMedia()`，用 `Set` 记录创建过的所有 `<video>`；`destroyPlayer()` 统一暂停、清空 src、`load()` 所有已登记节点，并兜底清理 `#pvideo` 与 `body > .art-video-player` 内的媒体节点；销毁旧播放器前先暂停旧 video。
+- `web/viewer/src/playlist.ts`：`closePlayer()` 不再因 `#pmodal` 缺少 `show` 直接返回；只要存在播放器/当前媒体就执行销毁清理。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-DmRd7L5N.js` 77.00 kB）。
+- `CGO_ENABLED=0 go build -o /tmp/mma-v2-playfix2 ./cmd/mma` 通过，部署到 9216，`/healthz {"ok":true}`。
+- 浏览器 9216 播放 ADVNSR-009：`Artplayer.RECONNECT_TIME_MAX=0`、1 个 video；派发 `error` 触发 remount 后 3 秒：旧 video `isConnected=false`、`paused=true`、`autoplay=false`、`src=""`，当前仍只有 1 个新 video，`__errs []`。
+- 点击 `#pclose` 关闭后：页面 `video` 数量 0，旧 video 保持 `paused=true`、`src=""`，`#pmodal` 移除 `show`，`__errs []`。

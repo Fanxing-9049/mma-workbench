@@ -5,11 +5,34 @@ let deps = null;
 export function initEngine(d){ deps = d; }
 export function getDeps(){ return deps; }
 
+// 记录创建过的媒体节点：即使 ArtPlayer/DPlayer 销毁后把 <video> 移出 DOM，
+// 只要还在播放，关闭播放器时也必须能找到并停掉，否则会出现“关掉播放器还有声音”。
+const TRACKED_MEDIA = new Set();
+
+export function trackMedia(v){
+  if (v) TRACKED_MEDIA.add(v);
+}
+
+export function stopMedia(v){
+  if (!v) return;
+  try { v.pause(); } catch(_){}
+  try { v.autoplay = false; v.removeAttribute("autoplay"); } catch(_){}
+  try { v.removeAttribute("src"); } catch(_){}
+  try { v.load(); } catch(_){}
+}
+
 export function destroyPlayer(){
   const old = deps.getCUR(); deps.setCUR(null);
   // ArtPlayer 的网页全屏会把播放器节点移动到 body；销毁前必须先退回容器，否则会留下盖住页面的孤儿节点
   if (old && old.art && old.art.fullscreenWeb){ try { old.art.fullscreenWeb = false; } catch(_){} }
+  if (old && old.video){ try { old.video.pause(); old.video.autoplay = false; } catch(_){} }
   if (old){ try { old.destroy(); } catch(_){} }
+  // 统一停掉所有创建过的媒体节点（包括已经脱离 DOM 的旧节点）
+  TRACKED_MEDIA.forEach(stopMedia);
+  TRACKED_MEDIA.clear();
+  // 兜底清理容器内/body 上的残留媒体
+  document.querySelectorAll("#pvideo video, #pvideo audio, body > .art-video-player video, body > .art-video-player audio")
+    .forEach(stopMedia);
   document.querySelectorAll("body > .art-video-player").forEach(e => { try { e.remove(); } catch(_){} });
   const box = $("pvideo"); if (box){ box.innerHTML = ""; box.className = ""; }
 }
