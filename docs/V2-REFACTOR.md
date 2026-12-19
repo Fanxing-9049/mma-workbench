@@ -566,3 +566,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BllLFQWX.js` 74.52 kB）。
 - 9216 部署后浏览器回归：ADN-500 播放器正常，标题正确；版本下拉隐藏、字幕下拉 2 项、徽标显示「版本 · 默认 · 共 1 个版本」；切换字幕到「简体中文」后播放器仍为 1 个、无 JS 报错；详情弹窗打开/关闭正常，`__errs []`。
+
+## Step 34 前台模块化：拆出 playlist.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/playlist.ts`（145 行）：从 `player.ts` 抽出 `playNext`、`playItem`、`startItem`、`openPlayer`、`closePlayer` 与 `PENDING` 状态。
+- 通过 `initPlaylist` 注入 `PLAYER/CUR/PL/SUB_IDX/LAST_POS/ENG` 读写器；`playlist.ts` 直接调用 `engine.ts`、`versions.ts`、`folder.ts`、`fullscreen.ts`，不反向导入 `player.ts`。
+- `player.ts` 从 196 行降到 **107 行**，只保留状态声明、模块初始化、`bindPlayer` 与对外 re-export。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-B5v_qmuq.js` 74.91 kB）。
+- 9216 浏览器回归：ADN-500 打开播放器正常，播放列表 60 项；切换列表到第 2 项后标题变为 `ADN-481 …`、播放器仍 1 个；点击关闭后 `pmodal` 移除 `show`、ArtPlayer 0 个；`__errs []`。
