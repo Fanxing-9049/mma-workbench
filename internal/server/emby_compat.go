@@ -54,6 +54,8 @@ func normalizeEmbyPath(raw string) (string, bool) {
 	return p, was
 }
 
+const embyCookieName = "mma_emby_token"
+
 func embyPublicPath(p string) bool {
 	switch strings.ToLower(p) {
 	case "/", "/system/ping", "/system/info/public", "/system/info", "/system/configuration/public", "/users/public", "/users/authenticatebyname",
@@ -92,7 +94,24 @@ func embyTokenFromRequest(r *http.Request) string {
 			return v
 		}
 	}
+	if c, err := r.Cookie(embyCookieName); err == nil && c.Value != "" {
+		return c.Value
+	}
 	return ""
+}
+
+func setEmbyAuthCookie(w http.ResponseWriter, tok string) {
+	if tok == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     embyCookieName,
+		Value:    tok,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(sessionTTL / time.Second),
+	})
 }
 
 func (s *Server) embyUserByToken(tok string) *AuthUser {
@@ -339,6 +358,7 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	_, _ = st.db.Exec(`update users set last_login_at=?, updated_at=? where id=?`, now, now, u.ID)
 	s.audit(r, u, "login", "user", u.ID, "emby login")
+	setEmbyAuthCookie(w, tok)
 	writeJSON(w, 200, map[string]any{
 		"AccessToken": tok,
 		"ServerId":    s.embyCompatServerID(),

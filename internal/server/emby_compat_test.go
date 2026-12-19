@@ -224,6 +224,44 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 	}
 }
 
+func TestEmbyImageRequiresAuthOrCookie(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+
+	code, login, hdr, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, nil)
+	if code != 200 {
+		t.Fatalf("login = %d %v", code, login)
+	}
+	tok := login["AccessToken"].(string)
+	uid := login["User"].(map[string]any)["Id"].(string)
+	cookieVal := ""
+	for _, sc := range hdr.Values("Set-Cookie") {
+		if strings.HasPrefix(sc, embyCookieName+"=") {
+			cookieVal = strings.SplitN(strings.TrimPrefix(sc, embyCookieName+"="), ";", 2)[0]
+		}
+	}
+	if cookieVal == "" {
+		t.Fatalf("login did not set %s cookie: %v", embyCookieName, hdr.Values("Set-Cookie"))
+	}
+
+	_, list, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=50", tok, nil, nil)
+	itemID := list["Items"].([]any)[0].(map[string]any)["Id"].(string)
+	imgURL := ts.URL + "/emby/Items/" + itemID + "/Images/Primary"
+
+	if code, _, _, _ := embyTestReq(t, "GET", imgURL, "", nil, nil); code != http.StatusUnauthorized {
+		t.Fatalf("no-token image = %d, want 401", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", imgURL, tok, nil, nil); code == http.StatusUnauthorized || code == http.StatusForbidden {
+		t.Fatalf("token image = %d, want auth pass", code)
+	}
+	if code, _, _, _ := embyTestReq(t, "GET", imgURL, "", nil, map[string]string{"Cookie": embyCookieName + "=" + cookieVal}); code == http.StatusUnauthorized || code == http.StatusForbidden {
+		t.Fatalf("cookie image = %d, want auth pass", code)
+	}
+}
+
 func TestEmbyCompatImageAndFormLogin(t *testing.T) {
 	srv, _ := setupCatalogTestServer(t, false)
 	ts := httptest.NewServer(srv.Handler())

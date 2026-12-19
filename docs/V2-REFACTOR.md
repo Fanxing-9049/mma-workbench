@@ -311,3 +311,25 @@
 5. **预启动范围**：`PlaybackInfo` 只预启动 `MediaSources[0]`；多版本客户端选第二版本会浪费一次预启动；非播放类 PlaybackInfo 也可能触发预启动，依赖 2 分钟空闲回收。
 6. **临时目录残留**：服务异常退出后 `/tmp/mma-hls-*` 不会自动清理；当前演示环境手动清理，后续可在启动时清理超过 1 小时的 `mma-hls-*`。
 7. `go vet ./...` 无告警；`TestEmbyCompat` 通过。
+
+## Step 16 Emby 图片鉴权与 Cookie（2026-12-19）
+
+### 改动
+- 移除 `authMiddleware` 对所有 GET `/images/` 的免鉴权放行；图片现在和流一样必须通过 Emby 鉴权与 `permEmbyAccess` 检查，并继续走 `itemAccessAllowed` 的库级 ACL。
+- 新增 HttpOnly cookie `mma_emby_token`（`Path=/`、`SameSite=Lax`、30 天）：
+  - `Users/AuthenticateByName` 成功后直接下发；
+  - 任意已鉴权的 Emby 响应在 cookie 缺失或不一致时补发；
+  - `embyTokenFromRequest` 增加 cookie 回退，因此 Emby Web 的 `<img>` 无需改前端即可继续加载海报。
+- 图片请求支持三种凭据：`X-Emby-Token`/`Authorization` 头、`api_key` 查询参数、有效 `mma_emby_token` cookie。
+
+### 验证
+- 无 token `GET /emby/Items/<eid>/Images/Primary` → `401`；带 token → `200`（59250 字节），响应带 `Set-Cookie: mma_emby_token=...; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax`。
+- 无 token `GET /emby/Videos/<eid>/stream` → `401`。
+- Emby Web 清空 cookie 后用 localStorage token 打开 E01 详情页：cookie 被 `/emby/Users/...` 响应补发为 HttpOnly；页面 5 张图中 4 张完成、0 张 broken；点击 Play 从 0s 起播，`1920x1080`，`currentTime` 推进到 20.13s、`buffered [0.02,24.02]`、`readyState=4`。
+- 新增 `TestEmbyImageRequiresAuthOrCookie`：登录 Set-Cookie、无 token 401、token 通过、cookie 通过。
+- `CGO_ENABLED=0 go vet ./...` 通过；全量 `TMPDIR=/tmp go test -count=1 ./internal/server` 63.671s 通过。
+
+### 备注
+- 鉴权关闭时图片仍免鉴权（与全局关闭鉴权一致）。
+- `/emby/System/Info` 仍是 public，仅暴露低敏信息。
+- 依赖 cookie 的客户端首次请求图片前需要先有一次带 token 的 Emby API 响应（Emby Web 正常流程满足）；不支持 cookie 的客户端应在图片 URL 带 `api_key` 或使用 header。

@@ -730,10 +730,6 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			if r.Method == http.MethodGet && strings.Contains(strings.ToLower(ep), "/images/") {
-				next.ServeHTTP(w, r)
-				return
-			}
 			tok := embyTokenFromRequest(r)
 			var u *AuthUser
 			if tok != "" {
@@ -749,6 +745,11 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 					s.logEmbyAccess(r, http.StatusForbidden, 0)
 					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
 					return
+				}
+				if tok != "" {
+					if c, err := r.Cookie(embyCookieName); err != nil || c.Value != tok {
+						setEmbyAuthCookie(w, tok)
+					}
 				}
 				r = withAuthUser(r, u)
 			} else if u != nil {
