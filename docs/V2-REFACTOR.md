@@ -481,3 +481,15 @@
 ### 验证
 - `tsc --noEmit -p viewer/tsconfig.json`、`npm run build -w viewer` 通过。
 - 9216 实测：网页全屏时 `.art-video-player` 仍挂在 `#pvideo` 下（`body > .art-video-player` 为 0），按 Esc 后 `art-fullscreen-web` 消失、`#pmodal` 仍为 `pmodal show`、播放器数量 1；再次点击网页全屏可正常进入；原生全屏按 Esc 回到小窗口后可再次进入；网页全屏下点返回关闭后播放器节点为 0。
+
+## Step 28 前台模块化：拆出 detail.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/detail.ts`：把详情弹窗（`DETAIL`、`closeDetail`、`playDetailVersion`、`openDetail`、`fillDetailCommon`、`openFolderDetail`）从 `player.ts` 抽出。
+- `detail.ts` 通过 `initDetail({ openPlayer, openFolderPlayer, getSid })` 注入播放器与播放列表依赖，不反向导入 `player.ts`，避免循环依赖。
+- `player.ts` 删除详情弹窗代码，只保留播放器引擎、播放列表、版本/字幕切换、文件夹播放与全屏；在模块装配时初始化 detail 并继续导出 `openDetail/openFolderDetail/closeDetail` 保持现有调用方不变。
+- `web/viewer/src/player.ts` 从 657 行降到约 550 行；`detail.ts` 约 118 行。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-e9Zy6DtM.js` 72.88 kB）。
+- 9216 部署后浏览器回归：影片详情页点播放 → 播放器内点“ⓘ 详情” → `#dmodal` 打开，标题 `ADN-500 与醉酒的人妻女上司在宾馆疯狂做爱到早上。`，版本数 1，页面无 JS 报错；点 `#dclose` 关闭后 `#dmodal` 变回 `pmodal`。
