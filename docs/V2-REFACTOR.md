@@ -588,3 +588,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-CcXAar4y.js` 75.15 kB）。
 - 9216 浏览器回归：登录后打开 ADN-500 播放器正常；倍速按钮 `1× → 1.5×`；详情按钮打开弹窗且标题正确；关闭详情后按 Esc 关闭播放器，`pmodal` 移除 `show`、ArtPlayer 0 个；`__errs []`。
+
+## Step 36 前台模块化：拆出 seriesdetail.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/seriesdetail.ts`（474 行）：承接影片详情/剧集三层渲染、版本与演员展示、播放按钮、收藏/已看操作、文件级操作、返回键逐层导航。
+- `series.ts` 从 500 行降到 **44 行**，只保留 `renderSearch`、`SeriesDeps` 与初始化；`initSeries` 同时调用 `initSeriesDetail(d)`，并 re-export `renderMovie` 保持 `shell.ts` 调用不变。
+- 详情模块使用独立 `SeriesDetailDeps`（`currentPage/currentMovieId/currentMovieRoute/openPlayer`），不依赖搜索字段。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-D71IyRA0.js` 75.18 kB）。
+- 9216 浏览器回归：ADN-500 详情页渲染正常（标题、版本 1 个、演员 1 个）；点击播放打开播放器且标题正确；关闭后 `pmodal` 移除 `show`；搜索 `ADN-500` 返回 1 条结果；`__errs []`。
