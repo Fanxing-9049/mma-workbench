@@ -277,3 +277,12 @@
 - 生命周期：空闲 2 分钟由 `hlsReap` 杀掉 ffmpeg 并删除临时目录；服务重启后旧临时目录不自动清理（演示环境可手动清 `/tmp/mma-hls-*`）。
 - 实测：E02 Resume 40s，`currentTime` 40.00→40.20→42.21，`readyState=4`、`1920x1080`；E01 Resume 105.567s，`currentTime` 105.57→106.13→113.11，`buffered` 覆盖 `[104,116]`，`readyState=4`、`1920x1080`，跨过 104s 解码异常区间；E02 Play 0s 正常推进。服务端同时只有一个 ffmpeg 会话进程。
 - 测试：`TestEmbyCompat` 通过；`go build` 通过并部署 9216。
+
+## Step 13 续播预启动与 EXT-X-START（2026-12-19）
+
+- 问题：Emby Web 的 hls.js 默认从 0 开始，先请求 `seg_0` 建立会话，再在首帧 timeupdate 后跳到 `playerStartPositionTicks`；服务端因此要在 `seg_0` 后重启会话到目标索引，续播等待约 14–20 秒。
+- `PlaybackInfo` 生成的 `TranscodingUrl` 在 `StartTimeTicks > 0` 时附带 `&StartTimeTicks=<ticks>`；`embyHLSPlaylist` 读取该参数（也兼容 `StartPositionTicks`/`start` 秒），在媒体播放列表中输出 `#EXT-X-START:TIME-OFFSET=<秒>`，hls.js 在没有显式 `startPosition` 时据此直接定位到目标分片，不再请求 `seg_0`。
+- 播放列表请求同时按 `startIdx = floor(秒/4)` 异步预启动 `hlsGetSession`；hls.js 随后请求 `seg_<startIdx>.ts` 时 ffmpeg 已在生成，进一步缩短首帧等待。播放列表本身仍覆盖完整时间线，客户端 seek 不受影响。
+- 边界：`startSec >= duration` 时夹到 `duration-0.05`；`startIdx <= 0` 不预启动；`startSec` 为 0（从头播放）时不输出 `EXT-X-START`，行为与 Step 12 相同。
+- 实测：E01 Resume 105.567s，点击 Resume 后约 9.35 秒出现 `currentTime=105.57`、`readyState=1`、`1920x1080`、`buffered [104,108]`；继续播放 `currentTime` 推进到 122.78、`buffered [104,124]`、`readyState=4`。服务端仅创建 `/tmp/mma-hls-*` 一个会话，`index.m3u8` 的 `#EXT-X-MEDIA-SEQUENCE:26`，ffmpeg 参数 `-ss 104.000 -start_number 26`，未出现 `seg_0` 会话。
+- 测试：`TestEmbyCompat` 断言 `TranscodingUrl` 含 `StartTimeTicks=160750000` 且播放列表含 `#EXT-X-START:TIME-OFFSET=`，通过；`go build` 通过并部署 9216。

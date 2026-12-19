@@ -159,7 +159,7 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := srv.cat.db.Exec(`insert into media_probe(media_file_id,width,height,duration_ms,bitrate,video_codec,audio_codec,codec_tag,container,probed_mtime,probed_at,error)
-		values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(media_file_id) do update set video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,container=excluded.container,probed_mtime=excluded.probed_mtime`,
+		values(?,?,?,?,?,?,?,?,?,?,?,?) on conflict(media_file_id) do update set video_codec=excluded.video_codec,audio_codec=excluded.audio_codec,container=excluded.container,duration_ms=excluded.duration_ms,error=excluded.error,probed_mtime=excluded.probed_mtime`,
 		fileID, 3840, 2160, 1000, 1000, "hevc", "aac", "", "mp4", st.ModTime().Unix(), time.Now().Unix(), ""); err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +185,10 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 		t.Fatalf("TranscodingUrl = %q", tu)
 	} else if !strings.HasPrefix(tu, "/Videos/") {
 		t.Fatalf("TranscodingUrl = %q", tu)
+	} else if !strings.Contains(tu, "StartTimeTicks=160750000") {
+		t.Fatalf("TranscodingUrl missing StartTimeTicks: %q", tu)
+	} else if code, _, _, body := embyTestReq(t, "GET", ts.URL+"/emby"+tu, tok, nil, nil); code != 200 || !strings.Contains(string(body), "#EXT-X-START:TIME-OFFSET=") {
+		t.Fatalf("HLS playlist = %d %q", code, string(body))
 	}
 
 	// Range stream through the Emby path.

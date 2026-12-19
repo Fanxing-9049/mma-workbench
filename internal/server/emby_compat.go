@@ -1660,6 +1660,9 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 			// relative path free of the /emby prefix. HLS playlists cover the
 			// whole timeline; clients seek to the resume position themselves.
 			transURL := "/Videos/" + url.PathEscape(embyID) + "/master.m3u8?MediaSourceId=" + strconv.FormatInt(fid, 10)
+			if startTicks > 0 {
+				transURL += "&StartTimeTicks=" + strconv.FormatInt(startTicks, 10)
+			}
 			if tok != "" {
 				transURL += "&api_key=" + url.QueryEscape(tok)
 			}
@@ -1872,6 +1875,33 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	if segCount < 1 {
 		segCount = 1
 	}
+	startSec := 0.0
+	q := r.URL.Query()
+	for _, key := range []string{"StartTimeTicks", "StartPositionTicks"} {
+		if v := strings.TrimSpace(q.Get(key)); v != "" {
+			if ticks, err := strconv.ParseInt(v, 10, 64); err == nil && ticks > 0 {
+				startSec = float64(ticks) / 1e7
+				break
+			}
+		}
+	}
+	if startSec <= 0 {
+		if v := strings.TrimSpace(q.Get("start")); v != "" {
+			if sec, err := strconv.ParseFloat(v, 64); err == nil && sec > 0 {
+				startSec = sec
+			}
+		}
+	}
+	if startSec >= totalSec {
+		startSec = totalSec - 0.05
+	}
+	startIdx := 0
+	if startSec > 0 {
+		startIdx = int(startSec / embyHLSSegmentSeconds)
+		if startIdx >= segCount {
+			startIdx = segCount - 1
+		}
+	}
 	qs := url.Values{}
 	if ms := strings.TrimSpace(r.URL.Query().Get("MediaSourceId")); ms != "" {
 		qs.Set("MediaSourceId", ms)
@@ -1882,6 +1912,9 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	qenc := qs.Encode()
 	var b strings.Builder
 	b.WriteString("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n")
+	if startSec > 0 {
+		b.WriteString(fmt.Sprintf("#EXT-X-START:TIME-OFFSET=%.3f\n", startSec))
+	}
 	for i := 0; i < segCount; i++ {
 		segDur := embyHLSSegmentSeconds
 		if rem := totalSec - float64(i)*embyHLSSegmentSeconds; rem < segDur {
@@ -1902,6 +1935,22 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(200)
 	_, _ = w.Write([]byte(b.String()))
+	if startIdx > 0 {
+		input := hp
+		isURL := false
+		canStart := true
+		if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+			if u := readStrm(hp); u != "" {
+				input = u
+				isURL = true
+			} else {
+				canStart = false
+			}
+		}
+		if canStart {
+			go func() { _ = s.hlsGetSession(hp, input, isURL, startIdx) }()
+		}
+	}
 }
 
 const hlsSessionIdle = 2 * time.Minute
