@@ -646,3 +646,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-DBo8Mp8q.js` 75.31 kB）。
 - 9216 浏览器回归：首页 Hero 显示「大山雀副菌」、8 个圆点；点击第 2 个圆点标题切为「严重的奥尔加成瘾4」；点击详情跳转到对应 `#/movie/3de33b2b43fe1962d752456b968f59960127478a`；首页 8 条轮播；`__errs []`。
+
+## Step 41 前台模块化：拆出 homerail.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/homerail.ts`（133 行）：承接首页卡片渲染、已看操作、`loadRail` 加载/重试、继续播放刷新、最新入库标签、IntersectionObserver 懒加载与空库提示。
+- `home.ts` 从 167 行降到 **54 行**，只保留首页骨架、`HomeDeps` 初始化与 `renderOverview` 入口。
+- `initHome` 同时初始化 `initHero` 与 `initHomeRails`；`renderOverview` 构建 DOM 后调用 `startHomeRails(c, hr)`。
+- `homerail.ts` 使用独立 `HomeRailDeps`（`currentPage/openFolderDetail/startRail`）。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-C4p4jKfb.js` 75.36 kB）。
+- 9216 浏览器回归：首页 8 条轮播；最新入库 20 张卡片、标签「近一周新入库 11,076 部」；Hero 标题「大山雀副菌」；点击最新入库首张卡片跳到 `#/movie/263d0605547c9abaab23f6bf3fa59766d92199f5`，详情页 `#kbPlay` 正常、标题「大山雀副菌」；`__errs []`。
