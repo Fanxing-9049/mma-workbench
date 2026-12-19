@@ -517,3 +517,14 @@
 ### 验证
 - `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-Dv_uxMMN.js` 73.35 kB）。
 - 9216 部署后浏览器回归：ADN-500 播放器打开后点“外部播放”，`#extModal` 显示 `extmodal show`，`#extUrl` 为 `http://127.0.0.1:9216/api/stream?id=f20b7c26b2e61d056e0a488b3a676680b19f9a87`；点 `#extClose` 后关闭；页面无 JS 报错。
+
+## Step 31 前台模块化：拆出 fullscreen.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/fullscreen.ts`：把全屏/移动端横屏控制 `isMobileUI`、`lockPlayerLandscape`、`enterPlayerFullscreen`、`exitPlayerLandscape` 与 `fullscreenchange` 监听从 `player.ts` 抽出。
+- 新增 `initFullscreen()` 负责注册 `fullscreenchange`；`player.ts` 在模块加载时调用一次，并继续调用 `enterPlayerFullscreen()` / `exitPlayerLandscape()`。
+- `player.ts` 从约 482 行降到 439 行；`fullscreen.ts` 49 行。
+
+### 验证
+- `tsc --noEmit -p viewer/tsconfig.json` 通过，`npm run build -w viewer` 通过（`index-CBQJ4WRa.js` 73.37 kB）。
+- 9216 部署后浏览器回归：ADN-500 播放器打开后真实点击底部“全屏”按钮，`document.fullscreenElement` 为 `#pvideo`；按 Esc 退出全屏，`document.fullscreenElement` 为空，`#pmodal` 仍为 `pmodal show`；页面无 JS 报错。
