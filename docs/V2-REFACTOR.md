@@ -623,3 +623,15 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-BklQjDtD.js` 75.26 kB）。
 - 9216 浏览器回归：《一世独尊》剧集首页正常（标题、12 张卡片）；单集页显示媒体源信息；季页显示 165 行剧集；点击单集收藏后仍在原路由且页面正常；切回 ADN-500 影片详情 `#kbPlay` 正常；`__errs []`。
+
+## Step 39 前台模块化：拆分 overview.ts（2026-12-19）
+
+### 改动
+- 新增 `home.ts`（239 行）：承接 `renderOverview` 与 `renderKkbHero`，依赖 `HomeDeps`，并导入 `continue.ts` 的 `updateContinueMore`。
+- 新增 `favorites.ts`（83 行）：承接收藏页 `renderFavorites`、分页加载与取消收藏逻辑。
+- 新增 `continue.ts`（62 行）：承接继续播放完整列表 `renderContinue` 与 `updateContinueMore`。
+- `overview.ts` 缩到 19 行，作为门面：保留 `OverviewDeps`、`initOverview`，并 re-export `renderOverview/renderFavorites/renderContinue/renderKkbHero`，`shell.ts` 与 `main.ts` 调用不变。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BQFrKym3.js` 75.28 kB）。
+- 9216 浏览器回归：首页 8 条轮播、Hero 标题「大山雀副菌」、最新入库 20 张卡片；收藏 ADN-500 后收藏页显示 1 部/1 张卡片；继续播放页空状态正常；`__errs []`。
