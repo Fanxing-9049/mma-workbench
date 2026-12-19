@@ -418,3 +418,20 @@
 - 修复后：ADN-500/501/502/503/504 全部 `idx 20` 且当前项 id 与请求一致；`GET /api/emby/play?id=<ADN-500>` 返回 ADN-500 与 1 条字幕。
 - 浏览器：搜索 ADN-500 → 点卡片 → 播放，`#ptitle` 为 ADN-500、`video.currentSrc` 指向 ADN-500；跳到 1.5s，ArtPlayer `.art-subtitle` 显示「（和喝醉倒的人妻女主管）（在飯店瘋狂做愛到早上）」；切 DPlayer 后 `.dplayer-subtitle` 显示「（夏目彩春）」。
 - `TestCatalogPlaylistBeyond300`、`TestEmbyListsAndHome`、`TestEmby*` 通过；`go vet ./...` 通过。
+
+## Step 23 播放列表跨窗口续播（2026-12-19）
+
+### 根因
+- Step 22 把播放列表改成当前条目附近的 60 条窗口后，`playNext` 只检查窗口内 `PL.idx + 1`；当前条目在窗口末条（如 ADN-624）时直接提示“已是最后一个”，但同前缀后面还有条目（ADN-625…），自动下一页会停住。
+- 窗口位置没有暴露 `total/pos/start`，前端无法知道窗口外是否还有下一集，也无法请求下一窗口。
+
+### 改动
+- `internal/server/catalog_media.go`：新增 `catalogPlaylistWindow(pub, limit, offset)`；`offset < 0` 时保持围绕当前条目的居中窗口，`offset >= 0` 时从绝对位置取窗口且不因末尾不足 `limit` 而回退；返回 `total/pos/start`。`catalogPlaylist` 保留原签名并调用新函数。
+- `internal/server/routes.go`：`/api/emby/playlist` 支持 `offset` 查询参数。
+- `web/viewer/src/player.ts`：`PL` 记录 `total/pos/start`；`playNext` 到窗口末条且 `pos+1 < total` 时，以 `offset = start + items.length` 请求下一窗口并打开其第一条；窗口内仍按原逻辑切下一条。
+- `internal/server/emby_compat_test.go`：`TestCatalogPlaylistBeyond300` 增加 `total/pos/start` 断言与下一窗口断言（TST-300 窗口末条 TST-339 → offset 下一窗口首条 TST-340）。
+
+### 验证
+- API：ADN-500 `pos=498 start=478 index=20 total=790`，`offset=538` 返回下一窗口首条 ADN-541；ADN-539/540 索引仍指向自身。
+- 浏览器：搜索 ADN-583 → 播放 → 播放列表选窗口末条 ADN-624（idx 59）→ 触发 `ended` → 自动切到 ADN-625，新窗口 60 条、首条 ADN-603、idx 20；再次 `ended` 窗口内正常切到 ADN-626（idx 21）。
+- `TestCatalogPlaylistBeyond300`、`TestEmbyCompat` 通过；全量 `go test ./internal/server` 通过（43.234s）；`CGO_ENABLED=0 go vet ./...` 通过。

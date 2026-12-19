@@ -369,7 +369,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
-			writeJSON(w, 200, s.catalogPlaylist(iid, parseLimit(q.Get("limit"), 60)))
+			offset := -1
+			if q.Get("offset") != "" {
+				offset = parseLimit(q.Get("offset"), 0)
+			}
+			writeJSON(w, 200, s.catalogPlaylistWindow(iid, parseLimit(q.Get("limit"), 60), offset))
 			return
 		}
 		writeJSON(w, 200, s.embyPlaylist(iid))

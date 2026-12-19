@@ -127,7 +127,7 @@ function renderEngines(){
     if (PLAYER) mountEngine(ENG, PLAYER.src, CUR ? CUR.time() : 0, PLAYER);
   });
 }
-function playNext(){
+async function playNext(){
   // 剧集模式：优先切到当前作品的下一集（不依赖 PL 列表）
   if (PLAYER && PLAYER.episode_mode && Array.isArray(PLAYER.versions) && PLAYER.versions.length > 1){
     const bn = f => String(f || "").split("/").pop();
@@ -142,8 +142,19 @@ function playNext(){
   }
   if (!PL.items || !PL.items.length) return;
   const nx = PL.idx + 1;
-  if (nx >= PL.items.length){ toast("已是最后一个"); return; }
-  playItem(nx);
+  if (nx < PL.items.length){ playItem(nx); return; }
+  // 当前窗口到头了：向后取下一页窗口，再打开下一页的第一条
+  const total = Number(PL.total || 0);
+  if (total > 0 && Number(PL.pos || 0) + 1 < total){
+    try {
+      const cur = PL.items[PL.idx];
+      const nextOffset = Number(PL.start || 0) + PL.items.length;
+      const pl = await api("/api/emby/playlist?id=" + encodeURIComponent(cur.id) + "&offset=" + nextOffset);
+      const first = (pl && pl.items && pl.items[0]) || null;
+      if (first && first.id){ await openPlayer(first.id); return; }
+    } catch(e){}
+  }
+  toast("已是最后一个");
 }
 async function playItem(i){
   const it = PL.items[i]; if (!it) return;
@@ -279,12 +290,12 @@ export async function openPlayer(id, detailUrl, verFile){
   if ($("psub")){ $("psub").style.display = "none"; $("psub").innerHTML = ""; }
   if ($("pepbadge")){ $("pepbadge").style.display = "none"; $("pepbadge").innerHTML = ""; }
   if ($("pfile")) $("pfile").innerHTML = "";
-  PL = { items: [], idx: 0, sid: "" };
+  PL = { items: [], idx: 0, sid: "", total: 0, pos: 0, start: 0 };
   renderEngines();
   try {
     const pl = await api("/api/emby/playlist?id=" + encodeURIComponent(id));
-    PL = { items: pl.items || [], idx: pl.index || 0, sid: pl.sid || "" };
-  } catch(e){ PL = { items: [{ id, name: "" }], idx: 0, sid: "" }; }
+    PL = { items: pl.items || [], idx: pl.index || 0, sid: pl.sid || "", total: pl.total || 0, pos: pl.pos || 0, start: pl.start || 0 };
+  } catch(e){ PL = { items: [{ id, name: "" }], idx: 0, sid: "", total: 1, pos: 0, start: 0 }; }
   if (!PL.items.length) PL.items = [{ id, name: "" }];
   // 保证当前播放索引一定指向请求的条目，避免列表索引漂移时播到别的资源
   const want = String(id);

@@ -637,13 +637,16 @@ func TestCatalogPlaylistBeyond300(t *testing.T) {
 	if err := srv.cat.db.QueryRow("select id from library limit 1").Scan(&libID); err != nil {
 		t.Fatal(err)
 	}
-	var lastPub string
+	var lastPub, midPub string
 	for i := 1; i <= 350; i++ {
 		pub := fmt.Sprintf("pl%038d", i)
 		title := fmt.Sprintf("TST-%03d", i)
 		if _, err := srv.cat.db.Exec(`insert into item(public_id,library_id,rel_dir,title,sort_title,series_key,season_no,has_poster,poster_ver,deleted_at) values(?,?,?,?,?,'',0,0,1,0)`,
 			pub, libID, "TST/"+title, title, title); err != nil {
 			t.Fatal(err)
+		}
+		if i == 300 {
+			midPub = pub
 		}
 		lastPub = pub
 	}
@@ -655,5 +658,26 @@ func TestCatalogPlaylistBeyond300(t *testing.T) {
 	}
 	if mapStr(items[idx], "id") != lastPub || mapStr(items[idx], "name") != "TST-350" {
 		t.Fatalf("playlist current = %v, want TST-350", items[idx])
+	}
+	if numInt(pl["total"]) != 350 || numInt(pl["pos"]) != 349 || numInt(pl["start"]) != 290 {
+		t.Fatalf("playlist meta total=%v pos=%v start=%v", pl["total"], pl["pos"], pl["start"])
+	}
+	// TST-300: window starts at 279, current idx 20, last item is TST-339.
+	// Fetching the next window with offset=start+len must start at TST-340,
+	// not jump back to TST-291 because of end clamping.
+	plMid := srv.catalogPlaylist(midPub, 60)
+	midItems, _ := plMid["items"].([]map[string]any)
+	midIdx := numInt(plMid["index"])
+	if len(midItems) != 60 || midIdx < 0 || midIdx >= len(midItems) || mapStr(midItems[midIdx], "name") != "TST-300" {
+		t.Fatalf("mid playlist idx=%d current=%v", midIdx, midItems[midIdx])
+	}
+	nextOffset := numInt(plMid["start"]) + len(midItems)
+	plNext := srv.catalogPlaylistWindow(midPub, 60, nextOffset)
+	nextItems, _ := plNext["items"].([]map[string]any)
+	if len(nextItems) == 0 || mapStr(nextItems[0], "name") != "TST-340" {
+		t.Fatalf("next window offset=%d first=%v", nextOffset, nextItems)
+	}
+	if numInt(plNext["start"]) != 339 || numInt(plNext["pos"]) != 299 {
+		t.Fatalf("next window meta start=%v pos=%v", plNext["start"], plNext["pos"])
 	}
 }

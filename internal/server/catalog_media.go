@@ -706,6 +706,13 @@ func (s *Server) catHostFile(pub, ver string) string {
 }
 
 func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
+	return s.catalogPlaylistWindow(pub, limit, -1)
+}
+
+// catalogPlaylistWindow returns a window of same-prefix items. offset < 0 means
+// center the window around the current item; offset >= 0 starts at that absolute
+// position (used by the viewer to continue auto-next past the current window).
+func (s *Server) catalogPlaylistWindow(pub string, limit, offset int) map[string]any {
 	it := s.catItemByPublic(pub)
 	if it == nil {
 		return nil
@@ -716,7 +723,7 @@ func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
 	name := mapStr(it, "title")
 	libID := mapInt64Must(it, "library_id")
 	re := regexp.MustCompile(`^([A-Za-z0-9]+)-`)
-	single := map[string]any{"items": []map[string]any{{"id": pub, "name": name}}, "index": 0, "sid": ""}
+	single := map[string]any{"items": []map[string]any{{"id": pub, "name": name}}, "index": 0, "sid": "", "total": 1, "pos": 0, "start": 0}
 	if m := re.FindStringSubmatch(name); len(m) > 1 {
 		pre := m[1] + "-"
 		// 先算出当前条目在整组同前缀条目中的真实位置，再按窗口取 limit 条。
@@ -741,13 +748,20 @@ func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
 			return single
 		}
 		start := pos - limit/3
-		if start < 0 {
-			start = 0
-		}
-		if start+limit > total {
-			start = total - limit
+		if offset >= 0 {
+			start = offset
+			if start > total {
+				start = total
+			}
+		} else {
 			if start < 0 {
 				start = 0
+			}
+			if start+limit > total {
+				start = total - limit
+				if start < 0 {
+					start = 0
+				}
 			}
 		}
 		rows := s.catQueryMaps(`select public_id as id, title as name from item
@@ -765,7 +779,9 @@ func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
 					break
 				}
 			}
-			if idx < 0 {
+			// An explicit offset window may legitimately not contain the current
+			// item (e.g. fetching the next page from the last item of a window).
+			if idx < 0 && offset < 0 {
 				return single
 			}
 		}
@@ -773,7 +789,7 @@ func (s *Server) catalogPlaylist(pub string, limit int) map[string]any {
 		for _, x := range rows {
 			items = append(items, map[string]any{"id": mapStr(x, "id"), "name": mapStr(x, "name")})
 		}
-		return map[string]any{"items": items, "index": idx, "sid": ""}
+		return map[string]any{"items": items, "index": idx, "sid": "", "total": total, "pos": pos, "start": start}
 	}
 	return single
 }
