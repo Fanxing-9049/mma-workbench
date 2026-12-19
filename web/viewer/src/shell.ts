@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api } from "../../shared/src/index";
-import { renderLib, renderMovie, renderSearch } from "./series";
+import { renderMovie, renderSearch } from "./series";
+import { renderLib } from "./library";
 import { renderOverview, renderFavorites, renderContinue } from "./overview";
 
 /* ================= state ================= */

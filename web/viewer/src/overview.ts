@@ -1,6 +1,6 @@
 // @ts-nocheck
 import { $, esc, fmtNum, api, toast } from "../../shared/src/index";
-import { libCard } from "./series";
+import { libCard } from "./library";
 
 export interface OverviewDeps {
   currentPage: () => string;

@@ -435,3 +435,15 @@
 - API：ADN-500 `pos=498 start=478 index=20 total=790`，`offset=538` 返回下一窗口首条 ADN-541；ADN-539/540 索引仍指向自身。
 - 浏览器：搜索 ADN-583 → 播放 → 播放列表选窗口末条 ADN-624（idx 59）→ 触发 `ended` → 自动切到 ADN-625，新窗口 60 条、首条 ADN-603、idx 20；再次 `ended` 窗口内正常切到 ADN-626（idx 21）。
 - `TestCatalogPlaylistBeyond300`、`TestEmbyCompat` 通过；全量 `go test ./internal/server` 通过（43.234s）；`CGO_ENABLED=0 go vet ./...` 通过。
+
+## Step 25 前台模块化：拆出 library.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/library.ts`：从 `series.ts` 抽出媒体库列表相关逻辑（`LIBSTATE`/`LIBCACHE`/`LIBCARD_STYLE`、卡片渲染 `libCard*`、滚动加载 `libLoadNext`/`libScroll`、媒体库页 `renderLib`），通过 `initLibrary({ getCap, currentPage, currentLib, ensureLibs, openFolderDetail })` 注入依赖。
+- `web/viewer/src/series.ts` 只保留搜索与影片/剧集详情，删除媒体库代码并收窄 `SeriesDeps`（不再依赖 `getCap/currentLib/ensureLibs/openFolderDetail`）；`renderSearch` 从 `./library` 导入 `libCard`。
+- `web/viewer/src/shell.ts` 的 `renderLib` 改为从 `./library` 导入；`overview.ts` 的 `libCard` 也改从 `./library` 导入；`main.ts` 增加 `initLibrary` 装配。
+- 无后端行为变更。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-B7LA7jAl.js` 71.29 kB），`tsc --noEmit -p viewer/tsconfig.json` 无报错。
+- 9216 部署后浏览器回归：首页正常（32 个链接、Hero/继续播放/rail 渲染）、媒体库 A 页 `20,269 部 · 已加载 60 部` 且 `#libGrid .lcard` 60 张、搜索 ADN-500 1 张卡片并点击进入详情正常；页面无 JS 报错。
