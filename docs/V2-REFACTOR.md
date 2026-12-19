@@ -577,3 +577,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-B5v_qmuq.js` 74.91 kB）。
 - 9216 浏览器回归：ADN-500 打开播放器正常，播放列表 60 项；切换列表到第 2 项后标题变为 `ADN-481 …`、播放器仍 1 个；点击关闭后 `pmodal` 移除 `show`、ArtPlayer 0 个；`__errs []`。
+
+## Step 35 前台模块化：拆出 controls.ts（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/controls.ts`（68 行）：从 `player.ts` 抽出 `bindPlayer` 的全部 DOM 事件绑定（关闭、详情、Esc、自动下一集、复制/新窗口打开、全屏、倍速、Emby 跳转）。
+- 通过 `initControls` 注入 `PLAYER/CUR/RATE` 访问器，`controls.ts` 直接依赖 `detail/ext/fullscreen/playlist`，不反向导入 `player.ts`。
+- `player.ts` 从 107 行降到 **79 行**，只保留状态声明、模块初始化与对外导出。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-CcXAar4y.js` 75.15 kB）。
+- 9216 浏览器回归：登录后打开 ADN-500 播放器正常；倍速按钮 `1× → 1.5×`；详情按钮打开弹窗且标题正确；关闭详情后按 Esc 关闭播放器，`pmodal` 移除 `show`、ArtPlayer 0 个；`__errs []`。
