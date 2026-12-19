@@ -738,3 +738,14 @@
 ### 验证
 - `npm run build -w viewer` 通过（`index-DVhED2hF.js` 75.86 kB）。
 - 9216 浏览器回归：ADN-500 详情 `#kbPlay` 正常、标题正确、版本 1 个；收藏按钮切换并恢复；点海报打开 `.kb-light` 灯箱并关闭；点播放 `#pmodal` 打开；`window.__errs []`。
+
+## Step 49 前台模块化：拆分 playlist（2026-12-19）
+
+### 改动
+- 新增 `web/viewer/src/playlistopen.ts`（91 行）：`PENDING` 状态、`playItem`、`startItem`、`openPlayer`、播放列表选项渲染与 `clearPending`。
+- `playlist.ts` 从 145 行降到 **80 行**，保留 `PlaylistDeps`、`initPlaylist`、`playNext`、`closePlayer`，并重新导出 `playItem/openPlayer`。
+- `initPlaylist` 同时初始化 `initPlaylistOpen(d)`。
+
+### 验证
+- `npm run build -w viewer` 通过（`index-BJ5sNtll.js` 75.92 kB）。
+- 9216 浏览器回归：ADN-500 打开播放器 `#pmodal.show`、标题正确、`#pfile` 60 个选项、当前索引 20、1 个 video；切到下一项 → 标题 ADN-501、索引 21、仍 1 个 video；点 `#pclose` 关闭后 0 个 video；`window.__errs []`。
