@@ -191,6 +191,31 @@ func parsePremiereValue(v any) int64 {
 
 // scanLibrary walks one library root and upserts every folder that directly
 // contains video files. Unchanged folders are skipped unless force is true.
+// scanStopped reports whether the server is shutting down; scans bail out at
+// folder boundaries instead of hammering a closed database.
+func (c *Catalog) scanStopped() bool {
+	if c == nil || c.stopCh == nil {
+		return false
+	}
+	select {
+	case <-c.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+func (c *Catalog) stopScans() {
+	if c == nil {
+		return
+	}
+	c.stopOnce.Do(func() {
+		if c.stopCh != nil {
+			close(c.stopCh)
+		}
+	})
+}
+
 func (c *Catalog) scanLibrary(lib Library, force bool) {
 	if c == nil || c.db == nil {
 		return
@@ -243,6 +268,9 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 	seen := map[string]bool{}
 	var changed bool
 	filepath.Walk(root, func(dirpath string, info os.FileInfo, err error) error {
+		if c.scanStopped() {
+			return filepath.SkipAll
+		}
 		if err != nil || info == nil || !info.IsDir() {
 			return nil
 		}
@@ -281,6 +309,10 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 		}
 		return nil
 	})
+	if c.scanStopped() {
+		log.Printf("[catalog] scan %s aborted: server closing", lib.Name)
+		return
+	}
 	if len(seen) == 0 {
 		// An empty root usually means an unmounted disk or a broken mount
 		// rather than an intentional wipe. Keep existing rows instead of
@@ -351,6 +383,9 @@ func (c *Catalog) scanFolder(lib Library, folder string, force bool) {
 	seen := map[string]bool{}
 	changed := false
 	filepath.Walk(folder, func(dirpath string, info os.FileInfo, werr error) error {
+		if c.scanStopped() {
+			return filepath.SkipAll
+		}
 		if werr != nil || info == nil || !info.IsDir() {
 			return nil
 		}
@@ -380,6 +415,9 @@ func (c *Catalog) scanFolder(lib Library, folder string, force bool) {
 		}
 		return nil
 	})
+	if c.scanStopped() {
+		return
+	}
 	if len(seen) == 0 {
 		c.softDeleteFolder(lib, libID, root, folder)
 	} else {

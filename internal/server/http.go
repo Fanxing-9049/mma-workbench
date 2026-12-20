@@ -48,14 +48,23 @@ func (s *Server) initHTTPClients() {
 
 // fetch performs a request and reads the whole body, bounded by timeout (0 = no timeout).
 func (s *Server) fetch(method, rawURL string, body []byte, hdr map[string]string, timeout time.Duration, client *http.Client) (int, http.Header, []byte, error) {
+	return s.fetchCtx(context.Background(), method, rawURL, body, hdr, timeout, client)
+}
+
+// fetchCtx is fetch bound to the caller's context so client disconnects abort
+// the upstream request.
+func (s *Server) fetchCtx(parent context.Context, method, rawURL string, body []byte, hdr map[string]string, timeout time.Duration, client *http.Client) (int, http.Header, []byte, error) {
 	if client == nil {
 		client = s.apiClient
+	}
+	if parent == nil {
+		parent = context.Background()
 	}
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
 	}
-	ctx := context.Background()
+	ctx := parent
 	var cancel context.CancelFunc
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
@@ -82,11 +91,18 @@ func (s *Server) fetch(method, rawURL string, body []byte, hdr map[string]string
 
 // doRequest is a convenience wrapper for GET/POST with timeout on the API client.
 func (s *Server) doRequest(method, rawURL string, body []byte, hdr map[string]string, timeout time.Duration) (*http.Response, error) {
+	return s.doRequestCtx(context.Background(), method, rawURL, body, hdr, timeout)
+}
+
+func (s *Server) doRequestCtx(parent context.Context, method, rawURL string, body []byte, hdr map[string]string, timeout time.Duration) (*http.Response, error) {
+	if parent == nil {
+		parent = context.Background()
+	}
 	var rdr io.Reader
 	if body != nil {
 		rdr = bytes.NewReader(body)
 	}
-	ctx := context.Background()
+	ctx := parent
 	var cancel context.CancelFunc
 	if timeout > 0 {
 		ctx, cancel = context.WithTimeout(ctx, timeout)

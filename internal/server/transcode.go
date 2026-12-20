@@ -1,8 +1,6 @@
 package server
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,8 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 )
 
 // maxConcurrentFFmpeg bounds simultaneous ffmpeg jobs (web transcode + Emby
@@ -37,18 +33,6 @@ func (s *Server) acquireFFmpegSlot() (func(), bool) {
 	}
 }
 
-type codecInfo struct {
-	vcodec string
-	acodec string
-	tag    string
-	at     time.Time
-}
-
-var codecCache = struct {
-	sync.Mutex
-	m map[string]codecInfo
-}{m: map[string]codecInfo{}}
-
 func ffprobeBin() string {
 	if v := strings.TrimSpace(os.Getenv("MMA_FFPROBE")); v != "" {
 		return v
@@ -61,57 +45,6 @@ func ffmpegBin() string {
 		return v
 	}
 	return "ffmpeg"
-}
-
-// probeMediaCodec reads video/audio codec names. .strm remote sources are not
-// probed to avoid delaying player startup.
-func probeMediaCodec(hostFile string) (vcodec, acodec, tag string) {
-	if hostFile == "" || strings.HasSuffix(strings.ToLower(hostFile), ".strm") {
-		return "", "", ""
-	}
-	key := hostFile
-	if st, err := os.Stat(hostFile); err == nil {
-		key = fmt.Sprintf("%s|%d|%d", hostFile, st.Size(), st.ModTime().Unix())
-	}
-	codecCache.Lock()
-	if c, ok := codecCache.m[key]; ok && time.Since(c.at) < 10*time.Minute {
-		codecCache.Unlock()
-		return c.vcodec, c.acodec, c.tag
-	}
-	codecCache.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, ffprobeBin(), "-v", "error", "-show_entries", "stream=codec_type,codec_name,codec_tag_string", "-of", "json", hostFile)
-	out, err := cmd.Output()
-	info := codecInfo{at: time.Now()}
-	if err == nil {
-		var res struct {
-			Streams []struct {
-				CodecType      string `json:"codec_type"`
-				CodecName      string `json:"codec_name"`
-				CodecTagString string `json:"codec_tag_string"`
-			} `json:"streams"`
-		}
-		if json.Unmarshal(out, &res) == nil {
-			for _, st := range res.Streams {
-				if st.CodecType == "video" && info.vcodec == "" {
-					info.vcodec = st.CodecName
-					info.tag = st.CodecTagString
-				}
-				if st.CodecType == "audio" && info.acodec == "" {
-					info.acodec = st.CodecName
-				}
-			}
-		}
-	}
-	codecCache.Lock()
-	if len(codecCache.m) > 500 {
-		codecCache.m = map[string]codecInfo{}
-	}
-	codecCache.m[key] = info
-	codecCache.Unlock()
-	return info.vcodec, info.acodec, info.tag
 }
 
 func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err error) {

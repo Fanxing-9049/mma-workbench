@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"mime"
@@ -24,6 +25,10 @@ type cdnEntry struct {
 // strm302Location asks a strm302 endpoint for a fresh CDN redirect Location.
 // It never follows redirects and always speaks plain HTTP (like the Python version).
 func (s *Server) strm302Location(rawURL string, timeout time.Duration) string {
+	return s.strm302LocationCtx(context.Background(), rawURL, timeout)
+}
+
+func (s *Server) strm302LocationCtx(ctx context.Context, rawURL string, timeout time.Duration) string {
 	pu, err := url.Parse(rawURL)
 	if err != nil || pu.Hostname() == "" {
 		return ""
@@ -35,7 +40,7 @@ func (s *Server) strm302Location(rawURL string, timeout time.Duration) string {
 	}
 	target := "http://" + net.JoinHostPort(host, port) + pu.RequestURI()
 	hdr := map[string]string{"User-Agent": cdnUA, "Accept": "*/*"}
-	status, rh, _, err := s.fetch("GET", target, nil, hdr, timeout, s.rawClient)
+	status, rh, _, err := s.fetchCtx(ctx, "GET", target, nil, hdr, timeout, s.rawClient)
 	if err != nil {
 		return ""
 	}
@@ -48,6 +53,10 @@ func (s *Server) strm302Location(rawURL string, timeout time.Duration) string {
 
 // strm302LocationCached caches CDN locations per pickcode for 90s (max 64 entries).
 func (s *Server) strm302LocationCached(rawURL string, force bool, timeout time.Duration) string {
+	return s.strm302LocationCachedCtx(context.Background(), rawURL, force, timeout)
+}
+
+func (s *Server) strm302LocationCachedCtx(ctx context.Context, rawURL string, force bool, timeout time.Duration) string {
 	key := rawURL
 	if pu, err := url.Parse(rawURL); err == nil {
 		if pc := pu.Query().Get("pickcode"); pc != "" {
@@ -64,7 +73,7 @@ func (s *Server) strm302LocationCached(rawURL string, force bool, timeout time.D
 		}
 		s.cdnMu.Unlock()
 	}
-	loc := s.strm302Location(rawURL, timeout)
+	loc := s.strm302LocationCtx(ctx, rawURL, timeout)
 	if loc != "" {
 		s.cdnMu.Lock()
 		s.cdnLoc[key] = &cdnEntry{loc: loc, at: time.Now()}
@@ -89,7 +98,14 @@ func (s *Server) strm302LocationCached(rawURL string, force bool, timeout time.D
 
 // cdnOpen opens a CDN URL with the curl UA and optional Range header.
 func (s *Server) cdnOpen(rawURL, rng string) (*http.Response, error) {
-	req, err := http.NewRequest("GET", rawURL, nil)
+	return s.cdnOpenCtx(context.Background(), rawURL, rng)
+}
+
+func (s *Server) cdnOpenCtx(ctx context.Context, rawURL, rng string) (*http.Response, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +195,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	rng := r.Header.Get("Range")
 	var resp *http.Response
 	if strings.Contains(pu.Path, "/api/strm302/") {
-		loc := s.strm302LocationCached(up, false, 20*time.Second)
+		loc := s.strm302LocationCachedCtx(r.Context(), up, false, 20*time.Second)
 		if loc != "" && !s.mediaTargetAllowed(loc) {
 			loc = ""
 		}
@@ -187,11 +203,11 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		if target == "" {
 			target = up
 		}
-		resp, err = s.cdnOpen(target, rng)
+		resp, err = s.cdnOpenCtx(r.Context(), target, rng)
 		if err == nil && (resp.StatusCode == 401 || resp.StatusCode == 403 || resp.StatusCode == 404) && loc != "" {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
-			loc = s.strm302LocationCached(up, true, 20*time.Second)
+			loc = s.strm302LocationCachedCtx(r.Context(), up, true, 20*time.Second)
 			if loc != "" && !s.mediaTargetAllowed(loc) {
 				loc = ""
 			}
@@ -199,10 +215,10 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 			if target == "" {
 				target = up
 			}
-			resp, err = s.cdnOpen(target, rng)
+			resp, err = s.cdnOpenCtx(r.Context(), target, rng)
 		}
 	} else {
-		resp, err = s.cdnOpen(up, rng)
+		resp, err = s.cdnOpenCtx(r.Context(), up, rng)
 	}
 	if err != nil {
 		s.emit("error", "emby", "emby.upstream_error", "上游媒体请求失败: "+err.Error(), map[string]any{"host": pu.Hostname()})

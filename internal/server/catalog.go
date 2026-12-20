@@ -222,6 +222,9 @@ type Catalog struct {
 	writeMu sync.Mutex // serializes catalog writes
 	scanMu  sync.Mutex // serializes library/folder scans
 
+	stopCh   chan struct{} // closed on Server.Close to stop in-flight scans
+	stopOnce sync.Once
+
 	libIDMu sync.Mutex
 	libIDs  map[string]int64
 
@@ -271,6 +274,7 @@ func catalogHashID(libName, relDir string) string {
 func (s *Server) ensureCatalog() *Catalog {
 	s.catOnce.Do(func() {
 		c := &Catalog{
+			stopCh:       make(chan struct{}),
 			s:            s,
 			enabled:      s.cfg.CatalogEnabled,
 			started:      time.Now(),

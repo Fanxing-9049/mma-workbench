@@ -189,3 +189,13 @@ web/
 - 测试：`TestWriteErrEnvelope`、`TestSlogWriterRoutesLevels`（error/slow/plain 映射到 ERROR/WARN/INFO 且输出为 JSON）。
 - 干跑：`MMA_LOG_FORMAT=json` 启动输出 JSON 行（含 version/config/features/listening）。
 - 阶段 2 剩余：领域包拆分、扫描写队列/分批提交/context 贯穿、其余缓存（codecCache、emby 列表缓存）归位。
+
+
+## 10. 阶段 2 第三批：context 贯穿 + 扫描可中止 + 死代码清理
+
+- `fetch` → `fetchCtx(ctx, ...)`；`doRequest` → `doRequestCtx(ctx, ...)`（旧签名保留为 Background 包装，调用方无需改动）。
+- 媒体代理链路贯穿请求 context：`strm302LocationCtx`/`strm302LocationCachedCtx`、`cdnOpenCtx`，`handleEmbyMedia` 全部传 `r.Context()`；客户端断开时上游 CDN 请求随之取消，代理循环退出。后台调用（media_probe、hls 会话）继续用 Background 包装。
+- 扫描可中止：`Catalog.stopCh` + `scanStopped()`/`stopScans()`（`sync.Once` 幂等）；`scanLibrary`/`scanFolder` 的 `filepath.Walk` 回调在目录边界检查并 `filepath.SkipAll`，中止后跳过 reconcile/fts/stat；`Server.Close` 先 `stopScans()` 再关库，避免关机时刷 “database is closed”。
+- 清理死代码：删除未使用的 `codecCache`/`codecInfo`/`probeMediaCodec`（最后一个可变包级全局），保留 `ffprobeBin`/`ffmpegBin`。
+- 测试：`TestEmbyMediaProxyCancelsUpstreamOnClientGone`（客户端取消 → 上游请求 context 取消且 handler 返回）、`TestFetchCtxHonoursCancellation`、`TestCatalogStopScansIsIdempotent`。
+- 阶段 2 剩余：领域包拆分（store/catalog/media/emby/mdc/notify/auth/httpapi）、单写队列替换 writeMu、Emby 列表缓存按 Server 归位。
