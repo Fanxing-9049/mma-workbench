@@ -218,3 +218,14 @@ web/
 - `server`：`Server.loginMu`/`loginFails` 换成值字段 `loginLimit auth.Limiter`（Server 字面量构造的测试无需初始化）；`loginlimit.go` 只保留请求适配、审计和 429 响应；`auth.go` 的 `authCookieName`/`newSessionToken`、`rbac.go` 的 `sessionHash` 改为转发 `internal/auth`。
 - 测试：`internal/auth/auth_test.go`（`TestLimiterBlocksAfterMaxFails`、`TestClientIPTrustsLoopbackProxyOnly`、`TestTokenRoundTrip`）；server 全量测试通过（48.4s），`go vet` 干净。
 - 下一批拆分候选：`internal/store`（SQLite 打开/迁移/状态库路径）或 `internal/catalog`（扫描与查询）；或者先做单写队列 + Emby 缓存归位。
+
+
+## 13. 阶段 2 第六批：抽出 `internal/store`（SQLite 打开 + 路径解析 + 旧状态迁移）
+
+- 新包 `internal/store`：
+  - `ResolveCatalogPath` / `ResolveStatePath`（`DataDir`/`CatalogDB`/`StateDB` 回退顺序不变）
+  - `OpenRW`（busy_timeout 8000 + WAL + synchronous NORMAL + MaxOpenConns 4）、`OpenRO`（mode=ro + busy_timeout 5000 + MaxOpenConns 4）、`FileExists`、`EnsureDir`
+  - `MigrateLegacyState(db, legacy, statePath)` 与 `SharedTableColumns`（原 `state_migrate.go` 全部逻辑迁入，旧行保留可回滚、catalog meta 键不复制）
+- `server`：`catalogDBPath`/`stateDBPath`/`fileExists` 变一行转发；`ensureAuthStore`、`ensureCatalog`、`openRO` 改用 `store.EnsureDir`/`OpenRW`/`OpenRO`；`state_migrate.go` 只剩调用 `store.MigrateLegacyState` 的包装；`userdata.go` 用 `store.SharedTableColumns`。
+- 测试：`internal/store/store_test.go`（`TestResolvePaths`、`TestOpenRWAndRO`、`TestMigrateLegacyState` 验证只迁状态表、catalog meta 不泄漏、二次运行幂等）；全量测试通过（server 54.9s），`go vet` 干净。
+- 下一批拆分候选：`internal/catalog`（schema/查询/扫描）；或者转去单写队列 + Emby 缓存归位。

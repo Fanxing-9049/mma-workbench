@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"mma/internal/store"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -290,17 +290,14 @@ func (s *Server) ensureCatalog() *Catalog {
 			return
 		}
 		path := s.catalogDBPath()
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			_ = os.MkdirAll(dir, 0o755)
-		}
-		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+		store.EnsureDir(path)
+		db, err := store.OpenRW(path)
 		if err != nil {
 			c.lastScanErr = err.Error()
 			log.Printf("[catalog] open failed: %v", err)
 			close(c.ready)
 			return
 		}
-		db.SetMaxOpenConns(4)
 		if _, err := db.Exec(catalogSchemaBase); err != nil {
 			log.Printf("[catalog] schema failed: %v", err)
 			db.Close()

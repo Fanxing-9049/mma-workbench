@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mma/internal/auth"
+	"mma/internal/store"
 
 	_ "modernc.org/sqlite"
 )
@@ -244,11 +245,10 @@ func (s *Server) openRO(path string) (*sql.DB, error) {
 	if db, ok := s.dbs[path]; ok {
 		return db, nil
 	}
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := store.OpenRO(path)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
 	if err := db.Ping(); err != nil {
 		db.Close()
 		return nil, err

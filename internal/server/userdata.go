@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"mma/internal/store"
 	"strings"
 )
 
@@ -109,7 +110,7 @@ func (s *Server) migrateLegacyUserData(db *sql.DB) error {
 	defer tx.Rollback()
 	copied := 0
 	for _, table := range userDataTables {
-		cols, ok, err := sharedTableColumns(ctx, conn, table)
+		cols, ok, err := store.SharedTableColumns(ctx, conn, table)
 		if err != nil {
 			return err
 		}

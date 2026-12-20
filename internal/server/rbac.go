@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +18,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"mma/internal/auth"
+	"mma/internal/store"
 )
 
 const (
@@ -232,28 +231,13 @@ func newOpaqueID() string {
 
 // catalogDBPath is the rebuildable index database (items, media files, FTS).
 func (s *Server) catalogDBPath() string {
-	if p := strings.TrimSpace(s.cfg.CatalogDB); p != "" {
-		return p
-	}
-	if strings.TrimSpace(s.cfg.DataDir) == "" {
-		return ""
-	}
-	return filepath.Join(s.cfg.DataDir, "mma_catalog.db")
+	return store.ResolveCatalogPath(s.cfg.DataDir, s.cfg.CatalogDB)
 }
 
 // stateDBPath is the durable state database (users, sessions, audit, webhook
 // delivery, library access). It is always a separate file from the catalog.
 func (s *Server) stateDBPath() string {
-	if p := strings.TrimSpace(s.cfg.StateDB); p != "" {
-		return p
-	}
-	if strings.TrimSpace(s.cfg.DataDir) != "" {
-		return filepath.Join(s.cfg.DataDir, "mma_state.db")
-	}
-	if p := strings.TrimSpace(s.cfg.CatalogDB); p != "" {
-		return filepath.Join(filepath.Dir(p), "mma_state.db")
-	}
-	return ""
+	return store.ResolveStatePath(s.cfg.DataDir, s.cfg.StateDB, s.cfg.CatalogDB)
 }
 
 func (s *Server) ensureAuthStore() *authStore {
@@ -266,16 +250,13 @@ func (s *Server) ensureAuthStore() *authStore {
 			st.err = errors.New("no state database path")
 			return
 		}
-		if dir := filepath.Dir(path); dir != "" && dir != "." {
-			_ = os.MkdirAll(dir, 0o755)
-		}
-		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+		store.EnsureDir(path)
+		db, err := store.OpenRW(path)
 		if err != nil {
 			st.err = err
 			warnf("[rbac] open state db failed: %v", err)
 			return
 		}
-		db.SetMaxOpenConns(4)
 		if _, err := db.Exec(rbacSchema); err != nil {
 			st.err = err
 			_ = db.Close()

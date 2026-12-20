@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"mma/internal/store"
 	"os"
 	"path"
 	"path/filepath"
@@ -63,10 +64,7 @@ func isWithin(root, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func fileExists(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && !st.IsDir()
-}
+func fileExists(p string) bool { return store.FileExists(p) }
 
 func dirExists(p string) bool {
 	st, err := os.Stat(p)
