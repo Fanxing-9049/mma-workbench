@@ -6,43 +6,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
-var (
-	catEpisodeRe   = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]*e(\d{1,4})(?:[^0-9]|$)`)
-	catEpisodeOnly = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ep?[ ._-]*(\d{1,4})(?:[^0-9]|$)`)
-	catEpisodeCnRe = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
-)
-
 func isCatalogExtraDir(name string) bool {
 	switch strings.ToLower(strings.TrimSpace(name)) {
 	case "trailer", "trailers", "extra", "extras", "sample", "samples", "featurette", "featurettes", "bonus", "behind the scenes":
-		return true
-	}
-	return false
-}
-
-func isSeasonFolderName(s string) bool {
-	l := strings.ToLower(strings.TrimSpace(s))
-	if l == "specials" || l == "special" {
-		return true
-	}
-	if strings.HasPrefix(l, "season") {
-		rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
-		i := 0
-		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
-			i++
-		}
-		if i > 0 {
-			return true
-		}
-	}
-	if len(l) >= 2 && l[0] == 's' && isDigits(l[1:]) {
 		return true
 	}
 	return false

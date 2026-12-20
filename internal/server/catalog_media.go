@@ -17,7 +17,6 @@ import (
 
 var (
 	numRe             = regexp.MustCompile(`^([A-Za-z0-9]+-\d+)`)
-	catEpisodeBare    = regexp.MustCompile(`^(\d{1,4})(?:[^0-9]|$)`)
 	catEpisodeCnLoose = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
 )
 
@@ -97,80 +96,12 @@ func (s *Server) catQueryMaps(q string, args ...any) []map[string]any {
 
 // ---- episode helpers (mirrors v1 catalog.go) ----
 
-func catalogFolderSeason(p string) (int, bool) {
-	dir := filepath.Dir(filepath.ToSlash(p))
-	parts := strings.Split(dir, "/")
-	for i := len(parts) - 1; i >= 0; i-- {
-		part := strings.TrimSpace(parts[i])
-		l := strings.ToLower(part)
-		if l == "specials" || l == "special" {
-			return 0, true
-		}
-		if strings.HasPrefix(l, "season") {
-			rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
-			j := 0
-			for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
-				j++
-			}
-			if j > 0 {
-				if n, err := strconv.Atoi(rest[:j]); err == nil {
-					return n, true
-				}
-			}
-		}
-		if len(l) >= 2 && l[0] == 's' && isDigits(l[1:]) {
-			if n, err := strconv.Atoi(l[1:]); err == nil {
-				return n, true
-			}
-		}
-	}
-	return 0, false
-}
-
-func catalogSeasonRank(s string) int {
-	l := strings.ToLower(strings.TrimSpace(s))
-	if strings.HasPrefix(l, "season") {
-		rest := strings.TrimSpace(strings.TrimPrefix(l, "season"))
-		j := 0
-		for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
-			j++
-		}
-		if j > 0 {
-			if n, err := strconv.Atoi(rest[:j]); err == nil {
-				return n
-			}
-		}
-	}
-	return 0
-}
-
 func catalogItemFolderSeason(it map[string]any) (int, bool) {
 	rel := strings.TrimSpace(mapStr(it, "rel_dir"))
 	if rel == "" {
 		return 0, false
 	}
 	return catalogFolderSeason(filepath.ToSlash(rel) + "/x")
-}
-
-func catalogEpisodeInfoLoose(p string) (season, episode int, ok bool) {
-	if s, e, ok := catalogEpisodeInfo(p); ok {
-		if fs, ok2 := catalogFolderSeason(p); ok2 {
-			s = fs
-		}
-		return s, e, true
-	}
-	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
-	if m := catEpisodeBare.FindStringSubmatch(base); len(m) > 1 {
-		e, _ := strconv.Atoi(m[1])
-		if e > 0 {
-			s := 1
-			if fs, ok2 := catalogFolderSeason(p); ok2 {
-				s = fs
-			}
-			return s, e, true
-		}
-	}
-	return 0, 0, false
 }
 
 func catalogFileLabel(f map[string]any, episodeMode bool) string {

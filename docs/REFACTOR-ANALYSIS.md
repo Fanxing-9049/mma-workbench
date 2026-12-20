@@ -229,3 +229,14 @@ web/
 - `server`：`catalogDBPath`/`stateDBPath`/`fileExists` 变一行转发；`ensureAuthStore`、`ensureCatalog`、`openRO` 改用 `store.EnsureDir`/`OpenRW`/`OpenRO`；`state_migrate.go` 只剩调用 `store.MigrateLegacyState` 的包装；`userdata.go` 用 `store.SharedTableColumns`。
 - 测试：`internal/store/store_test.go`（`TestResolvePaths`、`TestOpenRWAndRO`、`TestMigrateLegacyState` 验证只迁状态表、catalog meta 不泄漏、二次运行幂等）；全量测试通过（server 54.9s），`go vet` 干净。
 - 下一批拆分候选：`internal/catalog`（schema/查询/扫描）；或者转去单写队列 + Emby 缓存归位。
+
+
+## 14. 阶段 2 第七批：抽出 `internal/catalog`（schema DDL + 迁移 + 命名/集数解析）
+
+- 新包 `internal/catalog`：
+  - `schema.go`：`SchemaBase` / `SchemaFTS` / `FtsVersion` / `DerivedVersion`、`TableHasColumn`、`AddColumn`、`EnsureV2Schema`（幂等补列/建索引/版本判定）、`BackfillDerived`（回填 series_key/season_no/episode_no）。
+  - `naming.go`：`SeriesKey` / `SeriesTitle` / `SeriesKeyForItem`、`IsSeasonFolderName`、`FolderSeason`、`SeasonRank`、`EpisodeInfo`、`EpisodeInfoLoose` 以及四个集数正则。
+- `server`：删除 `catalog_migrate.go`，新增 `catalog_alias.go` 薄转发；`catalog.go`/`catalog_scan.go`/`catalog_media.go` 删掉迁走的常量、正则和函数，现有调用点不动。
+- 测试：`internal/catalog/catalog_test.go`（系列键去季后缀、4 种集数格式、`EnsureV2Schema` 两次运行幂等且正确回填 item/media_file）。
+- 全量测试通过（server 60.4s），`go vet` 干净。
+- 下一批拆分候选：`internal/catalog` 继续迁查询层（`queryMapsDB`、`items` 等）或转去单写队列 + Emby 缓存归位。
