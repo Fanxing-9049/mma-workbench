@@ -3,13 +3,14 @@
 # ---- frontend build stage ----
 FROM node:22-alpine AS web
 WORKDIR /src
-COPY web/package.json web/package-lock.json ./
-COPY web/viewer/package.json viewer/package.json
-COPY web/admin/package.json admin/package.json
-RUN npm ci --no-audit --no-fund
-COPY web/viewer viewer
-COPY web/admin admin
-RUN npm run build
+COPY web/package.json web/package-lock.json ./web/
+COPY web/viewer/package.json ./web/viewer/package.json
+COPY web/admin/package.json ./web/admin/package.json
+RUN cd web && npm ci --no-audit --no-fund
+COPY web/viewer ./web/viewer
+COPY web/admin ./web/admin
+COPY web/shared ./web/shared
+RUN cd web && npm run build
 
 # ---- build stage ----
 FROM golang:1.24-alpine AS build
