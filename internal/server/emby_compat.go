@@ -138,7 +138,9 @@ func (s *Server) embyUserByToken(tok string) *AuthUser {
 }
 
 func (s *Server) embyCompatServerID() string {
-	sum := sha1.Sum([]byte("mma|" + s.stateDBPath()))
+	// Derived from the catalog path so splitting the state db keeps the same
+	// Emby ServerId that existing clients already know.
+	sum := sha1.Sum([]byte("mma|" + s.catalogDBPath()))
 	return hex.EncodeToString(sum[:])
 }
 
@@ -993,7 +995,7 @@ func (s *Server) embySeriesDTO(g embySeriesGroup, r *http.Request) map[string]an
 		"Overview":  mapStr(rep, "overview"), "Genres": jsonStrArr(mapStr(rep, "genres")),
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(rep, "premiere_date")),
 		"DateCreated": embyDateCreated(rep),
-		"ChildCount": len(seasonMap), "RecursiveItemCount": episodes,
+		"ChildCount":  len(seasonMap), "RecursiveItemCount": episodes,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(rep)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "UnplayedItemCount": 0, "Played": false},
 	}
@@ -1036,7 +1038,7 @@ func (s *Server) embySeasonDTO(row map[string]any, r *http.Request, count int64)
 		"ParentId": sid, "LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(row, "overview"), "ProductionYear": mapInt64Must(row, "year"),
 		"DateCreated": embyDateCreated(row),
-		"ChildCount": count, "RecursiveItemCount": count,
+		"ChildCount":  count, "RecursiveItemCount": count,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "Played": false},
 	}
@@ -1098,7 +1100,7 @@ func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]an
 		"LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
 		"Overview":  mapStr(row, "overview"), "Genres": jsonStrArr(mapStr(row, "genres")),
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(row, "premiere_date")),
-		"DateCreated": embyDateCreated(row),
+		"DateCreated":      embyDateCreated(row),
 		"MediaSourceCount": mapInt64Must(row, "mc"),
 		"ImageTags":        map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
 		"UserData": s.embyMovieUserData(row, r),
@@ -1133,7 +1135,7 @@ func (s *Server) embyEpisodeDTOWithFiles(item map[string]any, file map[string]an
 		"SeasonName": embySeasonName(season), "IndexNumber": ep, "ParentIndexNumber": season,
 		"ParentId": embySeasonID(lib, key, season), "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(item, "overview"), "ProductionYear": mapInt64Must(item, "year"),
-		"DateCreated": embyDateCreated(item),
+		"DateCreated":      embyDateCreated(item),
 		"MediaSourceCount": len(files), "LocationType": "FileSystem",
 		"Container": strings.TrimPrefix(filepath.Ext(mapStr(file, "host_path")), "."),
 		"Size":      mapInt64Must(file, "size"),

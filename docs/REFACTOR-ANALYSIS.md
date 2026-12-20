@@ -1,0 +1,134 @@
+# MMA 全面分析与重构建议（2026-12-21，基于 V1.02.5）
+
+> 只做分析，未改代码。数据来自 `/vol1/hermes/releases/mma-v2`（HEAD `d6baab3`，tag `v1.02.5`）。
+
+## 1. 现状快照
+
+| 项 | 数值 |
+|---|---|
+| 后端 | Go 1.22，单包 `internal/server`，生产代码 **19,842 行 / 643 个函数**，测试 13 个文件 **4,943 行 / 71 个测试**，语句覆盖率 **58.8%** |
+| 后端最大文件 | `emby_compat.go` 3017、`rbac.go` 1993、`routes.go` 1527、`catalog_media.go` 1492、`emby.go` 1339、`catalog.go` 1237、`webhook.go` 999、`gaps.go` 900、`catalog_scan.go` 863 |
+| 依赖 | 仅 6 个直接依赖：fsnotify、x/crypto、x/sys、x/text、yaml.v3、modernc.org/sqlite（纯 Go，CGO=0） |
+| HTTP 面 | 92 个路径 / 53 个 `handle*`；`handleGet` 单函数 420 行；`routes.go` 104 个 `case` |
+| 前端 | Vite 6 + TS 5.6；viewer 47 个 TS 文件、admin 15 个、shared 5 个；共 **7,033 行 TS + 1,286 行 CSS** |
+| 前端类型 | **59 / 62 个 TS 文件带 `@ts-nocheck`**（viewer 46/47，admin 13/15）；`innerHTML` 159 处 |
+| 数据契约 | 后端 `map[string]any` 出现 924 次；错误响应两种形状并存（`{"error":...}` 209 处，`{"ok":false,"error":...}` 31 处） |
+| 并发状态 | `Server` 结构体 100+ 字段、32 个锁/缓存字段；`Catalog` 16 个锁；`gaps.go` 有 6 个包级全局（`gapServer`、`gapBatchJobs/Order/Seq` 等） |
+| 错误处理 | 生产代码 `_ =` 199 处、`_, _ =` 112 处（大量 SQL Exec 忽略错误） |
+| 存储 | 单个 `mma_catalog.db` **同时**是状态库（users/session_token/audit_log/webhook_delivery）和可重建索引库（item/media_file/…），还存用户数据（media_user/play_progress/play_history/item_user/notification） |
+| 流程 | GitHub Actions CI + Release、`scripts/release.sh`、GHCR 多架构镜像、V1.02.1→V1.02.5 已发布 |
+
+### 关键代码事实
+- `stateDBPath()` 直接返回 `cfg.CatalogDB`（`rbac.go:232`）——账号、会话、审计、Webhook 投递记录和 catalog 索引在同一文件。
+- 路由、鉴权白名单、权限映射三处各自手写：`routes.go` 的 `switch`、`authMiddleware` 的路径分支（`rbac.go:899+`）、`routePermission` 的 `case`（`rbac.go:689`）。
+- catalog 写入被 `Catalog.writeMu` 全局串行化；扫描、watcher、用户已看/收藏、进度都走这把锁。
+- 前端不是组件化，而是 46 个 viewer 小模块通过 `initX({...deps})` 把 getter/setter 注入到模块级 `let` 状态里；页面结构靠模板字符串 + `innerHTML` 拼接。
+- 大函数集中在协议/媒体层：`handleGet` 420 行、`indexFolder` 294 行、`embyItemsList` 138、`embyAction` 134、`embyItemDetail` 125、`handleEmbyCompat` 123、`embySessionProgress` 115。
+- 没有 `-race` 的 CI 步骤；没有浏览器端 e2e 自动化（移动端/播放器错误链路是人工脚本验证）；没有 pprof/debug 端点（上一轮 watcher 风暴卡死时只能靠 `/proc/*/wchan` 与日志推断）。
+
+## 2. 主要问题（按根因）
+
+### P0-1 数据职责混淆：可丢弃索引与不可丢状态共用一库
+- catalog 设计原则是“可丢弃、文件系统是事实来源”，但 users/sessions/audit/webhook/userdata 全在同一 DB。
+- `cleanupDeletedMedia` 会随条目软删除级联删除 `media_user` / `play_progress` / `play_history`；误扫、路径变更、重建索引都可能抹掉用户观看数据。
+- VACUUM、备份、迁移、恢复都同时影响账号与索引；schema 迁移（`addStateColumn`）与 catalog 迁移混在一起。
+- 所有写共用一把 `writeMu`，大库扫描/回填时 API 写请求排队；modernc sqlite 在 btrfs 上 fsync 慢，会放大停顿。
+
+### P0-2 单体包 + 巨型 Server/Catalog + 包级全局状态
+- 19.8k 行全在 `package server`，HTTP 解析、SQL、业务规则、缓存、外部进程管理混在同一函数。
+- `Server` 上 30+ 个 `xxxMu/xxxCache` 字段，各自 TTL、各自失效逻辑；失效靠 `homeCachesClear()` 手工点名，新增缓存极易漏。
+- `gaps.go` 的 `gapServer`、`gapBatchJobs`、`gapSnap` 等是进程全局，不是 `Server` 成员：多实例测试/并发测试互相污染。
+- 并发正确性靠纪律而非结构，锁顺序（writeMu → libIDMu → statusMu 等）没有文档化约束。
+
+### P0-3 路由/鉴权/权限三套手写清单漂移风险
+- 新增接口要同时改 3 处；漏改会导致未鉴权或权限过宽（安全问题）或权限过严（功能坏）。
+- 路由匹配是手工 `switch` + 字符串前缀判断，缺少统一的方法/参数/错误处理/审计/限流中间件。
+- 没有机器可读的 API 契约，前后端靠 `map[string]any` 与人工对齐。
+
+### P0-4 前端无类型、字符串模板、全局闭包状态
+- 59/62 文件 `@ts-nocheck`，`tsc --noEmit` 实际只检查了类型声明文件，CI 的“typecheck”是形式上的。
+- 159 处 `innerHTML`：转义靠每个调用点自觉，漏一处就是 XSS；DOM 事件用 `onclick =` 手工绑定，生命周期无人管理。
+- viewer 拆成 46 个 20–90 行的小文件，却共享模块级 `let` 状态与 `initX(deps)` 注入，阅读要跨十几个文件；与“模块化”目标相反，只是把大文件切碎。
+- 前后端字段无共享类型；后端改字段名前端运行时才炸（例如 DateCreated 那次就是运行时才发现）。
+
+### P1-1 媒体/协议层复杂且集中
+- `emby_compat.go` 3017 行一个文件承担列表/详情/播放/会话/图片/进度/用户状态/搜索等全部 Emby 协议；`emby.go` 又有一套旧 DTO 与动作逻辑，存在两套相似实现。
+- ffmpeg 转码/HLS 会话/proxy 流式转发/SSRF 校验各自为战，进程生命周期、并发上限、超时与清理分散在 `transcode.go`、`proxy.go`、`emby_compat.go`。
+- 协议兼容语义靠大量测试和注释维持，没有“DTO 类型 + 序列化契约”层。
+
+### P1-2 错误处理、日志与可观测性
+- 199 处忽略错误；错误响应两种 JSON 形状；HTTP 状态码语义不统一。
+- 日志是 `log.Printf` 文本 + 轮转，无 request id、无结构化字段、无耗时分布；只有 `[slow]` 一条线索。
+- 无 `/debug/pprof`（受鉴权保护）与运行时指标，排障只能看进程状态和日志。
+
+### P1-3 配置与运行时状态
+- `Server.cfg Config` 值拷贝 + `configStore` 写回 + 环境变量覆盖 + 状态 DB 里的 system 设置并存，优先级与热更新路径分散。
+- 没有配置 schema 校验/版本号；YAML 写回是手工原子写；密钥（webhook secret、入站 token、Emby key）在配置/DB 中明文存储（仅接口返回时掩码）。
+- 历史兼容包袱：`/api/emby/*`、`/emby/*`、`/api/*` 三套路径与 v1 兼容逻辑混在同一个 handler 层。
+
+### P1-4 测试结构
+- 71 个测试、58.8% 覆盖率；`emby_compat_test.go` 856 行是大头，catalog 写路径/错误分支覆盖偏低。
+- 测试都建完整 `Server`，慢（全量约 45–80s），且没有 `-race` 门禁；并发问题无法在 CI 暴露。
+- 无 e2e（浏览器/播放器）、无契约快照测试、无 fuzz（URL/ID/JSON 解析边界）。
+
+## 3. 目标架构建议
+
+保持“单二进制、单进程、Go 后端 + 独立构建的 SPA 前端、CGO=0”不变，拆的是内部边界而不是部署形态。
+
+```
+cmd/mma/                  仅装配与启动
+internal/
+  config/                 typed Config、校验、版本迁移、env/YAML 合并
+  store/                  持久状态库 mma_state.db（users/sessions/audit/webhook/settings/userdata）
+  catalog/                可重建索引库 mma_catalog.db（scan/watcher/query/stats）
+  media/                  probe、transcode、HLS、stream proxy、ffmpeg 进程管理
+  emby/                   Emby 协议兼容层（DTO 用结构体 + 显式 json tag）
+  mdc/                    MDCNG 适配与任务查询
+  notify/                 SSE 事件环 + webhook 投递 + TG
+  auth/                   RBAC、会话、限流
+  httpapi/                路由注册表、中间件、统一响应/错误、审计
+web/
+  viewer/ admin/ shared/  strict TS + 组件框架
+```
+
+关键设计：
+1. **路由注册表**：`type Route struct{ Method, Pattern string; Auth bool; Perm string; Handler http.HandlerFunc }`，`httpapi.Register` 是唯一真相，鉴权/权限/审计/限流由中间件链自动生效；路由表可导出为 JSON/OpenAPI 供前端生成类型。
+2. **两个数据库**：
+   - `mma_state.db`：用户、会话、审计、Webhook 投递、system 设置、用户观看数据（已看/收藏/进度/历史）。
+   - `mma_catalog.db`：library/item/media_file/subtitle/artwork/FTS，可随时删除重建；通过 `public_id` + 文件相对路径与状态库关联，不再用自增 `media_file_id` 作为跨库外键。
+   - 迁移脚本一次性把现有状态表与用户数据搬到 state 库，保留备份；`PRAGMA user_version` 管理 schema 版本。
+3. **按领域拆服务对象**：`CatalogService`、`UserDataService`、`MediaService`、`EmbyService`、`NotifyService`，各自持有自己的状态与锁；禁止包级全局；缓存集中为 `cache.TTL` + singleflight 封装，失效走事件/版本号而不是手工 `homeCachesClear`。
+4. **写入模型**：每个 DB 一个写队列（或单写连接），扫描/回填按批提交并让出；`context.Context` 贯穿请求、ffmpeg、上游 HTTP 与扫描，取消即停。
+5. **统一响应**：成功 `{ok:true,data:...}` 或直接 DTO；失败 `{ok:false,error:{code,message,details}}`；HTTP 状态码规范；中间件统一 recover + request id + 结构化日志（`slog` JSON）。
+6. **前端**：Vue 3 + TypeScript + Vite + Pinia + vue-router（history 模式）或 React 等价方案；API 客户端由后端 DTO 生成/手写严格类型；禁止 `@ts-nocheck`、默认禁用 `v-html`；删除字符串模板拼 DOM；播放器封装为独立组件（ArtPlayer/DPlayer/native 后端统一接口，现有 `enginecore/engineevents` 逻辑可保留重写为 TS 类）。
+7. **测试**：每包单测 + `httptest` 集成 + API 契约快照（golden JSON）+ `go test -race` CI 门禁 + Playwright 冒烟（登录/首页/详情/播放器打开/错误提示/后台关键页）+ 大库扫描基准。
+8. **运维**：保留单二进制 embed、Docker 多架构、release.sh；加受保护 `/debug/pprof`（仅 owner/localhost）、`/api/metrics`（可选）；日志轮转沿用。
+
+## 4. 迁移路线（建议分 5 步，每步可独立发布、API 保持兼容）
+
+| 阶段 | 内容 | 产出/验收 | 粗估 |
+|---|---|---|---|
+| 0 基线冻结 | 标记 v1.02.5 为重构前基线；补 `-race` CI（先只跑非 Emby 包或缩短用例）；导出当前 API 路径/响应快照作回归基线 | 基线标签 + 契约快照 | 0.5–1 天 |
+| 1 地基 | 拆 `mma_state.db` 与 `mma_catalog.db`（迁移+备份+回滚）；`config` 包与校验；`httpapi` 路由注册表替换三套手写清单；统一响应/错误/日志中间件 | 账号与索引物理分离；路由单表；测试全绿 | 3–5 天 |
+| 2 领域拆分 | 拆 `catalog`（扫描/watcher/查询/统计）、`auth`、`notify`、`mdc`、`userdata` 包；消灭 `gaps.go` 等包级全局；写队列 + 分批提交；上下文取消 | `internal/server` 消失；并发测试可多实例 | 5–8 天 |
+| 3 媒体与协议 | 拆 `media`（probe/transcode/HLS/proxy/ffmpeg supervisor）与 `emby`（typed DTO、handler 拆分、会话与进度）；合并 `emby.go`/`emby_compat.go` 重复逻辑 | 协议回归测试全绿；长测脚本通过 | 4–7 天 |
+| 4 前端重写 | 新框架工程接管 viewer（首页/详情/剧集/播放器/搜索/收藏）→ admin（媒体库/查缺补漏/设置/用户/日志/Emby）；生成 API 类型；移除 `@ts-nocheck` 与 `innerHTML`；Playwright 冒烟 | 前后端完全分离；严格类型；e2e 通过 | 6–10 天 |
+| 5 收口 | 性能与安全复测（大库扫描、watcher 风暴、SSRF、CSP、密钥存储）；删除 v1 兼容残留；发布 V2.0.0 | 基准报告 + 发布 | 2–3 天 |
+
+每阶段都保持 `/api/*` 与 `/emby/*` 行为不变，前端可继续用旧构建直到阶段 4 切换。
+
+## 5. 需要拍板的决策
+
+1. **前端技术栈**：Vue 3（推荐，模板接近现有 HTML、生态轻）还是 React；或继续原生 TS 但强制严格类型（成本更高、收益更低）。
+2. **用户数据迁移**：是否同意把已看/收藏/进度/历史从 `mma_catalog.db` 迁到独立 `mma_state.db`（推荐，一次性迁移 + 备份）。
+3. **兼容边界**：`/api/emby/*` 内部接口与旧字段是否允许在 V2 清理，还是永久兼容？Emby 协议兼容层（`/emby/*`）保留是明确需求。
+4. **重构节奏**：按上面 5 阶段逐个验收发布，还是先做阶段 1+2（后端地基）再评估前端？
+5. **单进程边界**：继续保持单二进制单进程（推荐）；是否需要多实例/横向扩展（会影响 SQLite 与 watcher 设计）。
+6. **旧 `/api/*` 兼容期**：前端切换期间是否允许新旧 API 并行（建议允许，统一走 `/api/v2` 或内容协商）。
+
+## 6. 不重构的代价（现状风险）
+
+- 每次加功能都要动巨型 `Server`/`Catalog` 的锁与缓存，回归面大；watcher/扫描类问题只能靠线上日志定位。
+- 索引维护（清理/重建/VACUUM）随时可能影响账号或观看记录。
+- 前端无类型，后端字段变更靠运行时发现；`innerHTML` 是持续的安全负债。
+- 并发问题没有 `-race` 门禁，偶发数据竞争难以复现。

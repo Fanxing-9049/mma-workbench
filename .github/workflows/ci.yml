@@ -33,6 +33,20 @@ jobs:
       - name: go build
         run: CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/mma ./cmd/mma
 
+  race:
+    name: Go race detector
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: go.sum
+      - name: go test -race
+        run: CGO_ENABLED=1 go test -race -count=1 ./...
+        env:
+          TMPDIR: /tmp
+
   frontend:
     name: Web typecheck / build
     runs-on: ubuntu-latest

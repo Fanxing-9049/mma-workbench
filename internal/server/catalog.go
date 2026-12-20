@@ -285,10 +285,7 @@ func (s *Server) ensureCatalog() *Catalog {
 			close(c.ready)
 			return
 		}
-		path := s.cfg.CatalogDB
-		if strings.TrimSpace(path) == "" {
-			path = filepath.Join(s.cfg.DataDir, "mma_catalog.db")
-		}
+		path := s.catalogDBPath()
 		if dir := filepath.Dir(path); dir != "" && dir != "." {
 			_ = os.MkdirAll(dir, 0o755)
 		}
@@ -315,7 +312,7 @@ func (s *Server) ensureCatalog() *Catalog {
 		if err := s.ensureLibraryPublicIDs(db); err != nil {
 			log.Printf("[rbac] library public_id migration failed: %v", err)
 		}
-		if err := s.migrateDefaultUserData(db); err != nil {
+		if err := s.migrateDefaultUserData(db, s.ownerID()); err != nil {
 			log.Printf("[rbac] default user migration failed: %v", err)
 		}
 		if _, err := db.Exec(catalogSchemaFTS); err != nil {

@@ -24,6 +24,7 @@ type Config struct {
 	ConfigFile         string
 	ProgressFile       string
 	CatalogDB          string
+	StateDB            string
 	CatalogEnabled     bool
 	CatalogWatch       bool
 	CatalogSkipScan    bool
@@ -181,6 +182,7 @@ func configToServer(f config.File, cfgPath, appDir string) Config {
 		ConfigFile:         cfgPath,
 		ProgressFile:       f.Storage.Progress,
 		CatalogDB:          f.Storage.CatalogDB,
+		StateDB:            f.Storage.StateDB,
 		CatalogEnabled:     f.Catalog.Enabled,
 		CatalogWatch:       f.Catalog.Watch,
 		CatalogSkipScan:    f.Catalog.SkipScan,

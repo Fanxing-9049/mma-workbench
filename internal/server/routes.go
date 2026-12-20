@@ -1,6 +1,9 @@
 package server
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,11 +27,30 @@ const taskCols = "id,number,title,actors,parse_result,image_result,metadata,stat
 	"error_message,target_path,source_path,started_at,end_at,created_at"
 
 // Handler returns the HTTP handler implementing the full MMA API.
+type requestIDKey struct{}
+
+func newRequestID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// requestIDFromContext returns the per-request id set by Handler.
+func requestIDFromContext(ctx context.Context) string {
+	if v, ok := ctx.Value(requestIDKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
 func (s *Server) Handler() http.Handler {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rid := requestIDFromContext(r.Context())
 		defer func() {
 			if rec := recover(); rec != nil {
-				warnf("panic serving %s %s: %v", r.Method, r.URL.Path, rec)
+				warnf("panic serving %s %s rid=%s: %v", r.Method, r.URL.Path, rid, rec)
 				// best effort: if headers were already sent this is a no-op.
 				writeJSON(w, 500, map[string]any{"error": fmt.Sprint(rec)})
 			}
@@ -61,12 +83,19 @@ func (s *Server) Handler() http.Handler {
 		start := time.Now()
 		sw := &statusCapture{ResponseWriter: w, status: http.StatusOK}
 		w = sw
+		rid := newRequestID()
+		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, rid))
+		w.Header().Set("X-Request-Id", rid)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		s.authMiddleware(h).ServeHTTP(w, r)
-		if d := time.Since(start); d > time.Second {
-			log.Printf("[slow] %s %s %d %s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond))
+		d := time.Since(start)
+		if sw.status >= 500 {
+			log.Printf("[error] %s %s %d %s rid=%s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond), rid)
+		}
+		if d > time.Second {
+			log.Printf("[slow] %s %s %d %s rid=%s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond), rid)
 		}
 	})
 }

@@ -170,17 +170,17 @@ type authStore struct {
 }
 
 type AuthUser struct {
-	ID          string          `json:"id"`
-	Username    string          `json:"username"`
-	DisplayName string          `json:"display_name"`
-	RoleID      string          `json:"role_id"`
-	RoleName    string          `json:"role_name"`
-	IsOwner     bool            `json:"is_owner"`
-	IsAdmin     bool            `json:"is_admin"`
+	ID           string          `json:"id"`
+	Username     string          `json:"username"`
+	DisplayName  string          `json:"display_name"`
+	RoleID       string          `json:"role_id"`
+	RoleName     string          `json:"role_name"`
+	IsOwner      bool            `json:"is_owner"`
+	IsAdmin      bool            `json:"is_admin"`
 	Enabled      bool            `json:"enabled"`
 	MaxDevices   int             `json:"max_devices"`
 	MustChangePW bool            `json:"must_change_pw"`
-	Permissions map[string]bool `json:"permissions"`
+	Permissions  map[string]bool `json:"permissions"`
 }
 
 func (u *AuthUser) Can(perm string) bool {
@@ -229,7 +229,8 @@ func newOpaqueID() string {
 	return hex.EncodeToString(b)
 }
 
-func (s *Server) stateDBPath() string {
+// catalogDBPath is the rebuildable index database (items, media files, FTS).
+func (s *Server) catalogDBPath() string {
 	if p := strings.TrimSpace(s.cfg.CatalogDB); p != "" {
 		return p
 	}
@@ -237,6 +238,21 @@ func (s *Server) stateDBPath() string {
 		return ""
 	}
 	return filepath.Join(s.cfg.DataDir, "mma_catalog.db")
+}
+
+// stateDBPath is the durable state database (users, sessions, audit, webhook
+// delivery, library access). It is always a separate file from the catalog.
+func (s *Server) stateDBPath() string {
+	if p := strings.TrimSpace(s.cfg.StateDB); p != "" {
+		return p
+	}
+	if strings.TrimSpace(s.cfg.DataDir) != "" {
+		return filepath.Join(s.cfg.DataDir, "mma_state.db")
+	}
+	if p := strings.TrimSpace(s.cfg.CatalogDB); p != "" {
+		return filepath.Join(filepath.Dir(p), "mma_state.db")
+	}
+	return ""
 }
 
 func (s *Server) ensureAuthStore() *authStore {
@@ -265,11 +281,12 @@ func (s *Server) ensureAuthStore() *authStore {
 			warnf("[rbac] schema failed: %v", err)
 			return
 		}
+		if err := s.migrateLegacyState(db); err != nil {
+			warnf("[state] legacy migration failed: %v", err)
+		}
 		_ = addStateColumn(db, "webhook_delivery", "payload", "TEXT NOT NULL DEFAULT ''")
 		st.db = db
 		s.seedRBACLocked(st.db)
-		_ = s.ensureLibraryPublicIDs(st.db)
-		_ = s.migrateDefaultUserData(st.db)
 		_ = s.setMetaDefault(st.db, "schema_version", "1")
 		if _, err := s.ensureOwnerLocked(st.db); err != nil {
 			warnf("[rbac] bootstrap owner failed: %v", err)
@@ -351,13 +368,22 @@ func (s *Server) ensureOwnerLocked(db *sql.DB) (string, error) {
 	return id, nil
 }
 
-func (s *Server) migrateDefaultUserData(db *sql.DB) error {
-	if db == nil {
-		return nil
+// ownerID returns the owner user id from the durable state db ("" if absent).
+func (s *Server) ownerID() string {
+	st := s.ensureAuthStore()
+	if st == nil || st.db == nil {
+		return ""
 	}
-	ownerID, err := s.ensureOwnerLocked(db)
-	if err != nil || ownerID == "" {
-		return err
+	var id string
+	_ = st.db.QueryRow(`select id from users where is_owner=1 limit 1`).Scan(&id)
+	return id
+}
+
+// migrateDefaultUserData rewrites legacy user_key='default' rows in the
+// catalog's user-data tables to the owner id from the state db.
+func (s *Server) migrateDefaultUserData(db *sql.DB, ownerID string) error {
+	if db == nil || ownerID == "" {
+		return nil
 	}
 	hasTable := func(name string) bool {
 		var n int
@@ -643,80 +669,6 @@ func (s *Server) audit(r *http.Request, u *AuthUser, action, targetType, targetI
 	s.emit(lvl, cat, "audit."+action, msg, data)
 }
 
-func (s *Server) routePermission(r *http.Request) string {
-	p := r.URL.Path
-	m := r.Method
-	if strings.HasPrefix(p, "/api/admin/") {
-		switch {
-		case p == "/api/admin/audit":
-			return permLogsView
-		case strings.HasPrefix(p, "/api/admin/libraries"):
-			return permLibraryManage
-		case strings.HasPrefix(p, "/api/admin/users"), strings.HasPrefix(p, "/api/admin/roles"):
-			return permUserManage
-		default:
-			return permUserManage
-		}
-	}
-	switch p {
-	case "/api/login", "/api/logout", "/api/me", "/healthz":
-		return ""
-	case "/api/libs":
-		if m == http.MethodPost {
-			return permLibraryManage
-		}
-		return permLibraryView
-	case "/api/libs/reorder":
-		return permLibraryManage
-	case "/api/fs/list":
-		return permLibraryManage
-	case "/api/catalog/rescan", "/api/catalog/watch":
-		if m == http.MethodPost {
-			return permLibraryScan
-		}
-		return permLibraryView
-	case "/api/logs", "/api/notify/log", "/api/webhook/events", "/api/webhook/log":
-		return permLogsView
-	case "/api/webhook/test", "/api/webhook/retry":
-		return permSystemSettings
-	case "/api/disks":
-		return permMetadataEdit
-	case "/api/system-config", "/api/config", "/api/features":
-		if m == http.MethodGet {
-			return permLibraryView
-		}
-		return permSystemSettings
-	case "/api/action", "/api/mdc/task", "/api/gaps/batch/restart", "/api/notify/test", "/api/notify/import-emby":
-		return permMetadataEdit
-	case "/api/stream", "/api/transcode", "/api/local/stream", "/api/emby/media",
-		"/api/emby/play", "/api/emby/stream", "/api/lib/play":
-		return permLibraryPlay
-	case "/api/emby/progress":
-		return permLibraryPlay
-	case "/api/emby/action":
-		return permLibraryView
-	case "/api/catalog/items", "/api/catalog/subtitle", "/api/subtitle", "/api/favorites",
-		"/api/play/history", "/api/home/continue", "/api/home/hero", "/api/home/latest",
-		"/api/home/lib_latest", "/api/home/mdc_latest", "/api/emby/items", "/api/emby/detail",
-		"/api/emby/image", "/api/emby/poster", "/api/emby/playlist", "/api/emby/shots",
-		"/api/emby/shot", "/api/emby/actor", "/api/emby/overview",
-		"/api/lib/items", "/api/lib/poster", "/api/capabilities",
-		"/api/notifications", "/api/avatar", "/img", "/api/events", "/api/catalog/status",
-		"/api/catalog/watch/status", "/api/stats", "/api/tasks", "/api/ids", "/api/actresses":
-		return permLibraryView
-	}
-	if strings.HasPrefix(p, "/api/gaps/") {
-		return permLibraryView
-	}
-	if strings.HasPrefix(p, "/api/admin/") {
-		return permUserManage
-	}
-	if m == http.MethodGet || m == http.MethodHead {
-		return permLibraryView
-	}
-	return permMetadataEdit
-}
-
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, 405, map[string]any{"ok": false, "error": "method not allowed"})
@@ -793,7 +745,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "auth": true, "user": u.Username, "id": u.ID, "display_name": u.DisplayName,
 		"role": u.RoleID, "role_name": u.RoleName, "is_owner": u.IsOwner, "is_admin": u.IsAdmin,
 		"must_change_pw": u.MustChangePW,
-		"permissions": u.PermissionList(), "libraries": s.accessibleLibraryNames(u),
+		"permissions":    u.PermissionList(), "libraries": s.accessibleLibraryNames(u),
 	})
 }
 
@@ -935,7 +887,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		switch {
-		case p == "/healthz", p == "/api/login", p == "/api/me", p == "/api/logout", p == "/api/webhook/inbound":
+		case isPublicAPIRoute(r.Method, p):
 			next.ServeHTTP(w, r)
 			return
 		case p == "/" || p == "/index.html":
@@ -981,17 +933,22 @@ func (s *Server) allowedLibrariesForUser(u *AuthUser, play bool) map[string]bool
 	if play {
 		col = "can_play"
 	}
-	rows, err := st.db.Query(`select l.name from library l join library_access a on a.library_public_id=l.public_id
-		where a.user_id=? and a.`+col+`=1 and l.enabled=1`, u.ID)
+	rows, err := st.db.Query(`select library_public_id from library_access where user_id=? and `+col+`=1`, u.ID)
 	if err != nil {
 		return map[string]bool{}
 	}
 	defer rows.Close()
-	out := map[string]bool{}
+	granted := map[string]bool{}
 	for rows.Next() {
-		var name string
-		if rows.Scan(&name) == nil {
-			out[name] = true
+		var pid string
+		if rows.Scan(&pid) == nil {
+			granted[pid] = true
+		}
+	}
+	out := map[string]bool{}
+	for _, ref := range s.catalogLibraryRefs(false) {
+		if ref.Enabled && granted[ref.PublicID] {
+			out[ref.Name] = true
 		}
 	}
 	return out
@@ -1337,7 +1294,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func adminUserMap(db *sql.DB, u *AuthUser) map[string]any {
+func (s *Server) adminUserMap(db *sql.DB, u *AuthUser) map[string]any {
 	out := map[string]any{
 		"id": u.ID, "username": u.Username, "display_name": u.DisplayName,
 		"role_id": u.RoleID, "role_name": u.RoleName, "is_owner": u.IsOwner,
@@ -1351,14 +1308,13 @@ func adminUserMap(db *sql.DB, u *AuthUser) map[string]any {
 		out["last_login_at"] = lastLogin
 		out["must_change_pw"] = must != 0
 		libs := []map[string]any{}
-		rows, err := db.Query(`select a.library_public_id,a.can_view,a.can_play,coalesce(l.name,'') as name
-			from library_access a left join library l on l.public_id=a.library_public_id where a.user_id=?`, u.ID)
+		rows, err := db.Query(`select library_public_id,can_view,can_play from library_access where user_id=?`, u.ID)
 		if err == nil {
 			for rows.Next() {
-				var pid, name string
+				var pid string
 				var cv, cp int
-				if rows.Scan(&pid, &cv, &cp, &name) == nil {
-					libs = append(libs, map[string]any{"library_public_id": pid, "name": name, "can_view": cv != 0, "can_play": cp != 0})
+				if rows.Scan(&pid, &cv, &cp) == nil {
+					libs = append(libs, map[string]any{"library_public_id": pid, "name": s.catalogLibraryNameByPublicID(pid), "can_view": cv != 0, "can_play": cp != 0})
 				}
 			}
 			rows.Close()
@@ -1388,7 +1344,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 			out := []map[string]any{}
 			for _, x := range ids {
 				if u, err := s.userByID(st.db, x); err == nil {
-					out = append(out, adminUserMap(st.db, u))
+					out = append(out, s.adminUserMap(st.db, u))
 				}
 			}
 			writeJSON(w, 200, map[string]any{"ok": true, "users": out})
@@ -1408,7 +1364,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, 200, map[string]any{"ok": true, "user": adminUserMap(st.db, target)})
+		writeJSON(w, 200, map[string]any{"ok": true, "user": s.adminUserMap(st.db, target)})
 	case http.MethodPatch, http.MethodPost:
 		s.adminUpdateUser(w, r, st, actor, target)
 	case http.MethodDelete:
@@ -1498,7 +1454,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 	}
 	nu, _ := s.userByID(st.db, id)
 	s.audit(r, actor, "user_create", "user", id, username+" role="+roleID)
-	writeJSON(w, 200, map[string]any{"ok": true, "user": adminUserMap(st.db, nu)})
+	writeJSON(w, 200, map[string]any{"ok": true, "user": s.adminUserMap(st.db, nu)})
 }
 
 func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, target *AuthUser) {
@@ -1587,7 +1543,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 	}
 	nu, _ := s.userByID(st.db, target.ID)
 	s.audit(r, actor, "user_update", "user", target.ID, "role="+roleID+" enabled="+fmt.Sprint(enabled))
-	writeJSON(w, 200, map[string]any{"ok": true, "user": adminUserMap(st.db, nu)})
+	writeJSON(w, 200, map[string]any{"ok": true, "user": s.adminUserMap(st.db, nu)})
 }
 
 func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, target *AuthUser) {
@@ -1680,20 +1636,24 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 	}
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := st.db.Query(`select l.public_id,l.name,coalesce(a.can_view,0),coalesce(a.can_play,0)
-			from library l left join library_access a on a.library_public_id=l.public_id and a.user_id=? order by l.id`, id)
+		access := map[string][2]bool{}
+		rows, err := st.db.Query(`select library_public_id,can_view,can_play from library_access where user_id=?`, id)
 		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": true, "libraries": []any{}})
+			writeJSON(w, 200, map[string]any{"ok": true, "user_id": id, "libraries": []any{}})
 			return
 		}
-		defer rows.Close()
-		out := []map[string]any{}
 		for rows.Next() {
-			var pid, name string
+			var pid string
 			var cv, cp int
-			if rows.Scan(&pid, &name, &cv, &cp) == nil {
-				out = append(out, map[string]any{"library_public_id": pid, "name": name, "can_view": cv != 0, "can_play": cp != 0})
+			if rows.Scan(&pid, &cv, &cp) == nil {
+				access[pid] = [2]bool{cv != 0, cp != 0}
 			}
+		}
+		rows.Close()
+		out := []map[string]any{}
+		for _, ref := range s.catalogLibraryRefs(false) {
+			a := access[ref.PublicID]
+			out = append(out, map[string]any{"library_public_id": ref.PublicID, "name": ref.Name, "can_view": a[0], "can_play": a[1]})
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "user_id": id, "libraries": out})
 	case http.MethodPut, http.MethodPost:
@@ -1727,7 +1687,7 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 			pid := strings.TrimSpace(pyStr(firstAny(m["library_public_id"], m["public_id"], m["id"])))
 			name := strings.TrimSpace(pyStr(m["name"]))
 			if pid == "" && name != "" {
-				_ = tx.QueryRow(`select public_id from library where name=?`, name).Scan(&pid)
+				pid = s.catalogLibraryPublicIDByName(name)
 			}
 			if pid == "" {
 				continue
@@ -1876,22 +1836,10 @@ func (s *Server) adminLibraries(w http.ResponseWriter, r *http.Request, st *auth
 		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		return
 	}
-	rows, err := st.db.Query(`select l.public_id,l.name,l.source,l.root_path,l.enabled,
-		(select count(*) from item i where i.library_id=l.id and i.deleted_at=0) as items
-		from library l order by l.id`)
-	if err != nil {
-		writeJSON(w, 200, map[string]any{"ok": true, "libraries": []any{}})
-		return
-	}
-	defer rows.Close()
+	_ = st
 	out := []map[string]any{}
-	for rows.Next() {
-		var pid, name, source, root string
-		var enabled int
-		var items int64
-		if rows.Scan(&pid, &name, &source, &root, &enabled, &items) == nil {
-			out = append(out, map[string]any{"public_id": pid, "name": name, "source": source, "root_path": root, "enabled": enabled != 0, "items": items})
-		}
+	for _, ref := range s.catalogLibraryRefs(true) {
+		out = append(out, map[string]any{"public_id": ref.PublicID, "name": ref.Name, "source": ref.Source, "root_path": ref.RootPath, "enabled": ref.Enabled, "items": ref.Items})
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "libraries": out})
 }

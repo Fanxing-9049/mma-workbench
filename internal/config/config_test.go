@@ -107,3 +107,41 @@ func TestDefaultsAreSanitized(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadDefaultsStateDBAndRejectsSharedFile(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "mma.yaml")
+	if err := os.WriteFile(cfgPath, []byte("storage:\n  data_dir: data\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, _, err := Load(Options{Path: cfgPath, Cwd: dir, AppDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, "data", "mma_state.db")
+	if f.Storage.StateDB != want {
+		t.Fatalf("state_db = %q, want %q", f.Storage.StateDB, want)
+	}
+	if f.Storage.StateDB == f.Storage.CatalogDB {
+		t.Fatalf("state_db must not equal catalog_db: %q", f.Storage.StateDB)
+	}
+}
+
+func TestValidateRejectsBadPortAndSharedDB(t *testing.T) {
+	f := Default()
+	f.Server.Port = "70000"
+	if err := f.Validate(); err == nil || !strings.Contains(err.Error(), "port") {
+		t.Fatalf("bad port err = %v", err)
+	}
+	f = Default()
+	f.Storage.DataDir = "/tmp/mma-test"
+	f.Storage.CatalogDB = "/tmp/mma-test/x.db"
+	f.Storage.StateDB = "/tmp/mma-test/x.db"
+	if err := f.Validate(); err == nil || !strings.Contains(err.Error(), "state_db") {
+		t.Fatalf("shared db err = %v", err)
+	}
+	f.Storage.StateDB = "/tmp/mma-test/state.db"
+	if err := f.Validate(); err != nil {
+		t.Fatalf("valid config rejected: %v", err)
+	}
+}

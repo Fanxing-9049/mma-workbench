@@ -47,7 +47,10 @@ type Storage struct {
 	DataDir   string `yaml:"data_dir"`
 	IndexDB   string `yaml:"index_db"`
 	CatalogDB string `yaml:"catalog_db"`
-	Progress  string `yaml:"progress"`
+	// StateDB holds durable state (users, sessions, audit, webhook delivery).
+	// It must never be the same file as CatalogDB, which is a rebuildable index.
+	StateDB  string `yaml:"state_db"`
+	Progress string `yaml:"progress"`
 }
 
 type Paths struct {
@@ -200,6 +203,9 @@ func ApplyEnv(f *File) {
 	if v, ok := envSet("MMA_CATALOG_DB"); ok {
 		f.Storage.CatalogDB = v
 	}
+	if v, ok := envSet("MMA_STATE_DB"); ok {
+		f.Storage.StateDB = v
+	}
 	if v, ok := envSet("MMA_PROGRESS"); ok {
 		f.Storage.Progress = v
 	}
@@ -331,6 +337,10 @@ func Resolve(f *File, baseDir string) {
 	if f.Storage.CatalogDB == "" {
 		f.Storage.CatalogDB = filepath.Join(f.Storage.DataDir, "mma_catalog.db")
 	}
+	f.Storage.StateDB = resolve(f.Storage.StateDB)
+	if f.Storage.StateDB == "" {
+		f.Storage.StateDB = filepath.Join(f.Storage.DataDir, "mma_state.db")
+	}
 	if f.Storage.Progress == "" {
 		f.Storage.Progress = filepath.Join(f.Storage.DataDir, "progress.json")
 	} else {
@@ -452,10 +462,33 @@ func Load(opts Options) (File, string, error) {
 		baseDir = filepath.Dir(path)
 	}
 	Resolve(&f, baseDir)
+	if err := f.Validate(); err != nil {
+		return File{}, "", fmt.Errorf("配置校验失败: %w", err)
+	}
 	if path == "" {
 		path = filepath.Join(cwd, "mma.yaml")
 	}
 	return f, path, nil
+}
+
+// Validate checks the resolved configuration for values that would break
+// startup or silently mix durable state with the rebuildable catalog index.
+func (f *File) Validate() error {
+	port := PortInt(f.Server.Port, 0)
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("server.port 必须在 1-65535 之间，当前为 %q", f.Server.Port)
+	}
+	if strings.TrimSpace(f.Storage.DataDir) == "" {
+		return fmt.Errorf("storage.data_dir 不能为空")
+	}
+	if f.Storage.CatalogDB != "" && f.Storage.StateDB != "" &&
+		filepath.Clean(f.Storage.CatalogDB) == filepath.Clean(f.Storage.StateDB) {
+		return fmt.Errorf("storage.state_db 不能与 storage.catalog_db 指向同一文件: %s", f.Storage.CatalogDB)
+	}
+	if strings.TrimSpace(f.Server.Host) == "" {
+		return fmt.Errorf("server.host 不能为空")
+	}
+	return nil
 }
 
 // InitSample writes a commented example config. It refuses to overwrite an existing file.
@@ -500,6 +533,7 @@ storage:
   data_dir: .
   index_db: ./mma_index.db
   catalog_db: ./mma_catalog.db
+  state_db: ./mma_state.db
   progress: ./progress.json
 
 paths:
