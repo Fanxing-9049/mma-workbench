@@ -158,8 +158,9 @@ type AuthUser struct {
 	RoleName    string          `json:"role_name"`
 	IsOwner     bool            `json:"is_owner"`
 	IsAdmin     bool            `json:"is_admin"`
-	Enabled     bool            `json:"enabled"`
-	MaxDevices  int             `json:"max_devices"`
+	Enabled      bool            `json:"enabled"`
+	MaxDevices   int             `json:"max_devices"`
+	MustChangePW bool            `json:"must_change_pw"`
 	Permissions map[string]bool `json:"permissions"`
 }
 
@@ -432,7 +433,7 @@ func (s *Server) userByID(db *sql.DB, id string) (*AuthUser, error) {
 	if db == nil || id == "" {
 		return nil, sql.ErrNoRows
 	}
-	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
+	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw
 		from users u left join role r on r.id=u.role_id where u.id=?`, id)
 	return scanAuthUser(db, row)
 }
@@ -441,7 +442,7 @@ func (s *Server) userByUsername(db *sql.DB, name string) (*AuthUser, string, err
 	if db == nil || strings.TrimSpace(name) == "" {
 		return nil, "", sql.ErrNoRows
 	}
-	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.pw_hash
+	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw,u.pw_hash
 		from users u left join role r on r.id=u.role_id where u.username=? collate nocase`, strings.TrimSpace(name))
 	var hash string
 	u, err := scanAuthUserWithExtra(db, row, &hash)
@@ -456,16 +457,17 @@ func scanAuthUserWithExtra(db *sql.DB, row *sql.Row, hash *string) (*AuthUser, e
 	var u AuthUser
 	var roleName sql.NullString
 	var isAdmin, enabled, isOwner int
-	var maxDevices int
+	var maxDevices, mustChange int
 	var err error
 	if hash != nil {
-		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner, hash)
+		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner, &mustChange, hash)
 	} else {
-		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner)
+		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner, &mustChange)
 	}
 	if err != nil {
 		return nil, err
 	}
+	u.MustChangePW = mustChange != 0
 	u.RoleName = roleName.String
 	u.IsAdmin = isAdmin != 0
 	u.Enabled = enabled != 0
@@ -570,7 +572,7 @@ func (s *Server) sessionUser(r *http.Request) *AuthUser {
 	}
 	now := time.Now().Unix()
 	hash := sessionHash(c.Value)
-	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
+	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw
 		from session_token t join users u on u.id=t.user_id left join role r on r.id=u.role_id
 		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, hash, now)
 	u, err := scanAuthUser(st.db, row)
@@ -732,7 +734,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   int(sessionTTL / time.Second),
 	})
 	s.audit(r, u, "login", "user", u.ID, "web login")
-	writeJSON(w, 200, map[string]any{"ok": true, "user": u.Username, "id": u.ID, "role": u.RoleID, "is_owner": u.IsOwner})
+	writeJSON(w, 200, map[string]any{"ok": true, "user": u.Username, "id": u.ID, "role": u.RoleID, "is_owner": u.IsOwner, "must_change_pw": u.MustChangePW})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -745,14 +747,92 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	writeJSON(w, 200, map[string]any{
 		"ok": true, "auth": true, "user": u.Username, "id": u.ID, "display_name": u.DisplayName,
 		"role": u.RoleID, "role_name": u.RoleName, "is_owner": u.IsOwner, "is_admin": u.IsAdmin,
+		"must_change_pw": u.MustChangePW,
 		"permissions": u.PermissionList(), "libraries": s.accessibleLibraryNames(u),
 	})
 }
 
+// handleChangePW lets the signed-in user change their own password
+// (POST /api/me/password {"old": "...", "new": "..."}).
+func (s *Server) handleChangePW(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	u := s.sessionUser(r)
+	if u == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
+		return
+	}
+	st := s.ensureAuthStore()
+	if st == nil || st.db == nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "error": "state db unavailable"})
+		return
+	}
+	body, tooBig := readBody(r, 4096)
+	if tooBig {
+		writeJSON(w, 413, map[string]any{"ok": false, "error": "too large"})
+		return
+	}
+	req, ok := parseJSONBody(body)
+	if !ok {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "bad request"})
+		return
+	}
+	oldPW := pyStr(req["old"])
+	newPW := pyStr(req["new"])
+	if newPW == "" {
+		newPW = pyStr(req["new_password"])
+	}
+	if oldPW == "" || len(newPW) < 8 {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "新密码至少 8 位"})
+		return
+	}
+	if newPW == oldPW {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "新密码不能与旧密码相同"})
+		return
+	}
+	var hash string
+	if err := st.db.QueryRow(`select pw_hash from users where id=?`, u.ID).Scan(&hash); err != nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "error": "lookup failed"})
+		return
+	}
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(oldPW)) != nil {
+		time.Sleep(150 * time.Millisecond)
+		s.audit(r, u, "change_pw_failed", "user", u.ID, "bad old password")
+		writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "原密码错误"})
+		return
+	}
+	nh, err := bcrypt.GenerateFromPassword([]byte(newPW), bcryptCost)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "error": "hash failed"})
+		return
+	}
+	now := time.Now().Unix()
+	_, _ = st.db.Exec(`update users set pw_hash=?,must_change_pw=0,updated_at=? where id=?`, string(nh), now, u.ID)
+	// Keep the current session, revoke every other one.
+	curHash := ""
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		curHash = sessionHash(c.Value)
+	}
+	if curHash != "" {
+		_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0 and token_hash<>?`, now, u.ID, curHash)
+	} else {
+		_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0`, now, u.ID)
+	}
+	s.audit(r, u, "change_pw", "user", u.ID, "")
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
 	u := s.sessionUser(r)
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
 		if st := s.ensureAuthStore(); st != nil && st.db != nil {
@@ -828,6 +908,12 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			u := s.sessionUser(r)
 			if u == nil {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
+				return
+			}
+			// Users flagged must_change_pw can only read their profile, change
+			// the password, or log out until they do.
+			if u.MustChangePW && p != "/api/me" && p != "/api/me/password" && p != "/api/logout" {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "must_change_pw", "must_change_pw": true})
 				return
 			}
 			if perm := s.routePermission(r); perm != "" && !u.Can(perm) {

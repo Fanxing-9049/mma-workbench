@@ -126,7 +126,7 @@ func (s *Server) embyUserByToken(tok string) *AuthUser {
 	}
 	now := time.Now().Unix()
 	hash := sessionHash(tok)
-	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner
+	row := st.db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw
 		from session_token t join users u on u.id=t.user_id left join role r on r.id=u.role_id
 		where t.token_hash=? and t.revoked_at=0 and t.expires_at>? and u.enabled=1 limit 1`, hash, now)
 	u, err := scanAuthUser(st.db, row)

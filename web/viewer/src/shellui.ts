@@ -20,6 +20,11 @@ import { $ } from "../../shared/src/index";
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.ok) throw new Error(d.error || "用户名或密码错误");
+      if (d.must_change_pw) {
+        const { changePasswordPrompt } = await import("../../shared/src/index");
+        const ok = await changePasswordPrompt("首次登录需要修改密码");
+        if (!ok) { if (btn) btn.disabled = false; return; }
+      }
       location.reload();
     } catch (ex) {
       if (err){ err.textContent = ex.message || "用户名或密码错误"; err.classList.add("show"); }

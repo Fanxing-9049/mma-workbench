@@ -170,6 +170,97 @@ func TestAuthLoginSessionPersistLogout(t *testing.T) {
 	}
 }
 
+func TestMustChangePWFlow(t *testing.T) {
+	dir := t.TempDir()
+	s := newAuthServer(t, dir)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	login := func(pass string) (*http.Cookie, map[string]any) {
+		resp, err := http.Post(ts.URL+"/api/login", "application/json", bytes.NewReader([]byte(`{"user":"admin","pass":"`+pass+`"}`)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		for _, c := range resp.Cookies() {
+			if c.Name == authCookieName {
+				return c, out
+			}
+		}
+		return nil, out
+	}
+	cookie, out := login("secret-pass")
+	if cookie == nil || out["ok"] != true {
+		t.Fatalf("initial login failed: %v", out)
+	}
+	// Flag the owner as must_change_pw.
+	st := s.ensureAuthStore()
+	if _, err := st.db.Exec(`update users set must_change_pw=1 where username='admin'`); err != nil {
+		t.Fatal(err)
+	}
+	// Regular API calls are blocked until the password is changed.
+	req, _ := http.NewRequest("GET", ts.URL+"/api/capabilities", nil)
+	req.AddCookie(cookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var blocked map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&blocked)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || blocked["error"] != "must_change_pw" {
+		t.Fatalf("must_change_pw gate = %d %v", resp.StatusCode, blocked)
+	}
+	// /api/me still works and reports the flag.
+	req, _ = http.NewRequest("GET", ts.URL+"/api/me", nil)
+	req.AddCookie(cookie)
+	resp, _ = http.DefaultClient.Do(req)
+	var me map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&me)
+	resp.Body.Close()
+	if me["must_change_pw"] != true {
+		t.Fatalf("me must_change_pw = %v", me)
+	}
+	// Wrong old password is rejected.
+	post := func(p string) int {
+		req, _ := http.NewRequest("POST", ts.URL+"/api/me/password", strings.NewReader(p))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(cookie)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if code := post(`{"old":"wrong","new":"newpass-123"}`); code != http.StatusUnauthorized {
+		t.Fatalf("bad old password = %d", code)
+	}
+	if code := post(`{"old":"secret-pass","new":"short"}`); code != 400 {
+		t.Fatalf("short new password = %d", code)
+	}
+	if code := post(`{"old":"secret-pass","new":"newpass-123"}`); code != 200 {
+		t.Fatalf("change password = %d", code)
+	}
+	// Gate lifted, old password dead, new one works.
+	req, _ = http.NewRequest("GET", ts.URL+"/api/capabilities", nil)
+	req.AddCookie(cookie)
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("capabilities after change = %d", resp.StatusCode)
+	}
+	if c, _ := login("secret-pass"); c != nil {
+		t.Fatalf("old password still logs in")
+	}
+	c2, out2 := login("newpass-123")
+	if c2 == nil || out2["must_change_pw"] != false {
+		t.Fatalf("new password login = %v", out2)
+	}
+}
+
 func TestAuthDisabledAllowsAPI(t *testing.T) {
 	dir := t.TempDir()
 	cfg := Config{

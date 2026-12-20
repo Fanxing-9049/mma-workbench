@@ -1113,6 +1113,8 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleLogin(w, r)
 	case "/api/logout":
 		s.handleLogout(w, r)
+	case "/api/me/password":
+		s.handleChangePW(w, r)
 	case "/api/libs":
 		s.handleLibsPost(w, r)
 	case "/api/features":
