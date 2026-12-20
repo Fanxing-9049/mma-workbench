@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"mma/internal/catalog"
 	"mma/internal/store"
 	"net/http"
 	"path/filepath"
@@ -55,9 +56,7 @@ type Catalog struct {
 	scannedDirs  int64
 	scannedItems int64
 
-	itemsCacheMu sync.Mutex
-	itemsCache   map[string]catalogItemsCacheEntry
-	itemsGen     uint64
+	q *catalog.Reader
 
 	watchMu      sync.Mutex
 	watchEnabled bool
@@ -72,11 +71,6 @@ type Catalog struct {
 	watchAddMu   sync.Mutex
 }
 
-type catalogItemsCacheEntry struct {
-	at  time.Time
-	val map[string]any
-}
-
 // ensureCatalog opens the catalog database once. It returns nil when catalog
 // support is disabled in configuration.
 func (s *Server) ensureCatalog() *Catalog {
@@ -88,7 +82,6 @@ func (s *Server) ensureCatalog() *Catalog {
 			started:      time.Now(),
 			ready:        make(chan struct{}),
 			libIDs:       map[string]int64{},
-			itemsCache:   map[string]catalogItemsCacheEntry{},
 			watchEnabled: s.cfg.CatalogWatch,
 			watchFailed:  map[string]string{},
 		}
@@ -106,6 +99,7 @@ func (s *Server) ensureCatalog() *Catalog {
 			close(c.ready)
 			return
 		}
+		c.q = catalog.NewReader(db, func(row map[string]any) map[string]any { return c.catalogItemMap(row) })
 		if _, err := db.Exec(catalogSchemaBase); err != nil {
 			log.Printf("[catalog] schema failed: %v", err)
 			db.Close()
@@ -558,13 +552,10 @@ func (c *Catalog) cleanupDeletedMedia() {
 }
 
 func (c *Catalog) invalidateItemsCache() {
-	if c == nil {
+	if c == nil || c.q == nil {
 		return
 	}
-	c.itemsCacheMu.Lock()
-	c.itemsCache = map[string]catalogItemsCacheEntry{}
-	c.itemsGen++
-	c.itemsCacheMu.Unlock()
+	c.q.Invalidate()
 }
 
 func (c *Catalog) status() map[string]any {
@@ -726,105 +717,10 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 }
 
 func (c *Catalog) items(lib, filter, term string, page, size int, allowed map[string]bool) map[string]any {
-	if page < 1 {
-		page = 1
+	if c == nil || c.q == nil {
+		return map[string]any{"total": int64(0), "page": page, "size": size, "items": []map[string]any{}, "sid": ""}
 	}
-	if size < 1 {
-		size = 24
-	}
-	if size > 60 {
-		size = 60
-	}
-	allowedKey := "*"
-	if allowed != nil {
-		names := make([]string, 0, len(allowed))
-		for n := range allowed {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		allowedKey = strings.Join(names, ",")
-	}
-	key := fmt.Sprintf("%s|%s|%s|%d|%d|%s", lib, filter, term, page, size, allowedKey)
-	c.itemsCacheMu.Lock()
-	if hit, ok := c.itemsCache[key]; ok && time.Since(hit.at) < 30*time.Second {
-		c.itemsCacheMu.Unlock()
-		return hit.val
-	}
-	itemsGenSnapshot := c.itemsGen
-	c.itemsCacheMu.Unlock()
-	where := []string{"i.deleted_at=0", "l.enabled=1"}
-	args := []any{}
-	ftsFrom := "item i join library l on l.id=i.library_id"
-	if lib != "" {
-		where = append(where, "l.name=?")
-		args = append(args, lib)
-	}
-	where, args = appendAllowedLibFilter(where, args, "l.name", allowed)
-	switch filter {
-	case "any":
-		where = append(where, "(i.has_poster=0 or i.has_overview=0)")
-	case "overview":
-		where = append(where, "i.has_overview=0")
-	case "poster":
-		where = append(where, "i.has_poster=0")
-	}
-	if term != "" {
-		if len([]rune(term)) >= 3 {
-			q := `"` + strings.ReplaceAll(term, `"`, "") + `"`
-			// CROSS JOIN forces FTS5 to drive the query. Without it SQLite
-			// scans every item and probes item_fts per row, which turns a
-			// no-library search into tens of seconds on a 170k-item catalog.
-			ftsFrom = "item_fts f cross join item i on i.id=f.rowid cross join library l on l.id=i.library_id"
-			where = append(where, "f.item_fts match ?")
-			args = append(args, q)
-		} else {
-			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
-			where = append(where, "(i.title like ? or i.num like ?)")
-			args = append(args, like, like)
-		}
-	}
-	wq := strings.Join(where, " and ")
-	var total int64
-	_ = c.db.QueryRow("select count(*) from "+ftsFrom+" where "+wq, args...).Scan(&total)
-	args2 := append(append([]any{}, args...), size, (page-1)*size)
-	rows := c.queryMaps(`select i.*, l.name as lib,
-		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
-	// One aggregate query for the whole page instead of two queries per row.
-	counts := map[int64][2]int{}
-	if len(rows) > 0 {
-		ids := make([]any, 0, len(rows))
-		ph := make([]string, 0, len(rows))
-		for _, r := range rows {
-			id, _ := mapInt64(r, "id")
-			ids = append(ids, id)
-			ph = append(ph, "?")
-		}
-		for _, cr := range c.queryMaps("select item_id, count(*) as mc, coalesce(sum(case when episode_no>0 then 1 else 0 end),0) as ec from media_file where item_id in ("+strings.Join(ph, ",")+") group by item_id", ids...) {
-			counts[mapInt64Must(cr, "item_id")] = [2]int{int(mapInt64Must(cr, "mc")), int(mapInt64Must(cr, "ec"))}
-		}
-	}
-	items := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		it := c.catalogItemMap(r)
-		id, _ := mapInt64(r, "id")
-		cc := counts[id]
-		mc, ec := cc[0], cc[1]
-		it["media_count"] = mc
-		it["episode_count"] = ec
-		it["is_series"] = mc > 0 && ec > 0
-		items = append(items, it)
-	}
-	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
-	c.itemsCacheMu.Lock()
-	if c.itemsGen == itemsGenSnapshot {
-		if len(c.itemsCache) > 80 {
-			c.itemsCache = map[string]catalogItemsCacheEntry{}
-		}
-		c.itemsCache[key] = catalogItemsCacheEntry{at: time.Now(), val: out}
-	}
-	c.itemsCacheMu.Unlock()
-	return out
+	return c.q.Items(lib, filter, term, page, size, allowed)
 }
 
 func (c *Catalog) overview() map[string]any {

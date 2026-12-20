@@ -249,3 +249,11 @@ web/
 - 测试：`internal/catalog/query_test.go`（HashID 稳定性、QueryMaps+Map 取值、允许库过滤三态）。
 - 全量测试通过（server 60.3s），`go vet` 干净。
 - 下一批候选：Emby 列表缓存按 Server 归位 / 单写队列，或继续拆 `internal/catalog` 的 items 查询与缓存。
+
+
+## 16. 阶段 2 第九批：items 查询与结果缓存迁入 `internal/catalog.Reader`
+
+- `internal/catalog/items.go`：`Reader`（db + 30s 结果缓存 + generation 防陈旧回填 + 行装饰回调）、`NewReader(db, decorate)`、`Items(lib, filter, term, page, size, allowed)`、`Invalidate()`；FTS/短词 LIKE、CROSS JOIN 提示、单页聚合计数逻辑原样保留。
+- `server`：`Catalog` 去掉 `itemsCacheMu/itemsCache/itemsGen/catalogItemsCacheEntry`，换成 `q *catalog.Reader`；`ensureCatalog` 打开库后创建 Reader，decorate 传 `c.catalogItemMap`（MDC 状态合并在 server 侧不变）；`items()` 与 `invalidateItemsCache()` 变转发。
+- 测试：`internal/catalog/items_test.go` `TestReaderItemsCachesAndInvalidates`（缓存命中返回旧 total，Invalidate 后看到新行）。
+- 全量测试通过（server 54.5s），`go vet` 干净。
