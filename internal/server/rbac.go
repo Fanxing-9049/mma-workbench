@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"mma/internal/auth"
 )
 
 const (
@@ -553,10 +554,7 @@ func scanAuthUserWithExtra(db *sql.DB, row *sql.Row, hash *string) (*AuthUser, e
 	return &u, nil
 }
 
-func sessionHash(tok string) string {
-	sum := sha256.Sum256([]byte(tok))
-	return hex.EncodeToString(sum[:])
-}
+func sessionHash(tok string) string { return auth.HashToken(tok) }
 
 // touchSession throttles session last_seen_at writes to at most once per minute
 // per token. Updating on every request caused avoidable SQLite write contention.

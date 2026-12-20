@@ -208,3 +208,13 @@ web/
 - `server/logging.go` 的 `writeErr` 改为转发 `httpapi.WriteErr`，删掉未使用的 `errText`。
 - 测试：`internal/httpapi/httpapi_test.go`（`TestWrapSetsRequestIDAndHeaders`、`TestWriteJSONRawAndErr`）；server 全量测试通过（50.1s），`go vet` 干净。
 - 下一批拆分候选：`internal/auth`（会话/登录限流/RBAC 存储边界）→ `internal/store`（SQLite 打开与迁移）→ `internal/catalog`。
+
+
+## 12. 阶段 2 第五批：抽出 `internal/auth`（令牌 + 登录限流）
+
+- 新包 `internal/auth`：
+  - `token.go`：`CookieName`、`NewSessionToken()`、`HashToken(tok)`（sha256 hex）。
+  - `limiter.go`：`Limiter` 零值可用（自带 mutex 与惰性 map）、`ClientIP(r)`、`Key(r, username)`、`Blocked/Failed/Succeeded`；阈值常量 `LoginMaxFails/LoginWindow/LoginBlockTime`；仅信任来自 loopback 代理的 X-Forwarded-For/X-Real-IP 语义原样保留。
+- `server`：`Server.loginMu`/`loginFails` 换成值字段 `loginLimit auth.Limiter`（Server 字面量构造的测试无需初始化）；`loginlimit.go` 只保留请求适配、审计和 429 响应；`auth.go` 的 `authCookieName`/`newSessionToken`、`rbac.go` 的 `sessionHash` 改为转发 `internal/auth`。
+- 测试：`internal/auth/auth_test.go`（`TestLimiterBlocksAfterMaxFails`、`TestClientIPTrustsLoopbackProxyOnly`、`TestTokenRoundTrip`）；server 全量测试通过（48.4s），`go vet` 干净。
+- 下一批拆分候选：`internal/store`（SQLite 打开/迁移/状态库路径）或 `internal/catalog`（扫描与查询）；或者先做单写队列 + Emby 缓存归位。

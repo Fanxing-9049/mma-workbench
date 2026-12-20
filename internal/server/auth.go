@@ -1,19 +1,10 @@
 package server
 
-import (
-	"crypto/rand"
-	"encoding/hex"
-)
+import "mma/internal/auth"
 
-const authCookieName = "mma_session"
+const authCookieName = auth.CookieName
 
-func newSessionToken() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
+func newSessionToken() (string, error) { return auth.NewSessionToken() }
 
 const loginPageHTML = `<!doctype html>
 <html lang="zh-CN">

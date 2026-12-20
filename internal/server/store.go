@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"mma/internal/auth"
+
 	_ "modernc.org/sqlite"
 )
 
@@ -73,8 +75,7 @@ type Server struct {
 	// allowLoopbackProxy is only set by tests (fake upstream on 127.0.0.1).
 	allowLoopbackProxy bool
 
-	loginMu    sync.Mutex
-	loginFails map[string]*loginAttempt
+	loginLimit auth.Limiter
 
 	sessionSeenMu sync.Mutex
 	sessionSeen   map[string]int64
