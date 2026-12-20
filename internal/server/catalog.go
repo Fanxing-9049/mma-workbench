@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS media_file(
   episode_no INTEGER DEFAULT 0,
   is_primary INTEGER DEFAULT 0,
   has_sub INTEGER DEFAULT 0,
+  strm_url TEXT DEFAULT '',
   UNIQUE(item_id, rel_path)
 );
 CREATE INDEX IF NOT EXISTS idx_cat_file_item ON media_file(item_id);
@@ -345,6 +346,7 @@ func (s *Server) StartCatalog() {
 	go func() {
 		<-c.ready
 		s.prewarmMdcItemIndex()
+		s.backfillStrmURLs()
 	}()
 }
 

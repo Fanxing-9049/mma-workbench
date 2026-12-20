@@ -116,6 +116,12 @@ func (s *Server) systemConfigPayload() map[string]any {
 
 func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
+		// Internal paths, DB locations and TG settings are only for users that
+		// may change system settings; other viewers get an empty payload.
+		if u := currentAuthUser(r); u != nil && !u.Can(permSystemSettings) {
+			writeJSON(w, 200, map[string]any{"restricted": true})
+			return
+		}
 		writeJSON(w, 200, s.systemConfigPayload())
 		return
 	}

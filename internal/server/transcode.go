@@ -16,6 +16,26 @@ import (
 	"time"
 )
 
+// maxConcurrentFFmpeg bounds simultaneous ffmpeg jobs (web transcode + Emby
+// transcode/HLS) so a single viewer cannot exhaust the host CPU.
+const maxConcurrentFFmpeg = 2
+
+// acquireFFmpegSlot returns a release func, or ok=false when all slots are busy.
+func (s *Server) acquireFFmpegSlot() (func(), bool) {
+	s.transcodeMu.Lock()
+	if s.transcodeSem == nil {
+		s.transcodeSem = make(chan struct{}, maxConcurrentFFmpeg)
+	}
+	sem := s.transcodeSem
+	s.transcodeMu.Unlock()
+	select {
+	case sem <- struct{}{}:
+		return func() { <-sem }, true
+	default:
+		return nil, false
+	}
+}
+
 type codecInfo struct {
 	vcodec string
 	acodec string
@@ -175,6 +195,12 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 404, map[string]any{"error": err.Error()})
 		return
 	}
+	release, ok := s.acquireFFmpegSlot()
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "服务器繁忙，请稍后再试"})
+		return
+	}
+	defer release()
 	start, _ := strconv.ParseFloat(r.URL.Query().Get("start"), 64)
 	args := []string{"-hide_banner", "-loglevel", "error"}
 	if start > 0 {

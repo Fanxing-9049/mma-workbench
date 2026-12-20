@@ -506,6 +506,21 @@ func (s *Server) disksInfo() []map[string]any {
 	return out
 }
 
+// disksInfoPublic strips filesystem paths for unprivileged viewers.
+func (s *Server) disksInfoPublic() []map[string]any {
+	out := []map[string]any{}
+	for _, d := range s.disksInfo() {
+		m := map[string]any{"name": d["name"]}
+		for _, k := range []string{"total", "used", "free", "error"} {
+			if v, ok := d[k]; ok {
+				m[k] = v
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
 // ---- MDC config.json (sanitized) ----
 
 var secretKeyRe = regexp.MustCompile(`(?i)(key|token|secret|password|cookie)`)

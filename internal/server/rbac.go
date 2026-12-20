@@ -523,9 +523,36 @@ func (s *Server) createSession(db *sql.DB, u *AuthUser, kind, deviceID, deviceNa
 	if err != nil {
 		return "", err
 	}
-	now := time.Now().Unix()
+	now := time.Now()
+	nowUnix := now.Unix()
+	// Housekeeping: drop sessions that expired long ago or were revoked a while back.
+	_, _ = db.Exec(`delete from session_token where expires_at<? or (revoked_at>0 and revoked_at<?)`,
+		now.Add(-30*24*time.Hour).Unix(), now.Add(-7*24*time.Hour).Unix())
+	// Enforce users.max_devices: evict the least recently used sessions so a
+	// new login always succeeds while the active count stays within the limit.
+	if u != nil && !u.IsOwner && u.MaxDevices > 0 {
+		var active int
+		_ = db.QueryRow(`select count(*) from session_token where user_id=? and revoked_at=0 and expires_at>?`, u.ID, nowUnix).Scan(&active)
+		excess := active - u.MaxDevices + 1
+		if excess > 0 {
+			rows, qerr := db.Query(`select token_hash from session_token where user_id=? and revoked_at=0 and expires_at>? order by last_seen_at asc, created_at asc limit ?`, u.ID, nowUnix, excess)
+			if qerr == nil {
+				var hashes []string
+				for rows.Next() {
+					var h string
+					if rows.Scan(&h) == nil {
+						hashes = append(hashes, h)
+					}
+				}
+				rows.Close()
+				for _, h := range hashes {
+					_, _ = db.Exec(`update session_token set revoked_at=? where token_hash=? and revoked_at=0`, nowUnix, h)
+				}
+			}
+		}
+	}
 	_, err = db.Exec(`insert into session_token(token_hash,user_id,kind,device_id,device_name,client,created_at,last_seen_at,expires_at,revoked_at)
-		values(?,?,?,?,?,?,?,?,?,0)`, sessionHash(tok), u.ID, kind, deviceID, deviceName, client, now, now, time.Now().Add(sessionTTL).Unix())
+		values(?,?,?,?,?,?,?,?,?,0)`, sessionHash(tok), u.ID, kind, deviceID, deviceName, client, nowUnix, nowUnix, now.Add(sessionTTL).Unix())
 	if err != nil {
 		return "", err
 	}
@@ -570,10 +597,7 @@ func (s *Server) audit(r *http.Request, u *AuthUser, action, targetType, targetI
 	if u != nil {
 		uid = u.ID
 	}
-	ip := strings.TrimSpace(r.RemoteAddr)
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		ip = strings.TrimSpace(strings.Split(xff, ",")[0])
-	}
+	ip := loginClientIP(r)
 	_, _ = st.db.Exec(`insert into audit_log(user_id,action,target_type,target_id,detail,ip,user_agent,created_at)
 		values(?,?,?,?,?,?,?,?)`, uid, action, targetType, targetID, detail, ip, r.UserAgent(), time.Now().Unix())
 }
@@ -612,6 +636,8 @@ func (s *Server) routePermission(r *http.Request) string {
 		return permLibraryView
 	case "/api/logs", "/api/notify/log":
 		return permLogsView
+	case "/api/disks":
+		return permMetadataEdit
 	case "/api/system-config", "/api/config", "/api/features":
 		if m == http.MethodGet {
 			return permLibraryView
@@ -631,7 +657,7 @@ func (s *Server) routePermission(r *http.Request) string {
 		"/api/home/lib_latest", "/api/home/mdc_latest", "/api/emby/items", "/api/emby/detail",
 		"/api/emby/image", "/api/emby/poster", "/api/emby/playlist", "/api/emby/shots",
 		"/api/emby/shot", "/api/emby/actor", "/api/emby/overview",
-		"/api/lib/items", "/api/lib/poster", "/api/capabilities", "/api/disks",
+		"/api/lib/items", "/api/lib/poster", "/api/capabilities",
 		"/api/notifications", "/api/avatar", "/img", "/api/events", "/api/catalog/status",
 		"/api/catalog/watch/status", "/api/stats", "/api/tasks", "/api/ids", "/api/actresses":
 		return permLibraryView
@@ -798,7 +824,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			}
 			next.ServeHTTP(w, r)
 			return
-		case strings.HasPrefix(p, "/api/"):
+		case strings.HasPrefix(p, "/api/"), p == "/img":
 			u := s.sessionUser(r)
 			if u == nil {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
@@ -958,18 +984,114 @@ func (s *Server) libraryOfStrmURL(u string) string {
 	if u == "" {
 		return ""
 	}
+	return s.strmURLIndex()[u]
+}
+
+// strmURLIndex maps every .strm URL in enabled libraries to its library name.
+// URLs are stored in media_file.strm_url during catalog scans, so the index is
+// built from SQL instead of reading thousands of .strm files from disk.
+func (s *Server) strmURLIndex() map[string]string {
+	now := time.Now()
+	s.strmIdxMu.Lock()
+	if s.strmIdx != nil && now.Sub(s.strmIdxAt) < 60*time.Second {
+		m := s.strmIdx
+		s.strmIdxMu.Unlock()
+		return m
+	}
+	s.strmIdxMu.Unlock()
 	c := s.catUsable()
 	if c == nil {
-		return ""
+		return nil
 	}
-	rows := c.queryMaps(`select mf.host_path, l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
-		where l.enabled=1 and mf.host_path like '%.strm'`)
+	rows := c.queryMaps(`select mf.strm_url as u, l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
+		where l.enabled=1 and i.deleted_at=0 and coalesce(mf.strm_url,'')<>''`)
+	m := make(map[string]string, len(rows))
 	for _, r := range rows {
-		if readStrm(mapStr(r, "host_path")) == u {
-			return mapStr(r, "lib")
+		if v := mapStr(r, "u"); v != "" {
+			if _, ok := m[v]; !ok {
+				m[v] = mapStr(r, "lib")
+			}
 		}
 	}
-	return ""
+	if len(m) == 0 {
+		// Legacy databases not yet backfilled: read the .strm files once and
+		// persist the URLs in the background so later calls are SQL-only.
+		legacy := c.queryMaps(`select mf.host_path, l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
+			where l.enabled=1 and mf.host_path like '%.strm'`)
+		for _, r := range legacy {
+			if v := readStrm(mapStr(r, "host_path")); v != "" {
+				if _, ok := m[v]; !ok {
+					m[v] = mapStr(r, "lib")
+				}
+			}
+		}
+		go s.backfillStrmURLs()
+	}
+	s.strmIdxMu.Lock()
+	s.strmIdx = m
+	s.strmIdxAt = now
+	s.strmIdxMu.Unlock()
+	return m
+}
+
+// backfillStrmURLs fills media_file.strm_url for rows created before the
+// column existed. Runs at most once per process.
+func (s *Server) backfillStrmURLs() {
+	s.strmIdxMu.Lock()
+	if s.strmBackfilling {
+		s.strmIdxMu.Unlock()
+		return
+	}
+	s.strmBackfilling = true
+	s.strmIdxMu.Unlock()
+	defer func() {
+		s.strmIdxMu.Lock()
+		s.strmBackfilling = false
+		s.strmIdxMu.Unlock()
+	}()
+	c := s.catUsable()
+	if c == nil || c.db == nil {
+		return
+	}
+	rows := c.queryMaps(`select id, host_path from media_file where kind='strm' and coalesce(strm_url,'')=''`)
+	for _, r := range rows {
+		u := readStrm(mapStr(r, "host_path"))
+		if u == "" {
+			continue
+		}
+		_, _ = c.db.Exec(`update media_file set strm_url=? where id=?`, u, mapInt64Must(r, "id"))
+	}
+	s.strmIdxMu.Lock()
+	s.strmIdxAt = time.Time{}
+	s.strmIdxMu.Unlock()
+}
+
+// folderStrmURLAllowed checks cached folder-library scan entries for a .strm
+// file whose URL equals u. The URL set is cached so requests never read files.
+func (s *Server) folderStrmURLAllowed(u string) bool {
+	s.folderStrmMu.Lock()
+	defer s.folderStrmMu.Unlock()
+	if s.folderStrmSet == nil || time.Since(s.folderStrmAt) > 60*time.Second {
+		s.libScanMu.Lock()
+		var paths []string
+		for _, e := range s.libScan {
+			for _, it := range e.items {
+				if strings.HasSuffix(strings.ToLower(it.Path), ".strm") {
+					paths = append(paths, it.Path)
+				}
+			}
+		}
+		s.libScanMu.Unlock()
+		set := make(map[string]bool, len(paths))
+		for _, p := range paths {
+			if v := readStrm(p); v != "" {
+				set[v] = true
+			}
+		}
+		s.folderStrmSet = set
+		s.folderStrmAt = time.Now()
+	}
+	return s.folderStrmSet[u]
 }
 
 func (s *Server) denyLibraryAccess(w http.ResponseWriter, r *http.Request, lib string, play bool) bool {
@@ -1290,6 +1412,8 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
 		if err == nil {
 			_, _ = st.db.Exec(`update users set pw_hash=?, updated_at=? where id=?`, string(hash), now, target.ID)
+			// A password change must invalidate existing sessions.
+			_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0`, now, target.ID)
 		}
 	}
 	if enabled == 0 {

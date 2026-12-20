@@ -54,7 +54,14 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
 		}
 	})
-	return s.authMiddleware(h)
+	// Security headers go on every response, including authMiddleware's own
+	// 401/login-page replies that never reach the inner handler.
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		s.authMiddleware(h).ServeHTTP(w, r)
+	})
 }
 
 // ---- response helpers ----
@@ -841,10 +848,25 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	privileged := true
+	if u := currentAuthUser(r); u != nil && !u.Can(permMetadataEdit) {
+		privileged = false
+	}
 	if !s.mdcEnabled() {
-		writeJSON(w, 200, map[string]any{
+		out := map[string]any{
 			"config": map[string]any{}, "disks": s.disksInfo(), "db": nil,
 			"path_map": s.pathMapJSON(), "mdc": false,
+		}
+		if !privileged {
+			out = map[string]any{"config": map[string]any{}, "disks": s.disksInfoPublic(), "db": nil, "path_map": []any{}, "mdc": false}
+		}
+		writeJSON(w, 200, out)
+		return
+	}
+	if !privileged {
+		writeJSON(w, 200, map[string]any{
+			"config": map[string]any{}, "disks": s.disksInfoPublic(), "db": nil,
+			"path_map": []any{}, "mdc": true,
 		})
 		return
 	}
@@ -902,11 +924,20 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	s.serveFile(w, r, hp)
 }
 
+var imgExtAllow = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".webp": true, ".gif": true, ".avif": true,
+}
+
 // handleImg serves an image referenced by a container path (e.g. /img?p=/av1/.../poster.jpg).
 // The mapped path is resolved and checked against the mapped root so ".." and symlinks
-// cannot escape (fixes the path traversal present in the Python version).
+// cannot escape. Only image extensions are served, and catalog paths are gated by the
+// owning library's ACL (other mapped paths need metadata.edit).
 func (s *Server) handleImg(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("p")
+	if p == "" || !imgExtAllow[strings.ToLower(filepath.Ext(p))] {
+		writeText(w, 404, "not found")
+		return
+	}
 	hp, root, ok := s.hostPathRoot(p)
 	if !ok || hp == "" {
 		writeText(w, 404, "not found")
@@ -917,6 +948,17 @@ func (s *Server) handleImg(w http.ResponseWriter, r *http.Request) {
 	if !isWithin(rr, rp) || !fileExists(rp) {
 		writeText(w, 404, "not found")
 		return
+	}
+	if u := currentAuthUser(r); u != nil && !u.IsAdmin && !u.IsOwner {
+		if lib := s.libraryOfHostPath(rp); lib != "" {
+			if !s.canViewLibrary(u, lib) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+				return
+			}
+		} else if !u.Can(permMetadataEdit) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+			return
+		}
 	}
 	s.serveFile(w, r, rp)
 }

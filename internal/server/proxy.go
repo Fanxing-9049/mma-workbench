@@ -101,6 +101,39 @@ func (s *Server) cdnOpen(rawURL, rng string) (*http.Response, error) {
 	return s.rawClient.Do(req)
 }
 
+// mediaURLTrustKey marks requests created internally (embyStream) that already
+// passed item ACL checks and must not be re-validated against the strm index.
+type mediaURLTrustKey struct{}
+
+// isPrivateMediaHost reports whether host is a loopback/private/link-local IP
+// literal or localhost. Hostnames are not resolved here to keep proxying fast.
+func isPrivateMediaHost(host string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
+}
+
+// mediaTargetAllowed validates a resolved CDN target URL (after strm302).
+func (s *Server) mediaTargetAllowed(target string) bool {
+	tu, err := url.Parse(target)
+	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Hostname() == "" {
+		return false
+	}
+	if s.cfg.ProxyAllow[tu.Hostname()] {
+		return true
+	}
+	if !s.authEnabled() {
+		return true
+	}
+	return !isPrivateMediaHost(tu.Hostname())
+}
+
 // handleEmbyMedia proxies an upstream media URL (strm302 -> 115 CDN) with Range passthrough.
 func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	up := r.URL.Query().Get("u")
@@ -111,6 +144,28 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(s.cfg.ProxyAllow) > 0 && !s.cfg.ProxyAllow[pu.Hostname()] {
 		writeJSON(w, 400, map[string]any{"error": "host not allowed"})
+		return
+	}
+	trusted, _ := r.Context().Value(mediaURLTrustKey{}).(bool)
+	inStrm := false
+	// SSRF guard: with auth enabled, only URLs that exist in a .strm file of the
+	// catalog (or a folder library scan), or explicitly allow-listed hosts, may
+	// be proxied. Previously any admin-supplied URL was fetched as-is.
+	if s.authEnabled() && !trusted && !s.cfg.ProxyAllow[pu.Hostname()] {
+		if _, ok := s.strmURLIndex()[up]; ok {
+			inStrm = true
+		} else if s.folderStrmURLAllowed(up) {
+			inStrm = true
+		} else {
+			writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
+			return
+		}
+	}
+	// Loopback/private targets are only proxied when they come from a real .strm
+	// entry (LAN strm302 servers) or are explicitly allow-listed; internal
+	// embyStream calls are trusted and bypass this.
+	if !trusted && !s.cfg.ProxyAllow[pu.Hostname()] && !inStrm && isPrivateMediaHost(pu.Hostname()) && !s.allowLoopbackProxy {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
 		return
 	}
 	if u := currentAuthUser(r); u != nil && !u.IsAdmin && !u.IsOwner {
@@ -124,6 +179,9 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	var resp *http.Response
 	if strings.Contains(pu.Path, "/api/strm302/") {
 		loc := s.strm302LocationCached(up, false, 20*time.Second)
+		if loc != "" && !s.mediaTargetAllowed(loc) {
+			loc = ""
+		}
 		target := loc
 		if target == "" {
 			target = up
@@ -133,6 +191,9 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			loc = s.strm302LocationCached(up, true, 20*time.Second)
+			if loc != "" && !s.mediaTargetAllowed(loc) {
+				loc = ""
+			}
 			target = loc
 			if target == "" {
 				target = up
@@ -143,7 +204,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		resp, err = s.cdnOpen(up, rng)
 	}
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeJSON(w, 500, map[string]any{"error": "upstream error"})
 		return
 	}
 	defer resp.Body.Close()

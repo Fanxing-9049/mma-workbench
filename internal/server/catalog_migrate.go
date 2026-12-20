@@ -90,6 +90,7 @@ func ensureCatalogV2Schema(db *sql.DB) error {
 		{"item", "episode_no", "INTEGER DEFAULT 0"},
 		{"media_file", "season_no", "INTEGER DEFAULT 0"},
 		{"media_file", "episode_no", "INTEGER DEFAULT 0"},
+		{"media_file", "strm_url", "TEXT DEFAULT ''"},
 	}
 	for _, c := range cols {
 		if err := catalogAddColumn(db, c.table, c.col, c.decl); err != nil {

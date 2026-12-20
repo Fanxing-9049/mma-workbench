@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
@@ -168,15 +169,27 @@ func (s *Server) embyUserDTO(u *AuthUser) map[string]any {
 
 func embyCORS(w http.ResponseWriter, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
+	allowed := false
 	if origin != "" {
-		w.Header().Set("Access-Control-Allow-Origin", origin)
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Vary", "Origin")
+		// Only same-origin pages and the native emby-local://app shell may read
+		// credentialed responses. Reflecting arbitrary origins allowed any site
+		// to read API responses with the emby token cookie attached.
+		allowed = origin == "emby-local://app" ||
+			origin == "http://"+r.Host || origin == "https://"+r.Host
+		if allowed {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Private-Network", "true")
+		}
 	}
-	w.Header().Set("Access-Control-Allow-Private-Network", "true")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, HEAD")
 	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Emby-Token, X-Emby-Authorization, X-MediaBrowser-Token, X-Emby-Api-Key, Authorization, Range")
 	if r.Method == http.MethodOptions {
+		if origin != "" && !allowed {
+			w.WriteHeader(http.StatusForbidden)
+			return true
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return true
 	}
@@ -641,6 +654,12 @@ func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order strin
 		where = append(where, "coalesce(m.ec,0)>0")
 	}
 	if order == "" {
+		order = "i.sort_title, i.id"
+	}
+	// Whitelist ORDER BY: the clause is concatenated into SQL.
+	switch order {
+	case "i.sort_title, i.id", "i.date_created desc, i.id desc":
+	default:
 		order = "i.sort_title, i.id"
 	}
 	q := `select i.id,i.public_id,i.title,i.sort_title,i.num,i.year,i.premiere_date,i.overview,i.genres,i.has_poster,i.poster_ver,i.rel_dir,i.series_key,i.season_no,i.nfo_mtime,
@@ -1818,7 +1837,7 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 			writeJSON(w, 404, map[string]any{"error": "empty strm"})
 			return
 		}
-		r2 := r.Clone(r.Context())
+		r2 := r.Clone(context.WithValue(r.Context(), mediaURLTrustKey{}, true))
 		r2.URL = &url.URL{Path: "/api/emby/media", RawQuery: url.Values{"u": {u}}.Encode()}
 		s.handleEmbyMedia(w, r2)
 		return
@@ -1865,6 +1884,12 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 	if isURL {
 		args = append(args, "-user_agent", cdnUA, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
 	}
+	release, ok := s.acquireFFmpegSlot()
+	if !ok {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "服务器繁忙，请稍后再试"})
+		return
+	}
+	defer release()
 	args = append(args, "-i", input,
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
@@ -2168,14 +2193,21 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 		"-start_number", strconv.Itoa(idx),
 		"-hls_flags", "temp_file",
 		filepath.Join(dir, "index.m3u8"))
+	release, slotOK := s.acquireFFmpegSlot()
+	if !slotOK {
+		_ = os.RemoveAll(dir)
+		return nil
+	}
 	cmd := exec.Command(ffmpegBin(), args...)
 	if err := cmd.Start(); err != nil {
+		release()
 		_ = os.RemoveAll(dir)
 		return nil
 	}
 	sess := &hlsSession{dir: dir, startIdx: idx, lastIdx: idx, cmd: cmd, done: make(chan struct{}), lastUsed: now}
 	go func() {
 		_ = cmd.Wait()
+		release()
 		close(sess.done)
 	}()
 	s.hlsSessions[hp] = sess

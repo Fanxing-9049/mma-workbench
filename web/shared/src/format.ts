@@ -1,5 +1,5 @@
 export const esc = (s: unknown): string =>
-  String(s == null ? "" : s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+  String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
 
 export const fmtDur = (d: number | null | undefined): string =>
   d == null ? "" : (d >= 60 ? (d / 60).toFixed(1) + "m" : d.toFixed(1) + "s");

@@ -133,12 +133,13 @@ func TestStrm302LocationCachedEviction(t *testing.T) {
 	}
 }
 
-func TestEmbyMediaProxyUpstreamFailure(t *testing.T) {
+func TestEmbyMediaProxyBlocksLoopback(t *testing.T) {
 	e := newTestEnv(t, true)
-	// unreachable upstream -> 500 JSON error (headers not yet sent)
+	e.srv.allowLoopbackProxy = false
+	// loopback/private targets are refused outright (SSRF guard)
 	code, r := e.getJSON("/api/emby/media?u=" + pyQuote("http://127.0.0.1:1/nope", ""))
-	if code != 500 || r["error"] == nil {
-		t.Fatalf("unreachable proxy: %d %v", code, r)
+	if code != 403 || r["error"] == nil {
+		t.Fatalf("loopback proxy: %d %v", code, r)
 	}
 }
 

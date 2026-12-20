@@ -65,6 +65,9 @@ type Server struct {
 	cfgStore *configStore
 	prog     *progressStore
 
+	// allowLoopbackProxy is only set by tests (fake upstream on 127.0.0.1).
+	allowLoopbackProxy bool
+
 	loginMu    sync.Mutex
 	loginFails map[string]*loginAttempt
 
@@ -145,6 +148,19 @@ type Server struct {
 
 	cdnMu  sync.Mutex
 	cdnLoc map[string]*cdnEntry
+
+	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
+	strmIdxMu        sync.Mutex
+	strmIdx          map[string]string
+	strmIdxAt        time.Time
+	strmBackfilling  bool
+	folderStrmMu     sync.Mutex
+	folderStrmSet    map[string]bool
+	folderStrmAt     time.Time
+
+	// transcodeSem bounds concurrent ffmpeg processes (transcode + HLS).
+	transcodeMu  sync.Mutex
+	transcodeSem chan struct{}
 
 	hlsMu       sync.Mutex
 	hlsSessions map[string]*hlsSession

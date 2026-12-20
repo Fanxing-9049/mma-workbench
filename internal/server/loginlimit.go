@@ -25,10 +25,22 @@ type loginAttempt struct {
 
 func loginClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
+	if err != nil || host == "" {
+		host = strings.TrimSpace(r.RemoteAddr)
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	// Only trust X-Forwarded-For from a local reverse proxy; direct clients
+	// cannot spoof the IP used for login throttling or audit logs.
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
+				return first
+			}
+		}
+		if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {
+			return rip
+		}
+	}
+	return host
 }
 
 func loginKey(r *http.Request, username string) string {

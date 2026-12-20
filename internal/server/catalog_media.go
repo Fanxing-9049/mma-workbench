@@ -1358,7 +1358,7 @@ func (s *Server) handleCatalogSubtitle(w http.ResponseWriter, r *http.Request) {
 	}
 	rows := s.catQueryMaps("select s.rel_path, mf.host_path from subtitle s join media_file mf on mf.id=s.media_file_id where mf.item_id=(select id from item where public_id=?) and s.rel_path=? limit 1", pub, file)
 	if len(rows) == 0 && fid > 0 {
-		rows = s.catQueryMaps("select s.rel_path, mf.host_path from subtitle s join media_file mf on mf.id=s.media_file_id where s.media_file_id=? and s.rel_path=? limit 1", fid, file)
+		rows = s.catQueryMaps("select s.rel_path, mf.host_path from subtitle s join media_file mf on mf.id=s.media_file_id where s.media_file_id=? and s.rel_path=? and mf.item_id=(select id from item where public_id=?) limit 1", fid, file, pub)
 	}
 	if len(rows) == 0 {
 		writeText(w, 404, "not found")

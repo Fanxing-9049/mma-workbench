@@ -338,6 +338,7 @@ func newTestEnv(t *testing.T, mdcEnabled bool) *testEnv {
 		ProxyAllow: map[string]bool{}, NoEmby: false,
 	}
 	s := New(cfg)
+	s.allowLoopbackProxy = true
 	s.ResolveFeatures()
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() {
