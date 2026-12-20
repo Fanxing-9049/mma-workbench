@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1152,6 +1153,12 @@ func (s *Server) strmURLIndex() map[string]string {
 			}
 		}
 		go s.backfillStrmURLs()
+	} else {
+		var missing int
+		_ = c.db.QueryRow(`select count(*) from media_file where kind='strm' and coalesce(strm_url,'')=''`).Scan(&missing)
+		if missing > 0 {
+			go s.backfillStrmURLs()
+		}
 	}
 	s.strmIdxMu.Lock()
 	s.strmIdx = m
@@ -1179,17 +1186,50 @@ func (s *Server) backfillStrmURLs() {
 	if c == nil || c.db == nil {
 		return
 	}
+	start := time.Now()
 	rows := c.queryMaps(`select id, host_path from media_file where kind='strm' and coalesce(strm_url,'')=''`)
-	for _, r := range rows {
-		u := readStrm(mapStr(r, "host_path"))
-		if u == "" {
+	if len(rows) == 0 {
+		return
+	}
+	filled, failed := 0, 0
+	const batchSize = 500
+	for startIdx := 0; startIdx < len(rows); startIdx += batchSize {
+		end := startIdx + batchSize
+		if end > len(rows) {
+			end = len(rows)
+		}
+		tx, err := c.db.Begin()
+		if err != nil {
+			log.Printf("[catalog] strm backfill begin: %v", err)
+			return
+		}
+		updates := 0
+		for _, r := range rows[startIdx:end] {
+			u := readStrm(mapStr(r, "host_path"))
+			if u == "" {
+				failed++
+				continue
+			}
+			if _, e := tx.Exec(`update media_file set strm_url=? where id=?`, u, mapInt64Must(r, "id")); e != nil {
+				failed++
+				continue
+			}
+			updates++
+			filled++
+		}
+		if updates == 0 {
+			_ = tx.Rollback()
 			continue
 		}
-		_, _ = c.db.Exec(`update media_file set strm_url=? where id=?`, u, mapInt64Must(r, "id"))
+		if e := tx.Commit(); e != nil {
+			log.Printf("[catalog] strm backfill commit: %v", e)
+			return
+		}
 	}
 	s.strmIdxMu.Lock()
 	s.strmIdxAt = time.Time{}
 	s.strmIdxMu.Unlock()
+	log.Printf("[catalog] strm backfill: %d filled, %d skipped in %s", filled, failed, time.Since(start).Round(time.Millisecond))
 }
 
 // folderStrmURLAllowed checks cached folder-library scan entries for a .strm

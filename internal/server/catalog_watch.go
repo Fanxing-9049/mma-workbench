@@ -197,12 +197,16 @@ func (c *Catalog) watchLoop(cw *catalogWatcher) {
 	defer tk.Stop()
 	flush := func() {
 		now := time.Now()
+		due := []string{}
 		for p, at := range pending {
 			if now.Sub(at) < 350*time.Millisecond {
 				continue
 			}
 			delete(pending, p)
-			c.processWatchPath(cw, p)
+			due = append(due, p)
+		}
+		if len(due) > 0 {
+			c.processWatchPaths(cw, due)
 		}
 	}
 	for {
@@ -268,42 +272,92 @@ func (c *Catalog) libForPath(p string) (Library, string, bool) {
 	return best, bestRoot, true
 }
 
-func (c *Catalog) processWatchPath(cw *catalogWatcher, p string) {
-	lib, root, ok := c.libForPath(p)
-	if !ok {
-		return
-	}
-	base := filepath.Base(p)
-	if p != root && (strings.HasPrefix(base, ".") || isCatalogExtraDir(base)) {
-		return
-	}
-	st, err := os.Stat(p)
-	if err == nil && st.IsDir() {
-		c.scanFolder(lib, p, true)
-		return
-	}
-	// A file event only matters for media, NFO, artwork and subtitle files.
-	low := strings.ToLower(base)
-	relevant := hasVideoExt(low) || strings.HasSuffix(low, ".nfo") || isSubtitleFile(low) ||
-		strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".webp")
-	parent := filepath.Dir(p)
-	if err != nil {
-		// Removed path: a removed directory must soft-delete its subtree; a
-		// removed media/NFO/subtitle file reindexes its parent.
-		if relevant && (parent == root || strings.HasPrefix(parent, root+string(filepath.Separator))) {
-			c.scanFolder(lib, parent, true)
-		} else {
-			c.scanFolder(lib, p, true)
+// watchTargets maps a batch of fsnotify paths to the directories that need a
+// rescan. Events are coalesced per directory (a folder that receives 500 new
+// files is rescanned once, not 500 times) and descendants covered by an
+// ancestor target are dropped.
+func (c *Catalog) watchTargets(paths []string) []string {
+	dirs := map[string]bool{}
+	addDir := func(p string) {
+		if p != "" {
+			dirs[filepath.Clean(p)] = true
 		}
-		return
 	}
-	if !relevant {
-		return
+	for _, raw := range paths {
+		p := filepath.Clean(raw)
+		_, root, ok := c.libForPath(p)
+		if !ok {
+			continue
+		}
+		base := filepath.Base(p)
+		if p != root && (strings.HasPrefix(base, ".") || isCatalogExtraDir(base)) {
+			continue
+		}
+		st, err := os.Stat(p)
+		if err == nil && st.IsDir() {
+			addDir(p)
+			continue
+		}
+		low := strings.ToLower(base)
+		relevant := hasVideoExt(low) || strings.HasSuffix(low, ".nfo") || isSubtitleFile(low) ||
+			strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".webp")
+		parent := filepath.Dir(p)
+		if err != nil {
+			// Removed path: a removed directory soft-deletes its subtree; a
+			// removed media/NFO/subtitle file reindexes its parent.
+			if relevant && (parent == root || strings.HasPrefix(parent, root+string(filepath.Separator))) {
+				addDir(parent)
+			} else {
+				addDir(p)
+			}
+			continue
+		}
+		if !relevant {
+			continue
+		}
+		if parent != root && !strings.HasPrefix(parent, root+string(filepath.Separator)) {
+			continue
+		}
+		addDir(parent)
 	}
-	if !strings.HasPrefix(parent, root) && parent != root {
-		return
+	if len(dirs) == 0 {
+		return nil
 	}
-	c.scanFolder(lib, parent, true)
+	list := make([]string, 0, len(dirs))
+	for d := range dirs {
+		list = append(list, d)
+	}
+	sort.Strings(list)
+	out := make([]string, 0, len(list))
+	for _, d := range list {
+		covered := false
+		for up := filepath.Dir(d); ; up = filepath.Dir(up) {
+			if up == d {
+				break
+			}
+			if dirs[up] {
+				covered = true
+				break
+			}
+			if up == filepath.Dir(up) {
+				break
+			}
+		}
+		if !covered {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (c *Catalog) processWatchPaths(cw *catalogWatcher, paths []string) {
+	for _, dir := range c.watchTargets(paths) {
+		lib, _, ok := c.libForPath(dir)
+		if !ok {
+			continue
+		}
+		c.scanFolder(lib, dir, true)
+	}
 }
 
 func (c *Catalog) watchStatus() map[string]any {

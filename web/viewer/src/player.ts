@@ -55,6 +55,8 @@ initControls({
   getCUR: () => CUR,
   getRATE: () => RATE,
   setRATE: (n) => { RATE = n; },
+  getENG: () => ENG,
+  getLAST_POS: () => LAST_POS,
 });
 initFullscreen();
 

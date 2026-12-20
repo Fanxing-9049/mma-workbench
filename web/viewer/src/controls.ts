@@ -6,12 +6,15 @@ import { closeDetail, openDetail, openFolderDetail } from "./detail";
 import { bindExt, closeExt } from "./ext";
 import { enterPlayerFullscreen } from "./fullscreen";
 import { closePlayer } from "./playlist";
+import { mountEngine, transcodeURL } from "./engine";
 
 interface ControlsDeps {
   getPLAYER: () => any;
   getCUR: () => any;
   getRATE: () => number;
   setRATE: (n: number) => void;
+  getENG?: () => string;
+  getLAST_POS?: () => number;
 }
 
 let deps: ControlsDeps;
@@ -65,4 +68,14 @@ export function bindPlayer(): void {
     toast("倍速 " + next + "×");
   };
   if ($("aEmby")) $("aEmby").onclick = () => { const a = $("pdetail"); if (a && a.href) window.open(a.href, "_blank"); };
+  if ($("aRetry")) $("aRetry").onclick = () => {
+    const PLAYER = deps.getPLAYER();
+    if (!PLAYER || !PLAYER.src) return;
+    const pos = Number(deps.getLAST_POS ? deps.getLAST_POS() : 0) || 0;
+    const m = Object.assign({}, PLAYER, { __transcoding: !!PLAYER.__transcoding });
+    const src = m.__transcoding ? transcodeURL(m, pos) : PLAYER.src;
+    toast("重新加载…");
+    mountEngine(deps.getENG ? deps.getENG() : "artplayer", src, pos, m);
+    if (PLAYER.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
+  };
 }

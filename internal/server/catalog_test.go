@@ -281,3 +281,186 @@ func TestAddLibraryWithWatcherScansOnlyNewLibrary(t *testing.T) {
 	_, items := getJSON(t, srv, "/api/emby/items?lib="+pyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
 	t.Fatalf("new library was not scanned: %#v", items)
 }
+
+func TestCatalogWatchTargetsCoalesce(t *testing.T) {
+	srv, libRoot := setupCatalogTestServer(t, false)
+	c := srv.ensureCatalog()
+	show := filepath.Join(libRoot, "测试剧集A")
+	// A burst of file events in one folder collapses to a single rescan.
+	targets := c.watchTargets([]string{
+		filepath.Join(show, "S01E01.mp4"),
+		filepath.Join(show, "S01E02.mkv"),
+		filepath.Join(show, "poster.jpg"),
+		filepath.Join(show, "S01E01.zh.srt"),
+		filepath.Join(show, "tvshow.nfo"),
+		filepath.Join(show, "S01E03.mp4"),
+	})
+	if len(targets) != 1 || targets[0] != show {
+		t.Fatalf("watchTargets = %#v, want [%s]", targets, show)
+	}
+	// A descendant target is pruned when its ancestor directory is also due.
+	sub := filepath.Join(show, "Season 1")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	targets = c.watchTargets([]string{show, filepath.Join(sub, "S01E04.mp4")})
+	if len(targets) != 1 || targets[0] != show {
+		t.Fatalf("watchTargets ancestor prune = %#v", targets)
+	}
+	// Irrelevant files and paths outside libraries are ignored.
+	writeTestFile(t, filepath.Join(show, "notes.txt"), "notes")
+	if got := c.watchTargets([]string{filepath.Join(show, "notes.txt")}); len(got) != 0 {
+		t.Fatalf("non-media file produced targets: %#v", got)
+	}
+	if got := c.watchTargets([]string{filepath.Join(t.TempDir(), "x.mp4")}); len(got) != 0 {
+		t.Fatalf("outside path produced targets: %#v", got)
+	}
+	// Processing a batch indexes the folder once and keeps all files.
+	writeTestFile(t, filepath.Join(show, "S01E05.mkv"), "video-five")
+	c.processWatchPaths(nil, []string{filepath.Join(show, "S01E05.mkv"), filepath.Join(show, "S01E05.mkv")})
+	var n int
+	if err := c.db.QueryRow("select count(*) from media_file where host_path like '%S01E05.mkv'").Scan(&n); err != nil || n != 1 {
+		t.Fatalf("S01E05 rows = %d (err %v)", n, err)
+	}
+}
+
+func TestBackfillStrmURLsBatched(t *testing.T) {
+	srv, libRoot := setupCatalogTestServer(t, false)
+	c := srv.ensureCatalog()
+	dir := filepath.Join(libRoot, "批量剧")
+	for i := 0; i < 600; i++ {
+		writeTestFile(t, filepath.Join(dir, fmt.Sprintf("S01E%03d.strm", i+1)), fmt.Sprintf("http://example.invalid/v/%d\n", i))
+	}
+	lib := srv.getLibraries()[0]
+	c.scanFolder(lib, dir, true)
+	if _, err := c.db.Exec("update media_file set strm_url='' where kind='strm'"); err != nil {
+		t.Fatal(err)
+	}
+	srv.backfillStrmURLs()
+	var missing int
+	if err := c.db.QueryRow("select count(*) from media_file where kind='strm' and coalesce(strm_url,'')=''").Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 0 {
+		t.Fatalf("strm_url still empty for %d rows", missing)
+	}
+	var u string
+	if err := c.db.QueryRow("select strm_url from media_file where host_path like '%S01E001.strm'").Scan(&u); err != nil || u != "http://example.invalid/v/0" {
+		t.Fatalf("backfilled url = %q (err %v)", u, err)
+	}
+	// strmURLIndex reads from SQL after the backfill.
+	if libName := srv.libraryOfStrmURL("http://example.invalid/v/599"); libName != "测试库" {
+		t.Fatalf("libraryOfStrmURL = %q", libName)
+	}
+}
+
+func TestCatalogLargeLibraryScanBaseline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skip large scan baseline in -short")
+	}
+	srv, libRoot := setupCatalogTestServer(t, false)
+	c := srv.ensureCatalog()
+	const shows = 300
+	const eps = 4
+	root := filepath.Join(libRoot, "大库基准")
+	for i := 0; i < shows; i++ {
+		showDir := filepath.Join(root, fmt.Sprintf("剧集%04d", i))
+		writeTestFile(t, filepath.Join(showDir, "tvshow.nfo"), fmt.Sprintf("<tvshow><title>剧集%04d</title><year>2024</year></tvshow>", i))
+		for e := 1; e <= eps; e++ {
+			writeTestFile(t, filepath.Join(showDir, fmt.Sprintf("S01E%02d.mp4", e)), "x")
+		}
+	}
+	lib := srv.getLibraries()[0]
+	start := time.Now()
+	c.scanLibrary(lib, true)
+	dur := time.Since(start)
+	var items, files int
+	_ = c.db.QueryRow("select count(*) from item i join library l on l.id=i.library_id where l.name=? and i.deleted_at=0", lib.Name).Scan(&items)
+	_ = c.db.QueryRow("select count(*) from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id where l.name=?", lib.Name).Scan(&files)
+	if items < shows || files < shows*eps {
+		t.Fatalf("scan indexed items=%d files=%d, want >= %d/%d", items, files, shows, shows*eps)
+	}
+	t.Logf("scan baseline: %d shows / %d episodes -> items=%d files=%d in %s", shows, shows*eps, items, files, dur.Round(time.Millisecond))
+	if dur > 90*time.Second {
+		t.Fatalf("large scan too slow: %s", dur)
+	}
+}
+
+func TestEmbyActionSingleEpisodeFileID(t *testing.T) {
+	srv, _ := setupCatalogTestServer(t, false)
+	c := srv.ensureCatalog()
+	var itemID int64
+	var pub string
+	if err := c.db.QueryRow(`select id, public_id from item where title='测试剧集A'`).Scan(&itemID, &pub); err != nil {
+		t.Fatal(err)
+	}
+	var f1, f2 int64
+	if err := c.db.QueryRow(`select id from media_file where item_id=? and host_path like '%S01E01.mp4'`, itemID).Scan(&f1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.db.QueryRow(`select id from media_file where item_id=? and host_path like '%S01E02.mkv'`, itemID).Scan(&f2); err != nil {
+		t.Fatal(err)
+	}
+	const u = "u_ep"
+	playedOf := func(fid int64) int {
+		var p int
+		_ = c.db.QueryRow(`select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?`, itemID, fid, u).Scan(&p)
+		return p
+	}
+	itemPlayed := func() int {
+		var p int
+		_ = c.db.QueryRow(`select coalesce(played,0) from item_user where item_id=? and user_key=?`, itemID, u).Scan(&p)
+		return p
+	}
+	// Mark only episode 1 played: episode 2 and the series item stay unplayed.
+	if !srv.catalogAction(pub, "played", f1, u) {
+		t.Fatal("catalogAction played f1 returned false")
+	}
+	if playedOf(f1) != 1 || playedOf(f2) != 0 || itemPlayed() != 0 {
+		t.Fatalf("after f1: played f1=%d f2=%d item=%d", playedOf(f1), playedOf(f2), itemPlayed())
+	}
+	// Mark episode 2 too: series item becomes played.
+	if !srv.catalogAction(pub, "played", f2, u) {
+		t.Fatal("catalogAction played f2 returned false")
+	}
+	if playedOf(f1) != 1 || playedOf(f2) != 1 || itemPlayed() != 1 {
+		t.Fatalf("after f2: played f1=%d f2=%d item=%d", playedOf(f1), playedOf(f2), itemPlayed())
+	}
+	// Unplay episode 1: series item drops back to unplayed, episode 2 stays played.
+	if !srv.catalogAction(pub, "unplayed", f1, u) {
+		t.Fatal("catalogAction unplayed f1 returned false")
+	}
+	if playedOf(f1) != 0 || playedOf(f2) != 1 || itemPlayed() != 0 {
+		t.Fatalf("after unplayed f1: played f1=%d f2=%d item=%d", playedOf(f1), playedOf(f2), itemPlayed())
+	}
+	// Unknown file id must not mark the series item.
+	if srv.catalogAction(pub, "played", 999999, u) {
+		t.Fatal("unknown file_id should return false")
+	}
+	if itemPlayed() != 0 {
+		t.Fatalf("item played after bad file_id = %d", itemPlayed())
+	}
+}
+
+func TestMdcUnlinkedItemState(t *testing.T) {
+	out := map[string]any{"mdc_state": "linked", "mdc_id": 123, "mdc_number": "ABC-001", "mdc_status": 2}
+	applyMdcState(out, true, mdcItemInfo{}, false)
+	if out["mdc_state"] != "unlinked" || out["mdc_id"] != nil || out["mdc_number"] != "" || out["mdc_status"] != nil {
+		t.Fatalf("unlinked state = %#v", out)
+	}
+	if out["mdc_lib"] != true {
+		t.Fatalf("mdc_lib = %v, want true", out["mdc_lib"])
+	}
+	// Non-MDC libraries are marked non_mdc and carry no linkage.
+	out2 := map[string]any{}
+	applyMdcState(out2, false, mdcItemInfo{}, false)
+	if out2["mdc_state"] != "non_mdc" || out2["mdc_lib"] != false || out2["mdc_id"] != nil {
+		t.Fatalf("non_mdc state = %#v", out2)
+	}
+	// Linked item exposes the MDC task fields.
+	out3 := map[string]any{}
+	applyMdcState(out3, true, mdcItemInfo{id: 42, number: "ABC-002", status: 1, stage: 3}, true)
+	if out3["mdc_state"] != "linked" || out3["mdc_id"] != int64(42) || out3["mdc_number"] != "ABC-002" || out3["mdc_stage"] != 3 {
+		t.Fatalf("linked state = %#v", out3)
+	}
+}

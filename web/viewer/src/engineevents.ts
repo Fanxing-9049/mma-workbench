@@ -35,28 +35,37 @@ export function bindEngineEvents(v, meta, transcoded, enginePos, deps, remount){
     sendProgress(true);
     if ($("pautonext") && $("pautonext").checked) deps.playNext();
   });
+  const errText = () => {
+    const code = v && v.error ? v.error.code : 0;
+    const map = { 1: "播放被中断", 2: "网络中断，无法继续加载", 3: "视频解码失败", 4: "浏览器不支持该视频格式或编码" };
+    const msg = map[code] || "未知播放错误";
+    return msg + (code ? "（错误码 " + code + "）" : "");
+  };
   v.addEventListener("error", () => {
     const c = deps.getCUR();
     if (!c || c.video !== v) return;
     const cur = absTime();
     const t = (isFinite(cur) && cur > 1) ? cur : deps.getLAST_POS();
     const p = deps.getPLAYER();
+    const reason = errText();
     if (!transcoded && p){
       const tries = Number(p.__recover || 0);
       if (tries < 1){
         p.__recover = tries + 1;
         p.__recoverFrom = t;
-        toast("播放中断，已从 " + fmtClock(t) + " 继续");
+        toast(reason + "，正在从 " + fmtClock(t) + " 重试");
         remount(deps.getENG(), p.src, t, p);
         return;
       }
       p.__recover = tries + 1;
       p.__recoverFrom = t;
-      toast("当前浏览器不支持该编码，切换 ffmpeg 转码");
+      p.__transcoding = true;
+      toast(reason + "，切换 ffmpeg 转码");
       const m2 = Object.assign({}, meta || {}, { __transcoding: true });
       remount(deps.getENG(), transcodeURL(meta, t), t, m2);
       return;
     }
-    $("pfoot").textContent = "播放出错（编码 " + ((meta && meta.codec) || "未知") + "），可切换播放器或点外部播放";
+    $("pfoot").textContent = "播放出错：" + reason + "（编码 " + ((meta && meta.codec) || "未知") + "），可点「重试」、切换播放器或外部播放";
+    toast("播放出错：" + reason);
   });
 }
