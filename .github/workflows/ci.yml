@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main, refactor/v2]
+  pull_request:
+    branches: [main, refactor/v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Go vet / test / build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: go.sum
+      - name: go vet
+        run: CGO_ENABLED=0 go vet ./...
+      - name: go test
+        run: CGO_ENABLED=0 go test -count=1 ./...
+        env:
+          TMPDIR: /tmp
+      - name: go build
+        run: CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/mma ./cmd/mma
+
+  frontend:
+    name: Web typecheck / build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: npm ci
+        run: npm ci --no-audit --no-fund
+      - name: typecheck + build
+        run: npm run build
+      - name: dist matches committed output
+        run: |
+          cd ..
+          git status --porcelain internal/web/dist
+          if [ -n "$(git status --porcelain internal/web/dist)" ]; then
+            echo "::error::internal/web/dist is stale; run 'cd web && npm run build' and commit the result"
+            git status --short internal/web/dist
+            exit 1
+          fi
