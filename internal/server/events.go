@@ -62,7 +62,7 @@ func (s *Server) sseBroadcast(event string, payload any) {
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		writeJSON(w, 500, map[string]any{"error": "streaming unsupported"})
+		writeErr(w, 500, "streaming unsupported")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")

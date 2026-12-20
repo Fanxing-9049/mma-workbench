@@ -2,15 +2,15 @@ package server
 
 import (
 	"crypto/hmac"
-	"database/sql"
-	"os"
-	"path/filepath"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"

@@ -176,3 +176,16 @@ web/
 - 领域包拆分：`store/catalog/media/emby/mdc/notify/auth/httpapi`（当前仍为单包，`Server` 字段仍偏多）。
 - 统一响应包络（`{"ok":false,"error":...,"code":...}`）与 `slog` 结构化日志。
 - 扫描写队列 / 分批提交 / `context` 贯穿；其余缓存（codecCache、emby 缓存）按需归位。
+
+
+## 9. 阶段 2 第二批：slog 结构化日志 + 统一错误包络
+
+- 新增 `internal/server/logging.go`：
+  - `setupLogging()` 在 `New()` 首行调用，安装进程级 `slog`；`MMA_LOG_FORMAT=json` 输出 JSON 行（默认 text），`MMA_LOG_LEVEL=debug` 降级。
+  - `slogWriter` 接管 stdlib `log` 输出：`[error]`/`[panic]` → Error，`[slow]` → Warn，其余 Info。已有 60 余处 `log.Printf` 无需改动即走 slog；`warnf` 改为 `slog.Warn`。
+  - `writeErr(w, code, msg)` 统一错误体 `{"ok":false,"error":msg}`，保留 `error` 字符串兼容前端。
+  - `routes.go` 的 panic/5xx/慢请求日志改为 `slog.Error/Warn` + 结构化字段（method/path/status/duration_ms/rid）。
+- 机械替换 228 处 `writeJSON(w, code, map[string]any{"error": expr})` 为 `writeErr(w, code, expr)`；其余 54 处多字段错误响应本来就是 `{"ok":false,"error":...}` 形状。
+- 测试：`TestWriteErrEnvelope`、`TestSlogWriterRoutesLevels`（error/slow/plain 映射到 ERROR/WARN/INFO 且输出为 JSON）。
+- 干跑：`MMA_LOG_FORMAT=json` 启动输出 JSON 行（含 version/config/features/listening）。
+- 阶段 2 剩余：领域包拆分、扫描写队列/分批提交/context 贯穿、其余缓存（codecCache、emby 列表缓存）归位。

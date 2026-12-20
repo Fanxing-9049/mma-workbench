@@ -1405,7 +1405,7 @@ func (s *Server) handleCatalogSubtitle(w http.ResponseWriter, r *http.Request) {
 	file := q.Get("file")
 	fidStr := q.Get("fid")
 	if pub == "" || file == "" {
-		writeJSON(w, 400, map[string]any{"error": "missing id or file"})
+		writeErr(w, 400, "missing id or file")
 		return
 	}
 	if s.denyItemAccess(w, r, pub, false) {
@@ -1504,7 +1504,7 @@ func (s *Server) handleCatalogActor(w http.ResponseWriter, r *http.Request) {
 	}
 	it := s.catItemByPublic(pub)
 	if it == nil {
-		writeJSON(w, 404, map[string]any{"error": "item not found"})
+		writeErr(w, 404, "item not found")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"name": "", "actor": "", "url": "", "actors": jsonStrArr(mapStr(it, "actors"))})
@@ -1516,7 +1516,7 @@ func (s *Server) handleCatalogStream(w http.ResponseWriter, r *http.Request) {
 	pub := q.Get("id")
 	ver := q.Get("ver")
 	if pub == "" {
-		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		writeErr(w, 400, "bad id")
 		return
 	}
 	if s.denyItemAccess(w, r, pub, true) {
@@ -1539,12 +1539,12 @@ func (s *Server) handleCatalogStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if hp == "" {
-		writeJSON(w, 404, map[string]any{"error": "item not found"})
+		writeErr(w, 404, "item not found")
 		return
 	}
 	loc := s.srcForHostfile(hp)
 	if loc == "" {
-		writeJSON(w, 404, map[string]any{"error": "no source"})
+		writeErr(w, 404, "no source")
 		return
 	}
 	http.Redirect(w, r, loc, http.StatusFound)

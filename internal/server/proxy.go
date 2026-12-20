@@ -140,11 +140,11 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	up := r.URL.Query().Get("u")
 	pu, err := url.Parse(up)
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") {
-		writeJSON(w, 400, map[string]any{"error": "bad url"})
+		writeErr(w, 400, "bad url")
 		return
 	}
 	if len(s.cfg.ProxyAllow) > 0 && !s.cfg.ProxyAllow[pu.Hostname()] {
-		writeJSON(w, 400, map[string]any{"error": "host not allowed"})
+		writeErr(w, 400, "host not allowed")
 		return
 	}
 	trusted, _ := r.Context().Value(mediaURLTrustKey{}).(bool)
@@ -206,7 +206,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.emit("error", "emby", "emby.upstream_error", "上游媒体请求失败: "+err.Error(), map[string]any{"host": pu.Hostname()})
-		writeJSON(w, 500, map[string]any{"error": "upstream error"})
+		writeErr(w, 500, "upstream error")
 		return
 	}
 	if resp.StatusCode >= 500 {

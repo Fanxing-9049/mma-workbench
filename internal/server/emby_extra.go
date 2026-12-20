@@ -344,12 +344,12 @@ func (s *Server) embySimilar(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	pub, _, ok := embyResolveActionItem(id)
 	if !ok {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	seed := s.embyRowByPublic(pub)
 	if seed == nil {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	if s.denyItemAccess(w, r, pub, false) {
@@ -569,7 +569,7 @@ func (s *Server) embyPersonDetail(w http.ResponseWriter, r *http.Request, id str
 	}
 	name := embyPersonName(id)
 	if name == "" || embyPersonJunk(name) {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	c := s.catUsable()

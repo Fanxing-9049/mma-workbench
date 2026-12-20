@@ -1086,12 +1086,12 @@ func (s *Server) handleCatalogStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCatalogRescan(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	c := s.ensureCatalog()
 	if c == nil || !c.enabled || c.db == nil {
-		writeJSON(w, 400, map[string]any{"error": "catalog disabled"})
+		writeErr(w, 400, "catalog disabled")
 		return
 	}
 	q := r.URL.Query()
@@ -1110,7 +1110,7 @@ func (s *Server) handleCatalogRescan(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCatalogItems(w http.ResponseWriter, r *http.Request) {
 	c := s.ensureCatalog()
 	if c == nil || !c.enabled || c.db == nil {
-		writeJSON(w, 503, map[string]any{"error": "catalog not ready"})
+		writeErr(w, 503, "catalog not ready")
 		return
 	}
 	q := r.URL.Query()
@@ -1135,31 +1135,31 @@ func (s *Server) handleCatalogWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 4096)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	enabled, ok := req["enabled"].(bool)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "missing enabled"})
+		writeErr(w, 400, "missing enabled")
 		return
 	}
 	c := s.ensureCatalog()
 	if c == nil || !c.enabled || c.db == nil {
-		writeJSON(w, 400, map[string]any{"error": "catalog disabled"})
+		writeErr(w, 400, "catalog disabled")
 		return
 	}
 	if err := s.setCatalogWatchSetting(enabled); err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	c.setWatchEnabled(enabled)

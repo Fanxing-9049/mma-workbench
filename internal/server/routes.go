@@ -8,7 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -50,9 +50,9 @@ func (s *Server) Handler() http.Handler {
 		rid := requestIDFromContext(r.Context())
 		defer func() {
 			if rec := recover(); rec != nil {
-				warnf("panic serving %s %s rid=%s: %v", r.Method, r.URL.Path, rid, rec)
+				slog.Error("panic serving request", "method", r.Method, "path", r.URL.Path, "rid", rid, "panic", fmt.Sprint(rec))
 				// best effort: if headers were already sent this is a no-op.
-				writeJSON(w, 500, map[string]any{"error": fmt.Sprint(rec)})
+				writeErr(w, 500, fmt.Sprint(rec))
 			}
 		}()
 		if ep, ok := normalizeEmbyPath(r.URL.Path); ok {
@@ -72,9 +72,9 @@ func (s *Server) Handler() http.Handler {
 				s.handleAdmin(w, r)
 				return
 			}
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 		default:
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 		}
 	})
 	// Security headers go on every response, including authMiddleware's own
@@ -92,10 +92,10 @@ func (s *Server) Handler() http.Handler {
 		s.authMiddleware(h).ServeHTTP(w, r)
 		d := time.Since(start)
 		if sw.status >= 500 {
-			log.Printf("[error] %s %s %d %s rid=%s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond), rid)
+			slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", d.Milliseconds(), "rid", rid)
 		}
 		if d > time.Second {
-			log.Printf("[slow] %s %s %d %s rid=%s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond), rid)
+			slog.Warn("slow request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", d.Milliseconds(), "rid", rid)
 		}
 	})
 }
@@ -375,7 +375,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		b := s.libPosterBytes(q.Get("lib"), q.Get("d"))
 		if b == nil {
-			writeJSON(w, 404, map[string]any{"error": "no poster"})
+			writeErr(w, 404, "no poster")
 			return
 		}
 		writeBytes(w, 200, b, "image/jpeg")
@@ -426,16 +426,16 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/mdc/task":
 		tid := q.Get("id")
 		if !digitIDRe.MatchString(tid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		v, err := s.mdcTask(tid)
 		if err != nil {
 			if se, ok := err.(*statusError); ok {
-				writeJSON(w, 502, map[string]any{"error": fmt.Sprintf("MDC 返回 %d", se.Code)})
+				writeErr(w, 502, fmt.Sprintf("MDC 返回 %d", se.Code))
 				return
 			}
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		writeJSON(w, 200, v)
@@ -446,7 +446,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/playlist":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, false) {
@@ -464,7 +464,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/play":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, true) {
@@ -473,7 +473,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		if s.catUsable() != nil && s.catItemByPublic(iid) != nil {
 			d, err := s.catalogPlay(iid, q.Get("ver"), s.reqUserKey(r))
 			if err != nil {
-				writeJSON(w, 404, map[string]any{"error": err.Error()})
+				writeErr(w, 404, err.Error())
 				return
 			}
 			writeJSON(w, 200, d)
@@ -482,17 +482,17 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		d, err := s.embyPlay(iid, q.Get("ver"))
 		if err != nil {
 			if se, ok := err.(*statusError); ok {
-				writeJSON(w, 502, map[string]any{"error": fmt.Sprintf("Emby 返回 %d", se.Code)})
+				writeErr(w, 502, fmt.Sprintf("Emby 返回 %d", se.Code))
 				return
 			}
-			writeJSON(w, 404, map[string]any{"error": err.Error()})
+			writeErr(w, 404, err.Error())
 			return
 		}
 		writeJSON(w, 200, d)
 	case "/api/emby/detail":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, false) {
@@ -513,7 +513,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/image":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, false) {
@@ -544,7 +544,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/stream":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, true) {
@@ -564,7 +564,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		d, err := s.folderPlay(q.Get("lib"), q.Get("rel"), q.Get("ver"))
 		if err != nil {
-			writeJSON(w, 404, map[string]any{"error": err.Error()})
+			writeErr(w, 404, err.Error())
 			return
 		}
 		writeJSON(w, 200, d)
@@ -584,7 +584,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		b := s.folderFileBytes(q.Get("lib"), q.Get("rel"), q.Get("p"))
 		if b == nil {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		ct := mime.TypeByExtension(filepath.Ext(q.Get("p")))
@@ -601,7 +601,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		size := parseClampedInt(q.Get("size"), 60, 1, 60)
 		d, ok := s.folderLibraryItems(lib, page, size)
 		if !ok {
-			writeJSON(w, 400, map[string]any{"error": "not a folder lib"})
+			writeErr(w, 400, "not a folder lib")
 			return
 		}
 		writeJSON(w, 200, d)
@@ -611,7 +611,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/emby/poster":
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
-			writeJSON(w, 400, map[string]any{"error": "bad id"})
+			writeErr(w, 400, "bad id")
 			return
 		}
 		if s.denyItemAccess(w, r, iid, false) {
@@ -632,14 +632,14 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeBytes(w, 200, b, "image/jpeg")
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
 func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string) {
 	b, err := web.Asset(name)
 	if err != nil {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	ct := "application/octet-stream"
@@ -681,7 +681,7 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveDist(w http.ResponseWriter, r *http.Request, app, rel string) {
 	b, err := web.Dist(app + "/" + rel)
 	if err != nil {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	ct := "application/octet-stream"
@@ -783,7 +783,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	where, args := s.taskWhere(q)
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	var total int64
@@ -791,7 +791,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	rows, err := queryMaps(db, "select "+taskCols+" from task where "+where+" order by id desc limit ? offset ?",
 		append(args, size, (page-1)*size)...)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	items := make([]map[string]any, 0, len(rows))
@@ -807,7 +807,7 @@ func (s *Server) handleIDs(w http.ResponseWriter, r *http.Request) {
 	where, args := s.taskWhere(q)
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	var total int64
@@ -829,12 +829,12 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	st := s.getStats()
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	rows, err := queryMaps(db, "select "+taskCols+" from task order by id desc limit 10")
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	recent := make([]map[string]any, 0, len(rows))
@@ -859,7 +859,7 @@ func (s *Server) handleActresses(w http.ResponseWriter, r *http.Request) {
 	w0 := strings.Join(where, " and ")
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	var total int64
@@ -867,7 +867,7 @@ func (s *Server) handleActresses(w http.ResponseWriter, r *http.Request) {
 	rows, err := queryMaps(db, "select id, canonical_name, work_count, avatar_path from actress_profile where "+w0+
 		" order by work_count desc, id asc limit ? offset ?", append(args, size, (page-1)*size)...)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	items := make([]map[string]any, 0, len(rows))
@@ -906,13 +906,13 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	rows, err := queryMaps(db, "select id, task_id, stage, level, message from log where "+
 		strings.Join(where, " and ")+" order by id desc limit ? offset ?", append(args, size, (page-1)*size)...)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	items := make([]map[string]any, 0, len(rows))
@@ -949,7 +949,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	counts := map[string]int64{}
@@ -975,17 +975,17 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	aid, err := strconv.Atoi(q.Get("id"))
 	if err != nil {
-		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		writeErr(w, 400, "bad id")
 		return
 	}
 	db, err := s.mdcDB()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	rows, err := queryMaps(db, "select avatar_path from actress_profile where id = ?", aid)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	if len(rows) == 0 || mapStr(rows[0], "avatar_path") == "" {
@@ -1070,7 +1070,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, hp string) {
 func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("p")
 	if p == "" {
-		writeJSON(w, 400, map[string]any{"error": "bad path"})
+		writeErr(w, 400, "bad path")
 		return
 	}
 	hp := realPath(p)
@@ -1229,7 +1229,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 	case "/api/gaps/batch/restart":
 		s.handleGapBatchRestart(w, r)
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
@@ -1237,22 +1237,22 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 	oldLibs := s.getLibraries()
 	body, tooBig := readBody(r, 65536)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	raw, exists := req["libraries"]
 	if !exists {
-		writeJSON(w, 400, map[string]any{"error": "missing libraries"})
+		writeErr(w, 400, "missing libraries")
 		return
 	}
 	arr, ok := raw.([]any)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad libraries"})
+		writeErr(w, 400, "bad libraries")
 		return
 	}
 	out := []Library{}
@@ -1270,17 +1270,17 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 			if src == "emby" {
 				hint = "（Emby 库路径必须在 115 媒体库 /Media/115/ 下）"
 			}
-			writeJSON(w, 400, map[string]any{"error": "无效媒体库: " + nm + hint})
+			writeErr(w, 400, "无效媒体库: "+nm+hint)
 			return
 		}
 		if seen[c.Name] {
-			writeJSON(w, 400, map[string]any{"error": "duplicate name: " + c.Name})
+			writeErr(w, 400, "duplicate name: "+c.Name)
 			return
 		}
 		if c.Source != "emby" {
 			rp := s.resolveHostPath(c.Path)
 			if !dirExists(rp) {
-				writeJSON(w, 400, map[string]any{"error": "路径不存在: " + rp})
+				writeErr(w, 400, "路径不存在: "+rp)
 				return
 			}
 		}
@@ -1288,7 +1288,7 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		out = append(out, c)
 	}
 	if !s.saveLibraries(out) {
-		writeJSON(w, 500, map[string]any{"error": "write config failed"})
+		writeErr(w, 500, "write config failed")
 		return
 	}
 	s.embyOVMu.Lock()
@@ -1330,12 +1330,12 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleFeaturesPost(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 4096)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	if v, present := req["mdc"]; present {
@@ -1359,11 +1359,11 @@ func (s *Server) handleFeaturesPost(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 		if errors.Is(err, errBadMdc) {
-			writeJSON(w, 400, map[string]any{"error": "bad mdc value"})
+			writeErr(w, 400, "bad mdc value")
 			return
 		}
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": "write config failed"})
+			writeErr(w, 500, "write config failed")
 			return
 		}
 	}
@@ -1407,22 +1407,22 @@ func parseIDList(req map[string]any) ([]int64, bool) {
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	act := pyStr(req["action"])
 	ids, ok := parseIDList(req)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	if len(ids) == 0 {
-		writeJSON(w, 400, map[string]any{"error": "no ids"})
+		writeErr(w, 400, "no ids")
 		return
 	}
 	switch act {
@@ -1489,25 +1489,25 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, status, map[string]any{"results": out, "failed": bad})
 	default:
-		writeJSON(w, 400, map[string]any{"error": "unknown action"})
+		writeErr(w, 400, "unknown action")
 	}
 }
 
 func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	act := pyStr(req["action"])
 	iid := pyStr(req["id"])
 	if !hexIDRe.MatchString(iid) {
-		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		writeErr(w, 400, "bad id")
 		return
 	}
 	if s.denyItemAccess(w, r, iid, false) {
@@ -1528,17 +1528,17 @@ func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 65536)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	iid := pyStr(req["id"])
 	if !hexIDRe.MatchString(iid) {
-		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		writeErr(w, 400, "bad id")
 		return
 	}
 	if s.denyItemAccess(w, r, iid, true) {

@@ -230,7 +230,7 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		return
 	case epL == "/system/ping":
 		if r.Method != http.MethodGet && r.Method != http.MethodPost {
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 			return
 		}
 		writeText(w, 200, "Emby Server")
@@ -261,7 +261,7 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	case epL == "/sessions" || strings.HasPrefix(epL, "/sessions?"):
 		if !s.embyRequireAuth(w, r) {
@@ -298,7 +298,7 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		return
 	case strings.HasPrefix(epL, "/sessions/capabilities"):
 		if r.Method != http.MethodPost && r.Method != http.MethodGet {
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -319,7 +319,7 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		s.embyShowsRoute(w, r, ep[len("/Shows/"):])
 		return
 	}
-	writeJSON(w, 404, map[string]any{"error": "not found"})
+	writeErr(w, 404, "not found")
 }
 
 func (s *Server) embySystemInfo(w http.ResponseWriter, r *http.Request) {
@@ -332,12 +332,12 @@ func (s *Server) embySystemInfo(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 8192)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	username, pw := "", ""
@@ -371,7 +371,7 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 	}
 	st := s.ensureAuthStore()
 	if st == nil || st.db == nil {
-		writeJSON(w, 500, map[string]any{"error": "state db unavailable"})
+		writeErr(w, 500, "state db unavailable")
 		return
 	}
 	u, hash, err := s.userByUsername(st.db, username)
@@ -379,14 +379,14 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(150 * time.Millisecond)
 		s.loginFailed(r, username)
 		s.audit(r, nil, "login_failed", "user", strings.TrimSpace(username), "emby unknown or disabled user")
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
+		writeErr(w, http.StatusUnauthorized, "Invalid username or password")
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) != nil {
 		time.Sleep(150 * time.Millisecond)
 		s.loginFailed(r, username)
 		s.audit(r, nil, "login_failed", "user", u.ID, "emby bad password")
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Invalid username or password"})
+		writeErr(w, http.StatusUnauthorized, "Invalid username or password")
 		return
 	}
 	s.loginSucceeded(r, username)
@@ -395,7 +395,7 @@ func (s *Server) embyAuthenticate(w http.ResponseWriter, r *http.Request) {
 	client := catFirst(r.Header.Get("X-Emby-Client"), "Emby Compat")
 	tok, err := s.createSession(st.db, u, "emby", devID, devName, client)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": "session create failed"})
+		writeErr(w, 500, "session create failed")
 		return
 	}
 	now := time.Now().Unix()
@@ -420,11 +420,11 @@ func (s *Server) embyRequireAuth(w http.ResponseWriter, r *http.Request) bool {
 	}
 	u := currentAuthUser(r)
 	if u == nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+		writeErr(w, http.StatusUnauthorized, "Unauthorized")
 		return false
 	}
 	if !u.Can(permEmbyAccess) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+		writeErr(w, http.StatusForbidden, "Forbidden")
 		return false
 	}
 	return true
@@ -436,7 +436,7 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	uid := parts[0]
@@ -448,7 +448,7 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 	if len(parts) == 1 {
 		u := currentAuthUser(r)
 		if u == nil || (u.ID != uid && !u.IsAdmin && !u.IsOwner) {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		writeJSON(w, 200, s.embyUserDTO(u))
@@ -486,7 +486,7 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 		}
 		s.embyUserItemAction(w, r, sub[len("FavoriteItems/"):], act)
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
@@ -1197,7 +1197,7 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 		return
 	}
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	switch strings.ToLower(parts[0]) {
@@ -1230,7 +1230,7 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 		s.embyStream(w, r, id)
 	case subL == "refresh":
 		if r.Method != http.MethodPost {
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -1241,7 +1241,7 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 		}
 		s.embyImage(w, r, id, strings.ToLower(kind))
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
@@ -1251,7 +1251,7 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	id := parts[0]
@@ -1278,7 +1278,7 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 	case subL == "playbackinfo":
 		s.embyPlaybackInfo(w, r, id)
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
@@ -1288,7 +1288,7 @@ func (s *Server) embyShowsRoute(w http.ResponseWriter, r *http.Request, rest str
 	}
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	if strings.EqualFold(parts[0], "NextUp") {
@@ -1308,14 +1308,14 @@ func (s *Server) embyShowsRoute(w http.ResponseWriter, r *http.Request, rest str
 	case "":
 		s.embyItemDetail(w, r, id)
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
 func (s *Server) embySeriesSeasons(w http.ResponseWriter, r *http.Request, id string) {
 	lib, key, ok := embyParseSeriesID(id)
 	if !ok {
-		writeJSON(w, 404, map[string]any{"error": "series not found"})
+		writeErr(w, 404, "series not found")
 		return
 	}
 	rows := s.embySeriesRows(r, lib, key)
@@ -1326,7 +1326,7 @@ func (s *Server) embySeriesSeasons(w http.ResponseWriter, r *http.Request, id st
 func (s *Server) embySeriesEpisodes(w http.ResponseWriter, r *http.Request, id string) {
 	lib, key, ok := embyParseSeriesID(id)
 	if !ok {
-		writeJSON(w, 404, map[string]any{"error": "series not found"})
+		writeErr(w, 404, "series not found")
 		return
 	}
 	q := r.URL.Query()
@@ -1438,7 +1438,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 			}
 		}
 		if !allowed {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		ct := s.embyLibCollectionType(name)
@@ -1457,12 +1457,12 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 	case strings.HasPrefix(id, "sr_"):
 		lib, key, ok := embyParseSeriesID(id)
 		if !ok {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		rows := s.embySeriesRows(r, lib, key)
 		if len(rows) == 0 {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		g := embySeriesGroup{rows: rows}
@@ -1491,7 +1491,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 				}
 			}
 			if found == nil {
-				writeJSON(w, 404, map[string]any{"error": "not found"})
+				writeErr(w, 404, "not found")
 				return
 			}
 			writeJSON(w, 200, s.embySeasonDTO(found, r, count))
@@ -1503,7 +1503,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		}
 		row := s.embyRowByPublic(pub)
 		if row == nil {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		writeJSON(w, 200, s.embySeasonDTO(row, r, -1))
@@ -1511,7 +1511,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 	case strings.HasPrefix(id, "ep_"):
 		pub, fid, ok := embyParseEpisodeID(id)
 		if !ok {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		if s.denyItemAccess(w, r, pub, false) {
@@ -1519,11 +1519,11 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		}
 		all, row := s.embyEpisodeFilesForID(r, pub, fid)
 		if row == nil {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		if len(all) == 0 {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		dto := s.embyEpisodeDTOWithFiles(all[0].item, all[0].file, all, r)
@@ -1537,7 +1537,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		}
 		row := s.embyRowByPublic(pub)
 		if row == nil {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		dto := s.embyMovieDTO(row, r)
@@ -1818,7 +1818,7 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 		pub = id
 	}
 	if pub == "" {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	if s.denyItemAccess(w, r, pub, true) {
@@ -1968,7 +1968,7 @@ func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, i
 	if strings.HasPrefix(id, "ep_") {
 		pub, fid, ok := embyParseEpisodeID(id)
 		if !ok {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return ""
 		}
 		if s.denyItemAccess(w, r, pub, true) {
@@ -1976,7 +1976,7 @@ func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, i
 		}
 		all, _ := s.embyEpisodeFilesForID(r, pub, fid)
 		if len(all) == 0 {
-			writeJSON(w, 404, map[string]any{"error": "no source"})
+			writeErr(w, 404, "no source")
 			return ""
 		}
 		target := all[0]
@@ -2004,7 +2004,7 @@ func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, i
 		}
 		row := s.embyRowByPublic(pub)
 		if row == nil {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return ""
 		}
 		itemID := mapInt64Must(row, "id")
@@ -2024,7 +2024,7 @@ func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, i
 		}
 	}
 	if hp == "" {
-		writeJSON(w, 404, map[string]any{"error": "no source"})
+		writeErr(w, 404, "no source")
 	}
 	return hp
 }
@@ -2040,7 +2040,7 @@ func (s *Server) embyStream(w http.ResponseWriter, r *http.Request, id string) {
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
 		u := readStrm(hp)
 		if u == "" {
-			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			writeErr(w, 404, "empty strm")
 			return
 		}
 		r2 := r.Clone(context.WithValue(r.Context(), mediaURLTrustKey{}, true))
@@ -2068,7 +2068,7 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
 		u := readStrm(hp)
 		if u == "" {
-			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			writeErr(w, 404, "empty strm")
 			return
 		}
 		input = u
@@ -2092,7 +2092,7 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 	}
 	release, ok := s.acquireFFmpegSlot()
 	if !ok {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "服务器繁忙，请稍后再试"})
+		writeErr(w, http.StatusServiceUnavailable, "服务器繁忙，请稍后再试")
 		return
 	}
 	defer release()
@@ -2108,11 +2108,11 @@ func (s *Server) embyTranscode(w http.ResponseWriter, r *http.Request, id string
 	cmd := exec.CommandContext(r.Context(), ffmpegBin(), args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	w.Header().Set("Content-Type", "video/mp4")
@@ -2195,7 +2195,7 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 	}
 	totalSec := float64(pr.DurationMs) / 1000.0
 	if totalSec <= 0 {
-		writeJSON(w, 500, map[string]any{"error": "duration unavailable"})
+		writeErr(w, 500, "duration unavailable")
 		return
 	}
 	segCount := hlsSegCount(totalSec)
@@ -2448,12 +2448,12 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 	}
 	base := strings.TrimSuffix(sub, ".ts")
 	if !strings.HasPrefix(base, "seg_") {
-		writeJSON(w, 404, map[string]any{"error": "bad segment"})
+		writeErr(w, 404, "bad segment")
 		return
 	}
 	idx, err := strconv.Atoi(strings.TrimPrefix(base, "seg_"))
 	if err != nil || idx < 0 || idx > 1000000 {
-		writeJSON(w, 400, map[string]any{"error": "bad segment index"})
+		writeErr(w, 400, "bad segment index")
 		return
 	}
 	input := hp
@@ -2461,7 +2461,7 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
 		u := readStrm(hp)
 		if u == "" {
-			writeJSON(w, 404, map[string]any{"error": "empty strm"})
+			writeErr(w, 404, "empty strm")
 			return
 		}
 		input = u
@@ -2469,13 +2469,13 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 	}
 	sess := s.hlsGetSession(hp, input, isURL, idx)
 	if sess == nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment session failed"})
+		writeErr(w, http.StatusBadGateway, "segment session failed")
 		return
 	}
 	deadline := time.Now().Add(35 * time.Second)
 	for !hlsSegmentReady(sess.dir, idx) {
 		if time.Now().After(deadline) {
-			writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment timeout"})
+			writeErr(w, http.StatusBadGateway, "segment timeout")
 			return
 		}
 		select {
@@ -2483,7 +2483,7 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 			return
 		case <-sess.done:
 			if !hlsSegmentReady(sess.dir, idx) {
-				writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment transcode failed"})
+				writeErr(w, http.StatusBadGateway, "segment transcode failed")
 				return
 			}
 		case <-time.After(200 * time.Millisecond):
@@ -2492,13 +2492,13 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 	name := fmt.Sprintf("seg_%d.ts", idx)
 	f, err := os.Open(filepath.Join(sess.dir, name))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment missing"})
+		writeErr(w, http.StatusBadGateway, "segment missing")
 		return
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil || fi.Size() == 0 {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "segment empty"})
+		writeErr(w, http.StatusBadGateway, "segment empty")
 		return
 	}
 	w.Header().Set("Content-Type", "video/mp2t")
@@ -2513,17 +2513,17 @@ func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep 
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	m, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	get := func(keys ...string) any {
@@ -2965,14 +2965,14 @@ func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, 
 		return
 	}
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	userKey := s.reqUserKey(r)
 	if strings.HasPrefix(id, "ep_") {
 		pub, fid, ok := embyParseEpisodeID(id)
 		if !ok {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		if s.denyItemAccess(w, r, pub, false) {
@@ -2980,7 +2980,7 @@ func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, 
 		}
 		all, _ := s.embyEpisodeFilesForID(r, pub, fid)
 		if len(all) == 0 {
-			writeJSON(w, 404, map[string]any{"error": "not found"})
+			writeErr(w, 404, "not found")
 			return
 		}
 		seen := map[string]bool{}
@@ -3002,14 +3002,14 @@ func (s *Server) embyUserItemAction(w http.ResponseWriter, r *http.Request, id, 
 	}
 	pub, fid, ok := embyResolveActionItem(id)
 	if !ok {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	if s.denyItemAccess(w, r, pub, false) {
 		return
 	}
 	if !s.catalogAction(pub, act, fid, userKey) {
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true, "action": act, "id": id})

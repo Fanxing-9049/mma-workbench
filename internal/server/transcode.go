@@ -193,12 +193,12 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 	}
 	input, isURL, err := s.transcodeSource(r)
 	if err != nil {
-		writeJSON(w, 404, map[string]any{"error": err.Error()})
+		writeErr(w, 404, err.Error())
 		return
 	}
 	release, ok := s.acquireFFmpegSlot()
 	if !ok {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "服务器繁忙，请稍后再试"})
+		writeErr(w, http.StatusServiceUnavailable, "服务器繁忙，请稍后再试")
 		return
 	}
 	defer release()
@@ -224,11 +224,11 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 	cmd := exec.CommandContext(ctx, ffmpegBin(), args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	if err := cmd.Start(); err != nil {
-		writeJSON(w, 500, map[string]any{"error": "ffmpeg: " + err.Error()})
+		writeErr(w, 500, "ffmpeg: "+err.Error())
 		return
 	}
 	defer func() {

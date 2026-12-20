@@ -211,6 +211,7 @@ type Server struct {
 
 // New builds a Server from cfg.
 func New(cfg Config) *Server {
+	setupLogging()
 	s := &Server{
 		cfg:          cfg,
 		cfgStore:     &configStore{path: cfg.ConfigFile},

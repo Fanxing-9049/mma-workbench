@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -203,5 +204,5 @@ func slashBase(p string) string {
 }
 
 func warnf(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "[mma] "+format+"\n", args...)
+	slog.Warn(fmt.Sprintf(format, args...))
 }

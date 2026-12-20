@@ -879,12 +879,12 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			if s.authEnabled() {
 				if u == nil {
 					s.logEmbyAccess(r, http.StatusUnauthorized, 0)
-					writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Unauthorized"})
+					writeErr(w, http.StatusUnauthorized, "Unauthorized")
 					return
 				}
 				if !u.Can(permEmbyAccess) {
 					s.logEmbyAccess(r, http.StatusForbidden, 0)
-					writeJSON(w, http.StatusForbidden, map[string]any{"error": "Forbidden"})
+					writeErr(w, http.StatusForbidden, "Forbidden")
 					return
 				}
 				if tok != "" {
@@ -1303,7 +1303,7 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 1 && parts[0] == "audit":
 		s.adminAudit(w, r, st, u)
 	default:
-		writeJSON(w, 404, map[string]any{"error": "not found"})
+		writeErr(w, 404, "not found")
 	}
 }
 
@@ -1343,7 +1343,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 		case http.MethodGet:
 			rows, err := st.db.Query(`select u.id from users u order by u.is_owner desc, u.created_at, u.username`)
 			if err != nil {
-				writeJSON(w, 500, map[string]any{"error": err.Error()})
+				writeErr(w, 500, err.Error())
 				return
 			}
 			var ids []string
@@ -1366,13 +1366,13 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 			s.adminCreateUser(w, r, st, actor)
 			return
 		default:
-			writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+			writeErr(w, 405, "method not allowed")
 			return
 		}
 	}
 	target, err := s.userByID(st.db, id)
 	if err != nil || target == nil {
-		writeJSON(w, 404, map[string]any{"error": "user not found"})
+		writeErr(w, 404, "user not found")
 		return
 	}
 	switch r.Method {
@@ -1383,7 +1383,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 	case http.MethodDelete:
 		s.adminDeleteUser(w, r, st, actor, target)
 	default:
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 	}
 }
 
@@ -1407,33 +1407,33 @@ func resolveRoleID(db *sql.DB, v any) string {
 func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser) {
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	username := strings.TrimSpace(pyStr(req["username"]))
 	pw := pyStr(req["password"])
 	if username == "" || pw == "" {
-		writeJSON(w, 400, map[string]any{"error": "username and password required"})
+		writeErr(w, 400, "username and password required")
 		return
 	}
 	roleID := resolveRoleID(st.db, firstAny(req["role_id"], req["role"]))
 	if roleID == roleOwner {
-		writeJSON(w, 400, map[string]any{"error": "cannot create another owner"})
+		writeErr(w, 400, "cannot create another owner")
 		return
 	}
 	if !actor.IsOwner && roleID != roleUser {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin can only create regular users"})
+		writeErr(w, http.StatusForbidden, "admin can only create regular users")
 		return
 	}
 	var roleCount int
 	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
 	if roleCount == 0 {
-		writeJSON(w, 400, map[string]any{"error": "unknown role"})
+		writeErr(w, 400, "unknown role")
 		return
 	}
 	display := strings.TrimSpace(pyStr(req["display_name"]))
@@ -1454,7 +1454,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": "hash failed"})
+		writeErr(w, 500, "hash failed")
 		return
 	}
 	id := newOpaqueID()
@@ -1462,7 +1462,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 	_, err = st.db.Exec(`insert into users(id,username,display_name,pw_hash,role_id,enabled,max_devices,is_owner,must_change_pw,created_at,updated_at)
 		values(?,?,?,?,?,?,?,0,?,?,?)`, id, username, display, string(hash), roleID, enabled, maxDevices, pyTruthy(req["must_change_pw"]), now, now)
 	if err != nil {
-		writeJSON(w, 409, map[string]any{"error": err.Error()})
+		writeErr(w, 409, err.Error())
 		return
 	}
 	nu, _ := s.userByID(st.db, id)
@@ -1473,16 +1473,16 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, target *AuthUser) {
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	if target.IsOwner && !actor.IsOwner {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		writeErr(w, http.StatusForbidden, "cannot modify owner")
 		return
 	}
 	display := target.DisplayName
@@ -1496,21 +1496,21 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		roleID = resolveRoleID(st.db, v)
 	}
 	if target.IsOwner && roleID != roleOwner {
-		writeJSON(w, 400, map[string]any{"error": "owner cannot be demoted"})
+		writeErr(w, 400, "owner cannot be demoted")
 		return
 	}
 	if !target.IsOwner && roleID == roleOwner {
-		writeJSON(w, 400, map[string]any{"error": "cannot promote to owner"})
+		writeErr(w, 400, "cannot promote to owner")
 		return
 	}
 	if !actor.IsOwner && (target.RoleID == roleAdmin || roleID != roleUser) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin can only modify regular users"})
+		writeErr(w, http.StatusForbidden, "admin can only modify regular users")
 		return
 	}
 	var roleCount int
 	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
 	if roleCount == 0 {
-		writeJSON(w, 400, map[string]any{"error": "unknown role"})
+		writeErr(w, 400, "unknown role")
 		return
 	}
 	enabled := 0
@@ -1525,7 +1525,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		}
 	}
 	if target.IsOwner && enabled == 0 {
-		writeJSON(w, 400, map[string]any{"error": "owner cannot be disabled"})
+		writeErr(w, 400, "owner cannot be disabled")
 		return
 	}
 	maxDevices := target.MaxDevices
@@ -1540,7 +1540,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 	_, err := st.db.Exec(`update users set display_name=?,role_id=?,enabled=?,max_devices=?,must_change_pw=?,updated_at=? where id=?`,
 		display, roleID, enabled, maxDevices, must, now, target.ID)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	if pw := pyStr(req["password"]); pw != "" {
@@ -1561,19 +1561,19 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 
 func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, target *AuthUser) {
 	if target.IsOwner && !actor.IsOwner {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		writeErr(w, http.StatusForbidden, "cannot modify owner")
 		return
 	}
 	if target.IsOwner {
-		writeJSON(w, 400, map[string]any{"error": "owner cannot be deleted"})
+		writeErr(w, 400, "owner cannot be deleted")
 		return
 	}
 	if !actor.IsOwner && target.RoleID == roleAdmin {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot delete another admin"})
+		writeErr(w, http.StatusForbidden, "admin cannot delete another admin")
 		return
 	}
 	if actor.ID == target.ID {
-		writeJSON(w, 400, map[string]any{"error": "cannot delete current user"})
+		writeErr(w, 400, "cannot delete current user")
 		return
 	}
 	now := time.Now().Unix()
@@ -1590,40 +1590,40 @@ func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request, st *aut
 
 func (s *Server) adminUserResetPW(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, id string) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	target, err := s.userByID(st.db, id)
 	if err != nil || target == nil {
-		writeJSON(w, 404, map[string]any{"error": "user not found"})
+		writeErr(w, 404, "user not found")
 		return
 	}
 	if target.IsOwner && !actor.IsOwner {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		writeErr(w, http.StatusForbidden, "cannot modify owner")
 		return
 	}
 	if !actor.IsOwner && target.RoleID == roleAdmin {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot modify another admin"})
+		writeErr(w, http.StatusForbidden, "admin cannot modify another admin")
 		return
 	}
 	body, tooBig := readBody(r, 4096)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	pw := pyStr(req["password"])
 	if pw == "" {
-		writeJSON(w, 400, map[string]any{"error": "password required"})
+		writeErr(w, 400, "password required")
 		return
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": "hash failed"})
+		writeErr(w, 500, "hash failed")
 		return
 	}
 	now := time.Now().Unix()
@@ -1636,15 +1636,15 @@ func (s *Server) adminUserResetPW(w http.ResponseWriter, r *http.Request, st *au
 func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser, id string) {
 	target, err := s.userByID(st.db, id)
 	if err != nil || target == nil {
-		writeJSON(w, 404, map[string]any{"error": "user not found"})
+		writeErr(w, 404, "user not found")
 		return
 	}
 	if target.IsOwner && !actor.IsOwner {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "cannot modify owner"})
+		writeErr(w, http.StatusForbidden, "cannot modify owner")
 		return
 	}
 	if !actor.IsOwner && target.RoleID == roleAdmin {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "admin cannot modify another admin"})
+		writeErr(w, http.StatusForbidden, "admin cannot modify another admin")
 		return
 	}
 	switch r.Method {
@@ -1672,24 +1672,24 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 	case http.MethodPut, http.MethodPost:
 		body, tooBig := readBody(r, 65536)
 		if tooBig {
-			writeJSON(w, 413, map[string]any{"error": "too large"})
+			writeErr(w, 413, "too large")
 			return
 		}
 		req, ok := parseJSONBody(body)
 		if !ok {
-			writeJSON(w, 400, map[string]any{"error": "bad request"})
+			writeErr(w, 400, "bad request")
 			return
 		}
 		raw, _ := req["libraries"].([]any)
 		now := time.Now().Unix()
 		tx, err := st.db.Begin()
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		defer tx.Rollback()
 		if _, err := tx.Exec(`delete from library_access where user_id=?`, id); err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		for _, x := range raw {
@@ -1717,24 +1717,24 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 				id, pid, cv, cp, now)
 		}
 		if err := tx.Commit(); err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		s.audit(r, actor, "library_access_update", "user", id, fmt.Sprintf("%d entries", len(raw)))
 		writeJSON(w, 200, map[string]any{"ok": true})
 	default:
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 	}
 }
 
 func (s *Server) adminRoles(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	rows, err := st.db.Query(`select id,name,description,is_admin,is_system from role order by case id when 'owner' then 0 when 'admin' then 1 else 2 end, id`)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": err.Error()})
+		writeErr(w, 500, err.Error())
 		return
 	}
 	defer rows.Close()
@@ -1766,7 +1766,7 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 	case http.MethodGet:
 		rows, err := st.db.Query(`select permission_key from role_permission where role_id=? order by permission_key`, roleID)
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		defer rows.Close()
@@ -1780,27 +1780,27 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 		writeJSON(w, 200, map[string]any{"ok": true, "role_id": roleID, "permissions": perms})
 	case http.MethodPut, http.MethodPost:
 		if !actor.IsOwner {
-			writeJSON(w, http.StatusForbidden, map[string]any{"error": "only owner can change role permissions"})
+			writeErr(w, http.StatusForbidden, "only owner can change role permissions")
 			return
 		}
 		if roleID == roleOwner {
-			writeJSON(w, 400, map[string]any{"error": "owner permissions are fixed"})
+			writeErr(w, 400, "owner permissions are fixed")
 			return
 		}
 		var n int
 		_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&n)
 		if n == 0 {
-			writeJSON(w, 404, map[string]any{"error": "role not found"})
+			writeErr(w, 404, "role not found")
 			return
 		}
 		body, tooBig := readBody(r, 16384)
 		if tooBig {
-			writeJSON(w, 413, map[string]any{"error": "too large"})
+			writeErr(w, 413, "too large")
 			return
 		}
 		req, ok := parseJSONBody(body)
 		if !ok {
-			writeJSON(w, 400, map[string]any{"error": "bad request"})
+			writeErr(w, 400, "bad request")
 			return
 		}
 		raw, _ := req["permissions"].([]any)
@@ -1815,7 +1815,7 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 				continue
 			}
 			if !valid[p] {
-				writeJSON(w, 400, map[string]any{"error": "unknown permission: " + p})
+				writeErr(w, 400, "unknown permission: "+p)
 				return
 			}
 			perms[p] = true
@@ -1825,7 +1825,7 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 		}
 		tx, err := st.db.Begin()
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		defer tx.Rollback()
@@ -1834,19 +1834,19 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 			_, _ = tx.Exec(`insert into role_permission(role_id,permission_key) values(?,?)`, roleID, p)
 		}
 		if err := tx.Commit(); err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		s.audit(r, actor, "role_permissions_update", "role", roleID, fmt.Sprintf("%d permissions", len(perms)))
 		writeJSON(w, 200, map[string]any{"ok": true, "role_id": roleID, "permissions": perms})
 	default:
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 	}
 }
 
 func (s *Server) adminLibraries(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	_ = st
@@ -1859,7 +1859,7 @@ func (s *Server) adminLibraries(w http.ResponseWriter, r *http.Request, st *auth
 
 func (s *Server) adminAudit(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser) {
 	if r.Method != http.MethodGet {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	limit := parseLimit(r.URL.Query().Get("limit"), 100)

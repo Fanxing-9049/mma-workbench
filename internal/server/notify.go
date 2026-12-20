@@ -241,7 +241,7 @@ func (s *Server) catalogNotifyAdded(itemID int64, pubID, title, lib, num, overvi
 
 func (s *Server) handleNotifyTest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	enabled, token, chat, proxy, apiBase := s.notifyConfig()
@@ -271,7 +271,7 @@ func (s *Server) handleNotifyLog(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleNotifyImportEmby(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	confPath := strings.TrimSpace(os.Getenv("MMA_EMBY_NOTIFY_CONF"))

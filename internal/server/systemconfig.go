@@ -85,34 +85,34 @@ func (s *Server) systemConfigPayload() map[string]any {
 		}
 	}
 	out := map[string]any{
-		"emby_url":           s.cfg.EmbyURL,
-		"emby_db":            s.cfg.EmbyDB,
-		"emby_auth_db":       s.cfg.EmbyAuthDB,
-		"emby_media_prefix":  s.cfg.EmbyMediaPrefix,
-		"emby_media_host":    s.cfg.EmbyMediaHost,
-		"mdc_api":            s.cfg.MdcAPI,
-		"mdc_db":             s.cfg.MdcDB,
-		"mdc_config":         s.cfg.MdcConfig,
-		"actor_photos":       s.cfg.ActorPhotos,
-		"ps_db":              s.cfg.PsDB,
-		"path_map":           strings.Join(pm, ";"),
-		"disks":              strings.Join(dk, ";"),
-		"notify_enabled":     pyStr(m["notify_enabled"]),
-		"tg_token_set":       pyStr(m["tg_token"]) != "",
-		"tg_chat_id":         pyStr(m["tg_chat_id"]),
-		"tg_proxy":           pyStr(m["tg_proxy"]),
-		"tg_api_base":        pyStr(m["tg_api_base"]),
-		"notify_send_poster": pyStr(m["notify_send_poster"]),
-		"notify_new_item":    pyStr(m["notify_new_item"]),
-		"notify_new_episode": pyStr(m["notify_new_episode"]),
-		"lib_card_fields":    pyStr(m["lib_card_fields"]),
-		"catalog_watch":      watch,
-		"webhook_enabled":    pyStr(m["webhook_enabled"]),
-		"webhook_allow_private": pyStr(m["webhook_allow_private"]),
-		"webhook_endpoints":  s.webhookEndpointsForPayload(),
+		"emby_url":                  s.cfg.EmbyURL,
+		"emby_db":                   s.cfg.EmbyDB,
+		"emby_auth_db":              s.cfg.EmbyAuthDB,
+		"emby_media_prefix":         s.cfg.EmbyMediaPrefix,
+		"emby_media_host":           s.cfg.EmbyMediaHost,
+		"mdc_api":                   s.cfg.MdcAPI,
+		"mdc_db":                    s.cfg.MdcDB,
+		"mdc_config":                s.cfg.MdcConfig,
+		"actor_photos":              s.cfg.ActorPhotos,
+		"ps_db":                     s.cfg.PsDB,
+		"path_map":                  strings.Join(pm, ";"),
+		"disks":                     strings.Join(dk, ";"),
+		"notify_enabled":            pyStr(m["notify_enabled"]),
+		"tg_token_set":              pyStr(m["tg_token"]) != "",
+		"tg_chat_id":                pyStr(m["tg_chat_id"]),
+		"tg_proxy":                  pyStr(m["tg_proxy"]),
+		"tg_api_base":               pyStr(m["tg_api_base"]),
+		"notify_send_poster":        pyStr(m["notify_send_poster"]),
+		"notify_new_item":           pyStr(m["notify_new_item"]),
+		"notify_new_episode":        pyStr(m["notify_new_episode"]),
+		"lib_card_fields":           pyStr(m["lib_card_fields"]),
+		"catalog_watch":             watch,
+		"webhook_enabled":           pyStr(m["webhook_enabled"]),
+		"webhook_allow_private":     pyStr(m["webhook_allow_private"]),
+		"webhook_endpoints":         s.webhookEndpointsForPayload(),
 		"webhook_inbound_token_set": pyStr(m["webhook_inbound_token"]) != "",
 		"webhook_silence_sec":       pyStr(m["webhook_silence_sec"]),
-		"config_file":        s.cfg.ConfigFile,
+		"config_file":               s.cfg.ConfigFile,
 	}
 	if f, ok := m["features"]; ok {
 		out["features"] = f
@@ -132,17 +132,17 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	watchChanged := false
@@ -154,7 +154,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		for _, ep := range incoming {
 			pu, perr := url.Parse(ep.URL)
 			if perr != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
-				writeJSON(w, 400, map[string]any{"error": "Webhook URL 无效: " + ep.URL})
+				writeErr(w, 400, "Webhook URL 无效: "+ep.URL)
 				return
 			}
 		}
@@ -211,7 +211,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"error": "write system config failed: " + err.Error()})
+		writeErr(w, 500, "write system config failed: "+err.Error())
 		return
 	}
 	s.applySystemMap(s.sysCfgSnapshot())
@@ -230,22 +230,22 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLibsReorder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	arr, ok := req["names"].([]any)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad names"})
+		writeErr(w, 400, "bad names")
 		return
 	}
 	cur := s.getLibraries()
@@ -254,7 +254,7 @@ func (s *Server) handleLibsReorder(w http.ResponseWriter, r *http.Request) {
 		byName[l.Name] = l
 	}
 	if len(arr) != len(cur) {
-		writeJSON(w, 400, map[string]any{"error": "names 必须包含全部媒体库"})
+		writeErr(w, 400, "names 必须包含全部媒体库")
 		return
 	}
 	out := make([]Library, 0, len(cur))
@@ -263,18 +263,18 @@ func (s *Server) handleLibsReorder(w http.ResponseWriter, r *http.Request) {
 		nm := pyStr(x)
 		l, ok := byName[nm]
 		if !ok {
-			writeJSON(w, 400, map[string]any{"error": "未知媒体库: " + nm})
+			writeErr(w, 400, "未知媒体库: "+nm)
 			return
 		}
 		if seen[nm] {
-			writeJSON(w, 400, map[string]any{"error": "重复媒体库: " + nm})
+			writeErr(w, 400, "重复媒体库: "+nm)
 			return
 		}
 		seen[nm] = true
 		out = append(out, l)
 	}
 	if !s.saveLibraries(out) {
-		writeJSON(w, 500, map[string]any{"error": "write config failed"})
+		writeErr(w, 500, "write config failed")
 		return
 	}
 	writeJSON(w, 200, map[string]any{"libraries": s.getLibraries()})
@@ -283,13 +283,13 @@ func (s *Server) handleLibsReorder(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMdcJob(w http.ResponseWriter, r *http.Request) {
 	jid := firstOr(r.URL.Query(), "id", "")
 	if !digitIDRe.MatchString(jid) {
-		writeJSON(w, 400, map[string]any{"error": "bad id"})
+		writeErr(w, 400, "bad id")
 		return
 	}
 	code, text := s.mdcCall("GET", "/api/manual-jobs/"+jid, nil)
 	var d map[string]any
 	if json.Unmarshal([]byte(text), &d) != nil {
-		writeJSON(w, 502, map[string]any{"error": fmt.Sprintf("MDC 返回 %d", code)})
+		writeErr(w, 502, fmt.Sprintf("MDC 返回 %d", code))
 		return
 	}
 	writeJSON(w, 200, d)

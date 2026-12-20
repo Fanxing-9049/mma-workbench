@@ -526,7 +526,7 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 
 func (s *Server) handleGapStats(w http.ResponseWriter, r *http.Request) {
 	if s.catUsable() == nil {
-		writeJSON(w, 503, map[string]any{"error": "catalog not ready"})
+		writeErr(w, 503, "catalog not ready")
 		return
 	}
 	writeJSON(w, 200, s.gapStats(firstOr(r.URL.Query(), "refresh", "") == "1"))
@@ -534,7 +534,7 @@ func (s *Server) handleGapStats(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
 	if s.catUsable() == nil {
-		writeJSON(w, 503, map[string]any{"error": "catalog not ready"})
+		writeErr(w, 503, "catalog not ready")
 		return
 	}
 	lib := strings.TrimSpace(firstOr(r.URL.Query(), "lib", ""))
@@ -827,12 +827,12 @@ func replaceBatchItem(items []gapBatchItem, it gapBatchItem) []gapBatchItem {
 func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 65536)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	req, ok := parseJSONBody(body)
 	if !ok {
-		writeJSON(w, 400, map[string]any{"error": "bad request"})
+		writeErr(w, 400, "bad request")
 		return
 	}
 	lib := gapStr(req["lib"])
@@ -848,7 +848,7 @@ func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 	dryRun := req["dry_run"] == true
 	job, code, msg := s.gapStartBatch(lib, filter, q, limit, dryRun)
 	if code != 200 {
-		writeJSON(w, code, map[string]any{"error": msg})
+		writeErr(w, code, msg)
 		return
 	}
 	writeJSON(w, 200, job)
@@ -861,7 +861,7 @@ func (s *Server) handleGapBatchStatus(w http.ResponseWriter, r *http.Request) {
 	if id != "" {
 		j := s.gap.batchJobs[id]
 		if j == nil {
-			writeJSON(w, 404, map[string]any{"error": "job not found"})
+			writeErr(w, 404, "job not found")
 			return
 		}
 		writeJSON(w, 200, gapBatchSnapshotLocked(j))

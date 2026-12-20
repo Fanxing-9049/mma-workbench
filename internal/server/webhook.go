@@ -3,9 +3,9 @@ package server
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/subtle"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
@@ -117,9 +117,9 @@ func parseYAMLWebhookList(list []any) []webhookEndpoint {
 			continue
 		}
 		ep := webhookEndpoint{
-			Name: strings.TrimSpace(pyStr(mm["name"])),
-			URL:  strings.TrimSpace(pyStr(mm["url"])),
-			Secret: strings.TrimSpace(pyStr(mm["secret"])),
+			Name:     strings.TrimSpace(pyStr(mm["name"])),
+			URL:      strings.TrimSpace(pyStr(mm["url"])),
+			Secret:   strings.TrimSpace(pyStr(mm["secret"])),
 			MinLevel: strings.ToLower(strings.TrimSpace(pyStr(mm["min_level"]))),
 			Enabled:  true,
 		}
@@ -592,14 +592,14 @@ func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
 	if strings.EqualFold(strings.TrimSpace(q.Get("format")), "csv") {
 		st := s.ensureAuthStore()
 		if st == nil || st.db == nil {
-			writeJSON(w, 500, map[string]any{"error": "state db unavailable"})
+			writeErr(w, 500, "state db unavailable")
 			return
 		}
 		allArgs := append(append([]any{}, args...), 5000)
 		rows2, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
 			from webhook_delivery where `+cond+` order by id desc limit ?`, allArgs...)
 		if err != nil {
-			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			writeErr(w, 500, err.Error())
 			return
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
@@ -742,12 +742,12 @@ func (s *Server) webhookRetryOne(st *authStore, id int64) map[string]any {
 
 func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeJSON(w, 405, map[string]any{"error": "method not allowed"})
+		writeErr(w, 405, "method not allowed")
 		return
 	}
 	body, tooBig := readBody(r, 8192)
 	if tooBig {
-		writeJSON(w, 413, map[string]any{"error": "too large"})
+		writeErr(w, 413, "too large")
 		return
 	}
 	var req struct {
