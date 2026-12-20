@@ -2,6 +2,25 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.5 — 2026-12-21
+
+阶段 4：大库扫描 / watcher / 播放器体验。
+
+### watcher 与扫描基准
+- `catalog_watch.go`：同一批 fsnotify 事件先归并目标目录（祖先目录覆盖后代）再统一重扫，避免逐文件重扫造成的 watcher 风暴
+- `strm_url` 回填改为分批更新（`backfillStrmURLs`），大库启动后回填不再一次性长事务
+- 新增回归与基准测试：`TestCatalogWatchTargetsCoalesce`、`TestBackfillStrmURLsBatched`、`TestCatalogLargeLibraryScanBaseline`（300 部 / 1200 集 → items=302 files=1203，扫描 2.912s）
+
+### 播放器
+- 新增「重试」按钮（`#aRetry`）：按当前进度重新挂载播放器，转码状态下重试走转码流，本地直读标记保留
+- 播放错误提示细化：按 `MediaError.code` 显示中文原因（中断/网络/解码/格式不支持 + 错误码），失败时页脚给出「重试 / 切换播放器 / 外部播放」指引
+- 恢复流程保持：首次错误从当前进度重试 → 仍失败自动切 ffmpeg 转码 → 转码仍失败展示错误原因
+- 新增 `scripts/playback-longrun.sh BASE_URL USER PASS ITEM_ID SECONDS`：真实拉流长测，同时每 10s 采样 `/healthz` 与服务 RSS，输出帧数、耗时、错误行数、内存区间
+
+### 单集粒度与 MDCNG
+- 回归测试 `TestEmbyActionSingleEpisodeFileID`：`/api/emby/action` 带 `file_id` 只改单集，整剧 `played` 由全部集推导
+- 回归测试 `TestMdcUnlinkedItemState`：未关联 MDCNG 的条目固定返回 `mdc_state=unlinked` 且不携带 `mdc_id`，批量重刮跳过未关联条目
+
 ## V1.02.4 — 2026-12-20
 
 阶段 3：CI/CD 与发布自动化。
