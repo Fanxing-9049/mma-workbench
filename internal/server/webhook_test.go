@@ -438,3 +438,134 @@ func TestEmbyAccessErrorEvent(t *testing.T) {
 	}
 	s.whMu.Unlock()
 }
+
+func TestWebhookLogFiltersAndRetry(t *testing.T) {
+	rcv, cap := newWHReceiver()
+	defer rcv.Close()
+	s := newAuthServer(t, t.TempDir())
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	setWebhookCfg(t, s, true, true, []webhookEndpoint{{Name: "r1", URL: rcv.URL, Events: []string{"*"}, MinLevel: "info", Enabled: true}})
+
+	// Two events delivered through the normal path -> 2 success rows.
+	s.emit("error", "ci", "ci.deploy", "deploy broke", map[string]any{"job": 7})
+	s.emit("info", "ci", "ci.build", "build ok", nil)
+	deadline := time.Now().Add(3 * time.Second)
+	for cap.count() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if cap.count() < 2 {
+		t.Fatalf("receiver got %d events", cap.count())
+	}
+	// Wait for the delivery rows to be written.
+	var rows []map[string]any
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		rows, _ = queryMaps(s.auth.db, `select id,action,ok,payload from webhook_delivery order by id`)
+		if len(rows) >= 2 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(rows) < 2 {
+		t.Fatalf("delivery rows = %d", len(rows))
+	}
+	var deployRow map[string]any
+	for _, rw := range rows {
+		if pyStr(rw["action"]) == "ci.deploy" {
+			deployRow = rw
+		}
+	}
+	if deployRow == nil || !strings.Contains(pyStr(deployRow["payload"]), `"ci.deploy"`) || !strings.Contains(pyStr(deployRow["payload"]), `"job":7`) {
+		t.Fatalf("payload not stored: %v", rows)
+	}
+
+	// Login for authenticated endpoints.
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/login", strings.NewReader(`{"user":"admin","pass":"secret-pass"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	cookies := resp.Cookies()
+	get := func(path string) (int, map[string]any) {
+		r, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rs, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rs.Body.Close()
+		b, _ := io.ReadAll(rs.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return rs.StatusCode, m
+	}
+	_, all := get("/api/webhook/log")
+	if int(all["total"].(float64)) < 2 {
+		t.Fatalf("log total = %v", all["total"])
+	}
+	_, errs := get("/api/webhook/log?level=error")
+	if int(errs["total"].(float64)) != 1 {
+		t.Fatalf("level=error total = %v", errs["total"])
+	}
+	_, searched := get("/api/webhook/log?q=deploy+broke")
+	if int(searched["total"].(float64)) != 1 {
+		t.Fatalf("q search total = %v", searched["total"])
+	}
+	_, none := get("/api/webhook/log?q=%25_no_match")
+	if int(none["total"].(float64)) != 0 {
+		t.Fatalf("wildcard q should be literal: %v", none["total"])
+	}
+	_, evf := get("/api/webhook/events?level=error&q=deploy")
+	if len(evf["events"].([]any)) != 1 {
+		t.Fatalf("events filter = %v", evf["events"])
+	}
+
+	// Retry the first row: receiver should get the original payload again with a new delivery id.
+	before := cap.count()
+	body, _ := json.Marshal(map[string]any{"id": deployRow["id"]})
+	r2, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/webhook/retry", strings.NewReader(string(body)))
+	r2.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		r2.AddCookie(c)
+	}
+	rs2, err := http.DefaultClient.Do(r2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rs2.Body.Close()
+	b2, _ := io.ReadAll(rs2.Body)
+	var ret map[string]any
+	_ = json.Unmarshal(b2, &ret)
+	if rs2.StatusCode != 200 || ret["ok"] != true {
+		t.Fatalf("retry resp = %d %s", rs2.StatusCode, b2)
+	}
+	deadline = time.Now().Add(2 * time.Second)
+	for cap.count() == before && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if cap.count() != before+1 {
+		t.Fatalf("receiver count after retry = %d (before %d)", cap.count(), before)
+	}
+	payload, _ := cap.last()
+	var got webhookEvent
+	_ = json.Unmarshal(payload, &got)
+	if got.Action != "ci.deploy" || got.Message != "deploy broke" || got.Data["job"] != float64(7) {
+		t.Fatalf("retried event = %+v", got)
+	}
+	// Unknown id -> 404.
+	r3, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/webhook/retry", strings.NewReader(`{"id":999999}`))
+	r3.Header.Set("Content-Type", "application/json")
+	for _, c := range cookies {
+		r3.AddCookie(c)
+	}
+	rs3, _ := http.DefaultClient.Do(r3)
+	rs3.Body.Close()
+	if rs3.StatusCode != 404 {
+		t.Fatalf("unknown id status = %d", rs3.StatusCode)
+	}
+}

@@ -191,11 +191,26 @@ function webhookPanelHtml(n){
       <button class="btn" id="whAdd">添加端点</button>
       <button class="btn primary" id="whSave">保存 Webhook 设置</button>
       <button class="btn" id="whTest">发送测试事件</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-top:12px;flex-wrap:wrap;align-items:center">
+      <span class="sub" style="margin:0">最近投递</span>
+      <select id="whLogLevel" class="search" style="width:96px">
+        <option value="">全部级别</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option>
+      </select>
+      <select id="whLogOk" class="search" style="width:96px">
+        <option value="">全部结果</option><option value="0">失败</option><option value="1">成功</option>
+      </select>
+      <input id="whLogQ" class="search" style="flex:1;min-width:160px" placeholder="搜索 action / message / endpoint / error">
       <button class="btn" id="whLogBtn">刷新记录</button>
     </div>
-    <div class="sub" style="margin-top:10px">最近投递</div>
-    <div id="whLog" class="sub" style="margin-top:4px;white-space:pre-wrap"></div>
+    <div id="whLog" class="sub" style="margin-top:4px"></div>
     <div class="sub" style="margin-top:8px">最近事件</div>
+    <div style="display:flex;gap:6px;margin-top:4px;flex-wrap:wrap;align-items:center">
+      <select id="whEvLevel" class="search" style="width:96px">
+        <option value="">全部级别</option><option value="info">info</option><option value="warn">warn</option><option value="error">error</option>
+      </select>
+      <input id="whEvQ" class="search" style="flex:1;min-width:160px" placeholder="搜索事件 action / message">
+    </div>
     <div id="whEvents" class="sub" style="margin-top:4px;white-space:pre-wrap"></div>
   </div>`;
 }
@@ -245,16 +260,39 @@ function wireWebhook(n){
   };
   const loadLog = async () => {
     try {
-      const d = await api("/api/webhook/log?limit=20");
-      const rows = (d.items||[]).map(x => `${x.ok?"✅":"❌"} ${new Date((x.ts||0)*1000).toLocaleString()} ${x.action||""} → ${x.endpoint||x.url||""} ${x.status||""}${x.error?" · "+x.error:""}${x.attempts>1?" ("+x.attempts+"次)":""}`);
-      $("whLog").textContent = rows.length ? rows.join("\n") : "暂无投递记录";
+      const qs = new URLSearchParams({limit:"20"});
+      const lv = $("whLogLevel") ? $("whLogLevel").value : ""; if (lv) qs.set("level", lv);
+      const okv = $("whLogOk") ? $("whLogOk").value : ""; if (okv !== "") qs.set("ok", okv);
+      const qq = $("whLogQ") ? $("whLogQ").value.trim() : ""; if (qq) qs.set("q", qq);
+      const d = await api("/api/webhook/log?" + qs.toString());
+      const items = d.items || [];
+      const box = $("whLog");
+      if (!items.length) { box.textContent = "暂无投递记录"; }
+      else {
+        box.innerHTML = items.map(x => `<div style="display:flex;gap:6px;align-items:center;margin:2px 0"><span style="flex:1;word-break:break-all">${esc(`${x.ok?"✅":"❌"} ${new Date((x.ts||0)*1000).toLocaleString()} ${x.action||""} → ${x.endpoint||x.url||""} ${x.status||""}${x.error?" · "+x.error:""}${x.attempts>1?" ("+x.attempts+"次)":""}`)}</span><button class="btn whRetry" data-id="${x.id}">重发</button></div>`).join("");
+        box.querySelectorAll(".whRetry").forEach(b => b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const r = await api("/api/webhook/retry", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: Number(b.dataset.id) }) });
+            toast(r.ok ? "已重发，状态 " + (r.status || "") : "重发失败：" + (r.error || ""));
+          } catch(e){ toast("重发失败：" + e.message); }
+          loadLog();
+        });
+      }
     } catch(e){ $("whLog").textContent = "投递记录加载失败：" + e.message; }
     try {
-      const e2 = await api("/api/webhook/events?limit=20");
+      const qs2 = new URLSearchParams({limit:"20"});
+      const lv2 = $("whEvLevel") ? $("whEvLevel").value : ""; if (lv2) qs2.set("level", lv2);
+      const qq2 = $("whEvQ") ? $("whEvQ").value.trim() : ""; if (qq2) qs2.set("q", qq2);
+      const e2 = await api("/api/webhook/events?" + qs2.toString());
       const lines = (e2.events||[]).map(x => `${new Date((x.ts||0)*1000).toLocaleString()} [${x.level}] ${x.category}/${x.action} ${x.message||""}`);
       $("whEvents").textContent = lines.length ? lines.join("\n") : "暂无事件";
     } catch(e){ $("whEvents").textContent = "事件加载失败：" + e.message; }
   };
+  ["whLogLevel","whLogOk"].forEach(id => { const el = $(id); if (el) el.onchange = () => loadLog(); });
+  if ($("whLogQ")) $("whLogQ").onkeydown = (ev) => { if (ev.key === "Enter") loadLog(); };
+  if ($("whEvLevel")) $("whEvLevel").onchange = () => loadLog();
+  if ($("whEvQ")) $("whEvQ").onkeydown = (ev) => { if (ev.key === "Enter") loadLog(); };
   $("whAdd").onclick = () => { collect(); eps.push({ name:"", url:"", secret:"", secret_set:false, events:"*", min_level:"info", enabled:true }); renderRows(); };
   $("whSave").onclick = async () => {
     collect();

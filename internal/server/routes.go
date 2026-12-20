@@ -1150,6 +1150,8 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleNotifyTest(w, r)
 	case "/api/webhook/test":
 		s.handleWebhookTest(w, r)
+	case "/api/webhook/retry":
+		s.handleWebhookRetry(w, r)
 	case "/api/webhook/inbound":
 		s.handleWebhookInbound(w, r)
 	case "/api/notify/import-emby":

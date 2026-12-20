@@ -420,9 +420,13 @@ func (s *Server) webhookRecord(ev webhookEvent, epName, epURL string, ok bool, s
 	if ok {
 		okInt = 1
 	}
-	_, _ = st.db.Exec(`insert into webhook_delivery(ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms)
-		values(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		time.Now().Unix(), ev.ID, ev.Action, ev.Level, ev.Category, ev.Message, epName, epURL, okInt, status, errText, attempts, durMs)
+	payloadText := ""
+	if b, err := json.Marshal(ev); err == nil && len(b) <= 32768 {
+		payloadText = string(b)
+	}
+	_, _ = st.db.Exec(`insert into webhook_delivery(ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms,payload)
+		values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		time.Now().Unix(), ev.ID, ev.Action, ev.Level, ev.Category, ev.Message, epName, epURL, okInt, status, errText, attempts, durMs, payloadText)
 	// Keep the table bounded.
 	_, _ = st.db.Exec(`delete from webhook_delivery where id <= (select coalesce(max(id),0) from webhook_delivery) - 1000`)
 }
@@ -430,33 +434,186 @@ func (s *Server) webhookRecord(ev webhookEvent, epName, epURL string, ok bool, s
 // ---- HTTP handlers ----
 
 func (s *Server) handleWebhookEvents(w http.ResponseWriter, r *http.Request) {
-	limit := parseLimit(r.URL.Query().Get("limit"), 100)
+	q := r.URL.Query()
+	limit := parseLimit(q.Get("limit"), 100)
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
+	wantLevel := strings.ToLower(strings.TrimSpace(q.Get("level")))
+	wantCat := strings.ToLower(strings.TrimSpace(q.Get("category")))
+	wantAction := strings.ToLower(strings.TrimSpace(q.Get("action")))
+	needle := strings.ToLower(strings.TrimSpace(q.Get("q")))
+	match := func(ev webhookEvent) bool {
+		if wantLevel != "" && ev.Level != wantLevel {
+			return false
+		}
+		if wantCat != "" && !strings.HasPrefix(ev.Category, wantCat) {
+			return false
+		}
+		if wantAction != "" {
+			act := strings.ToLower(ev.Action)
+			ok := strings.HasPrefix(act, wantAction)
+			if !ok && strings.HasSuffix(wantAction, "*") {
+				ok = strings.HasPrefix(act, strings.TrimSuffix(wantAction, "*"))
+			}
+			if !ok {
+				return false
+			}
+		}
+		if needle != "" {
+			hay := strings.ToLower(ev.Action + " " + ev.Category + " " + ev.Message + " " + ev.Level)
+			if !strings.Contains(hay, needle) {
+				return false
+			}
+		}
+		return true
+	}
 	s.whMu.Lock()
-	total := len(s.whRecent)
 	out := make([]webhookEvent, 0, limit)
-	for i := len(s.whRecent) - 1; i >= 0 && len(out) < limit; i-- {
-		out = append(out, s.whRecent[i])
+	total := 0
+	for i := len(s.whRecent) - 1; i >= 0; i-- {
+		ev := s.whRecent[i]
+		if !match(ev) {
+			continue
+		}
+		total++
+		if len(out) < limit {
+			out = append(out, ev)
+		}
 	}
 	s.whMu.Unlock()
 	writeJSON(w, 200, map[string]any{"events": out, "total": total})
 }
 
+// webhookLikeEscaper escapes LIKE wildcards so user search text matches literally.
+func webhookLikeEscape(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + r.Replace(strings.ToLower(s)) + "%"
+}
+
 func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
-	limit := parseLimit(r.URL.Query().Get("limit"), 50)
+	q := r.URL.Query()
+	limit := parseLimit(q.Get("limit"), 50)
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	rows := []map[string]any{}
-	if st := s.ensureAuthStore(); st != nil && st.db != nil {
-		if q, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
-			from webhook_delivery order by id desc limit ?`, limit); err == nil {
-			rows = q
+	offset := 0
+	if v, err := strconv.Atoi(strings.TrimSpace(q.Get("offset"))); err == nil && v > 0 {
+		offset = v
+	}
+	where := []string{"1=1"}
+	args := []any{}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("level"))); v != "" {
+		where = append(where, "lower(level) = ?")
+		args = append(args, v)
+	}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("category"))); v != "" {
+		where = append(where, "lower(category) like ? escape '\\'")
+		args = append(args, strings.ToLower(v)+"%")
+	}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("action"))); v != "" {
+		where = append(where, "lower(action) like ? escape '\\'")
+		args = append(args, strings.ToLower(v)+"%")
+	}
+	if v := strings.TrimSpace(q.Get("ok")); v != "" {
+		if v == "1" || strings.EqualFold(v, "true") {
+			where = append(where, "ok = 1")
+		} else if v == "0" || strings.EqualFold(v, "false") {
+			where = append(where, "ok = 0")
 		}
 	}
-	writeJSON(w, 200, map[string]any{"items": rows})
+	if v := strings.TrimSpace(q.Get("q")); v != "" {
+		pat := webhookLikeEscape(v)
+		where = append(where, `(lower(message) like ? escape '\' or lower(endpoint) like ? escape '\' or lower(url) like ? escape '\' or lower(action) like ? escape '\' or lower(error) like ? escape '\')`)
+		args = append(args, pat, pat, pat, pat, pat)
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("since")), 10, 64); err == nil && v > 0 {
+		where = append(where, "ts >= ?")
+		args = append(args, v)
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("until")), 10, 64); err == nil && v > 0 {
+		where = append(where, "ts <= ?")
+		args = append(args, v)
+	}
+	cond := strings.Join(where, " and ")
+	rows := []map[string]any{}
+	total := 0
+	if st := s.ensureAuthStore(); st != nil && st.db != nil {
+		_ = st.db.QueryRow(`select count(*) from webhook_delivery where `+cond, args...).Scan(&total)
+		listArgs := append(append([]any{}, args...), limit, offset)
+		if q2, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
+			from webhook_delivery where `+cond+` order by id desc limit ? offset ?`, listArgs...); err == nil {
+			rows = q2
+		}
+	}
+	writeJSON(w, 200, map[string]any{"items": rows, "total": total, "limit": limit, "offset": offset})
+}
+
+// handleWebhookRetry re-delivers one recorded event (by delivery row id) to
+// the endpoint it originally targeted, using the current endpoint config
+// (secret, URL) and the stored event payload.
+func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, 405, map[string]any{"ok": false, "error": "method not allowed"})
+		return
+	}
+	body, tooBig := readBody(r, 4096)
+	if tooBig {
+		writeJSON(w, 413, map[string]any{"ok": false, "error": "too large"})
+		return
+	}
+	var req struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || req.ID <= 0 {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "需要 id"})
+		return
+	}
+	st := s.ensureAuthStore()
+	if st == nil || st.db == nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "error": "state db unavailable"})
+		return
+	}
+	rows, err := queryMaps(st.db, `select id,event_id,action,level,category,message,endpoint,url,payload from webhook_delivery where id = ?`, req.ID)
+	if err != nil || len(rows) == 0 {
+		writeJSON(w, 404, map[string]any{"ok": false, "error": "投递记录不存在"})
+		return
+	}
+	row := rows[0]
+	rowURL := pyStr(row["url"])
+	_, _, eps := s.webhookConfig()
+	var ep *webhookEndpoint
+	for i := range eps {
+		if eps[i].URL == rowURL {
+			ep = &eps[i]
+			break
+		}
+	}
+	if ep == nil {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "端点已不在配置中: " + rowURL})
+		return
+	}
+	var ev webhookEvent
+	if p := pyStr(row["payload"]); p != "" {
+		_ = json.Unmarshal([]byte(p), &ev)
+	}
+	if ev.Action == "" {
+		ev.Action = pyStr(row["action"])
+		ev.Level = pyStr(row["level"])
+		ev.Category = pyStr(row["category"])
+		ev.Message = pyStr(row["message"])
+	}
+	ev.ID = newEventID()
+	ev.TS = time.Now().Unix()
+	ev.Server = "MMA"
+	payload, err := json.Marshal(ev)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	ok, status, errText, durMs := s.webhookPost(*ep, ev, payload)
+	s.webhookRecord(ev, ep.Name, ep.URL, ok, status, errText, 1, durMs)
+	writeJSON(w, 200, map[string]any{"ok": ok, "status": status, "error": errText, "duration_ms": durMs, "event_id": ev.ID})
 }
 
 func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {

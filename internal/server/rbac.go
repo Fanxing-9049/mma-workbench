@@ -156,7 +156,8 @@ CREATE TABLE IF NOT EXISTS webhook_delivery (
   status INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '',
   attempts INTEGER NOT NULL DEFAULT 0,
-  duration_ms INTEGER NOT NULL DEFAULT 0
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  payload TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_webhook_delivery_ts ON webhook_delivery(ts);
 `
@@ -263,6 +264,7 @@ func (s *Server) ensureAuthStore() *authStore {
 			warnf("[rbac] schema failed: %v", err)
 			return
 		}
+		_ = addStateColumn(db, "webhook_delivery", "payload", "TEXT NOT NULL DEFAULT ''")
 		st.db = db
 		s.seedRBACLocked(st.db)
 		_ = s.ensureLibraryPublicIDs(st.db)
@@ -674,7 +676,7 @@ func (s *Server) routePermission(r *http.Request) string {
 		return permLibraryView
 	case "/api/logs", "/api/notify/log", "/api/webhook/events", "/api/webhook/log":
 		return permLogsView
-	case "/api/webhook/test":
+	case "/api/webhook/test", "/api/webhook/retry":
 		return permSystemSettings
 	case "/api/disks":
 		return permMetadataEdit
@@ -1921,3 +1923,31 @@ func intVal(v any) (int, bool) {
 }
 
 var _ = sync.Mutex{}
+
+// addStateColumn adds a column to a state-db table if it is missing. Used for
+// in-place upgrades of tables created before the column existed.
+func addStateColumn(db *sql.DB, table, col, decl string) error {
+	if db == nil {
+		return nil
+	}
+	rows, err := db.Query(fmt.Sprintf("pragma table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	has := false
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt any
+		if rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk) == nil && name == col {
+			has = true
+		}
+	}
+	rows.Close()
+	if has {
+		return nil
+	}
+	_, err = db.Exec(fmt.Sprintf("alter table %s add column %s %s", table, col, decl))
+	return err
+}
