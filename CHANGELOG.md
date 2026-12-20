@@ -2,6 +2,25 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.2 — 2026-12-20
+
+阶段 1：稳定性与可观测性收尾。
+
+### 日志与排查
+- 标准日志同时落盘到 `<data_dir>/mma.log`（0600，10MB 轮转，保留 1 份 `.1` 备份），不再依赖 journal
+- 慢请求日志：耗时超过 1s 的请求记 `[slow] METHOD PATH STATUS DURATION`（含鉴权中间件拦截的响应）
+- `/api/config` 的磁盘用量探测：每个挂载点 `statfs` 2s 超时（挂载点卡死不再拖垮接口），整体结果缓存 15s（有错误时 3s）
+
+### Webhook
+- 入站 Token 支持清除：`POST /api/system-config` 带 `webhook_inbound_token_clear: "1"`，面板加「清除已设置的 Token」勾选
+- 同事件静默窗口 `system.webhook_silence_sec`（默认 60s，`0` 关闭）：窗口内相同 category+action+message 只进事件环/SSE 一次，防止高频 404 刷空最近事件；面板可配置
+- 批量重试失败：`POST /api/webhook/retry {"failed":true,"limit":20}`（最多 50），面板加「重试失败」按钮
+- 投递日志导出 CSV：`GET /api/webhook/log?...&format=csv`（最多 5000 行，受现有过滤条件约束），面板加「导出 CSV」按钮
+- 投递日志面板分页（上一页/下一页 + 第 N/M 页 · 共 T 条）
+
+### 前端构建
+- `web` 构建前自动执行 `tsc --noEmit` 类型检查（viewer + admin），`npm run typecheck` 可单独运行
+
 ## V1.02.1 — 2026-12-20
 
 基于 `v1.01.15` 的 v2 重构线首个发布版（`refactor/v2`，112 个提交）。

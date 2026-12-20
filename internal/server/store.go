@@ -170,6 +170,12 @@ type Server struct {
 	whMu        sync.Mutex
 	whRecent    []webhookEvent
 	whDedupe    map[string]int64
+	whSeen      map[string]int64
+
+	diskMu    sync.Mutex
+	diskCache []map[string]any
+	diskAt    time.Time
+	diskTTL   time.Duration
 
 	mdcWatchOnce sync.Once
 	mdcWatchMu   sync.Mutex

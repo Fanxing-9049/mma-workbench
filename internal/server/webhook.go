@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -256,14 +257,19 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 		ID: newEventID(), TS: time.Now().Unix(), Level: level, Category: category,
 		Action: action, Message: message, Data: data, Server: "MMA",
 	}
-	s.whMu.Lock()
-	s.whRecent = append(s.whRecent, ev)
-	if len(s.whRecent) > 200 {
-		s.whRecent = s.whRecent[len(s.whRecent)-200:]
-	}
-	s.whMu.Unlock()
-	if s.events != nil {
-		s.events.broadcast("event", ev)
+	// Suppress repeated identical events in the in-memory ring / SSE stream so
+	// a noisy source (e.g. a client polling a 404 endpoint) cannot flush the
+	// recent-events history. Delivery has its own dedupe below.
+	if !s.webhookRingSuppressed(ev) {
+		s.whMu.Lock()
+		s.whRecent = append(s.whRecent, ev)
+		if len(s.whRecent) > 200 {
+			s.whRecent = s.whRecent[len(s.whRecent)-200:]
+		}
+		s.whMu.Unlock()
+		if s.events != nil {
+			s.events.broadcast("event", ev)
+		}
 	}
 	if !matched {
 		return ev.ID
@@ -278,6 +284,53 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 		s.webhookRecord(ev, "-", "", false, 0, "queue full, event dropped", 0, 0)
 	}
 	return ev.ID
+}
+
+// webhookSilenceSec returns the ring/SSE suppression window in seconds.
+// system.webhook_silence_sec: empty = 60, "0" disables suppression.
+func (s *Server) webhookSilenceSec() int {
+	m := s.sysCfgSnapshot()
+	raw := strings.TrimSpace(pyStr(m["webhook_silence_sec"]))
+	if raw == "" {
+		return 60
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 60
+	}
+	if n < 0 {
+		n = 0
+	}
+	if n > 3600 {
+		n = 3600
+	}
+	return n
+}
+
+func (s *Server) webhookRingSuppressed(ev webhookEvent) bool {
+	win := s.webhookSilenceSec()
+	if win <= 0 {
+		return false
+	}
+	key := ev.Category + "|" + ev.Action + "|" + ev.Message
+	now := time.Now().Unix()
+	s.whMu.Lock()
+	defer s.whMu.Unlock()
+	if s.whSeen == nil {
+		s.whSeen = map[string]int64{}
+	}
+	if len(s.whSeen) > 1024 {
+		for k, t := range s.whSeen {
+			if now-t > int64(win) {
+				delete(s.whSeen, k)
+			}
+		}
+	}
+	if t, ok := s.whSeen[key]; ok && now-t < int64(win) {
+		return true
+	}
+	s.whSeen[key] = now
+	return false
 }
 
 func (s *Server) webhookDuplicate(ev webhookEvent) bool {
@@ -536,6 +589,36 @@ func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
 		args = append(args, v)
 	}
 	cond := strings.Join(where, " and ")
+	if strings.EqualFold(strings.TrimSpace(q.Get("format")), "csv") {
+		st := s.ensureAuthStore()
+		if st == nil || st.db == nil {
+			writeJSON(w, 500, map[string]any{"error": "state db unavailable"})
+			return
+		}
+		allArgs := append(append([]any{}, args...), 5000)
+		rows2, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
+			from webhook_delivery where `+cond+` order by id desc limit ?`, allArgs...)
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"error": err.Error()})
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="webhook_log.csv"`)
+		w.Header().Set("Cache-Control", "no-store")
+		cw := csv.NewWriter(w)
+		_ = cw.Write([]string{"id", "ts", "time", "event_id", "action", "level", "category", "message", "endpoint", "url", "ok", "status", "error", "attempts", "duration_ms"})
+		for _, r := range rows2 {
+			ts, _ := strconv.ParseInt(pyStr(r["ts"]), 10, 64)
+			_ = cw.Write([]string{
+				pyStr(r["id"]), pyStr(r["ts"]), time.Unix(ts, 0).Format(time.RFC3339),
+				pyStr(r["event_id"]), pyStr(r["action"]), pyStr(r["level"]), pyStr(r["category"]),
+				pyStr(r["message"]), pyStr(r["endpoint"]), pyStr(r["url"]), pyStr(r["ok"]),
+				pyStr(r["status"]), pyStr(r["error"]), pyStr(r["attempts"]), pyStr(r["duration_ms"]),
+			})
+		}
+		cw.Flush()
+		return
+	}
 	rows := []map[string]any{}
 	total := 0
 	if st := s.ensureAuthStore(); st != nil && st.db != nil {
@@ -563,10 +646,12 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID int64 `json:"id"`
+		ID     int64 `json:"id"`
+		Failed bool  `json:"failed"`
+		Limit  int   `json:"limit"`
 	}
-	if err := json.Unmarshal(body, &req); err != nil || req.ID <= 0 {
-		writeJSON(w, 400, map[string]any{"ok": false, "error": "需要 id"})
+	if err := json.Unmarshal(body, &req); err != nil || (req.ID <= 0 && !req.Failed) {
+		writeJSON(w, 400, map[string]any{"ok": false, "error": "需要 id 或 failed:true"})
 		return
 	}
 	st := s.ensureAuthStore()
@@ -574,10 +659,51 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]any{"ok": false, "error": "state db unavailable"})
 		return
 	}
-	rows, err := queryMaps(st.db, `select id,event_id,action,level,category,message,endpoint,url,payload from webhook_delivery where id = ?`, req.ID)
-	if err != nil || len(rows) == 0 {
-		writeJSON(w, 404, map[string]any{"ok": false, "error": "投递记录不存在"})
+	if req.ID <= 0 {
+		// Batch retry: most recent failed deliveries (default 20, max 50).
+		lim := req.Limit
+		if lim <= 0 {
+			lim = 20
+		}
+		if lim > 50 {
+			lim = 50
+		}
+		rows, err := queryMaps(st.db, `select id from webhook_delivery where ok = 0 order by id desc limit ?`, lim)
+		if err != nil {
+			writeJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		results := []map[string]any{}
+		succeeded, failed := 0, 0
+		for _, r := range rows {
+			id, _ := strconv.ParseInt(pyStr(r["id"]), 10, 64)
+			res := s.webhookRetryOne(st, id)
+			results = append(results, res)
+			if ok, _ := res["ok"].(bool); ok {
+				succeeded++
+			} else {
+				failed++
+			}
+		}
+		writeJSON(w, 200, map[string]any{"ok": failed == 0, "tried": len(results), "succeeded": succeeded, "failed": failed, "results": results})
 		return
+	}
+	res := s.webhookRetryOne(st, req.ID)
+	code := 200
+	if res["not_found"] == true {
+		code = 404
+	} else if res["ok"] != true && res["error"] != "" && res["status"] == 0 && res["event_id"] == nil {
+		code = 400
+	}
+	writeJSON(w, code, res)
+}
+
+// webhookRetryOne re-delivers one recorded delivery row. Returns a result map
+// with ok/status/error/duration_ms/event_id, or not_found/error on failure.
+func (s *Server) webhookRetryOne(st *authStore, id int64) map[string]any {
+	rows, err := queryMaps(st.db, `select id,event_id,action,level,category,message,endpoint,url,payload from webhook_delivery where id = ?`, id)
+	if err != nil || len(rows) == 0 {
+		return map[string]any{"id": id, "ok": false, "not_found": true, "error": "投递记录不存在"}
 	}
 	row := rows[0]
 	rowURL := pyStr(row["url"])
@@ -590,8 +716,7 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if ep == nil {
-		writeJSON(w, 400, map[string]any{"ok": false, "error": "端点已不在配置中: " + rowURL})
-		return
+		return map[string]any{"id": id, "ok": false, "error": "端点已不在配置中: " + rowURL}
 	}
 	var ev webhookEvent
 	if p := pyStr(row["payload"]); p != "" {
@@ -608,12 +733,11 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 	ev.Server = "MMA"
 	payload, err := json.Marshal(ev)
 	if err != nil {
-		writeJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
-		return
+		return map[string]any{"id": id, "ok": false, "error": err.Error()}
 	}
 	ok, status, errText, durMs := s.webhookPost(*ep, ev, payload)
 	s.webhookRecord(ev, ep.Name, ep.URL, ok, status, errText, 1, durMs)
-	writeJSON(w, 200, map[string]any{"ok": ok, "status": status, "error": errText, "duration_ms": durMs, "event_id": ev.ID})
+	return map[string]any{"id": id, "ok": ok, "status": status, "error": errText, "duration_ms": durMs, "event_id": ev.ID}
 }
 
 func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {

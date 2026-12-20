@@ -1,11 +1,15 @@
 {
   "name": "mma-web",
   "private": true,
-  "workspaces": ["viewer", "admin"],
+  "workspaces": [
+    "viewer",
+    "admin"
+  ],
   "scripts": {
-    "build": "npm run build -w viewer && npm run build -w admin",
+    "build": "npm run typecheck && npm run build -w viewer && npm run build -w admin",
     "dev:viewer": "npm run dev -w viewer",
-    "dev:admin": "npm run dev -w admin"
+    "dev:admin": "npm run dev -w admin",
+    "typecheck": "tsc --noEmit -p viewer/tsconfig.json && tsc --noEmit -p admin/tsconfig.json"
   },
   "devDependencies": {
     "typescript": "^5.6.3",

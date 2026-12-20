@@ -569,3 +569,145 @@ func TestWebhookLogFiltersAndRetry(t *testing.T) {
 		t.Fatalf("unknown id status = %d", rs3.StatusCode)
 	}
 }
+
+func TestWebhookSilenceWindow(t *testing.T) {
+	s := newAuthServer(t, t.TempDir())
+	setSilence := func(v string) {
+		if err := s.cfgStore.update(func(d map[string]any) error {
+			sys := asMap(d["system"])
+			if sys == nil {
+				sys = map[string]any{}
+			}
+			sys["webhook_silence_sec"] = v
+			d["system"] = sys
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ringLen := func() int {
+		s.whMu.Lock()
+		defer s.whMu.Unlock()
+		return len(s.whRecent)
+	}
+	setSilence("60")
+	base := ringLen()
+	s.emit("warn", "emby", "emby.access_error", "same message", nil)
+	s.emit("warn", "emby", "emby.access_error", "same message", nil)
+	s.emit("warn", "emby", "emby.access_error", "same message", nil)
+	if got := ringLen() - base; got != 1 {
+		t.Fatalf("suppressed emits added %d ring entries, want 1", got)
+	}
+	setSilence("0")
+	base = ringLen()
+	s.emit("warn", "emby", "emby.access_error", "same message", nil)
+	s.emit("warn", "emby", "emby.access_error", "same message", nil)
+	if got := ringLen() - base; got != 2 {
+		t.Fatalf("silence=0 should add 2 entries, got %d", got)
+	}
+}
+
+func TestWebhookInboundTokenClear(t *testing.T) {
+	s := newAuthServer(t, t.TempDir())
+	if err := s.cfgStore.update(func(d map[string]any) error {
+		sys := asMap(d["system"])
+		if sys == nil {
+			sys = map[string]any{}
+		}
+		sys["webhook_inbound_token"] = "tok123"
+		d["system"] = sys
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/login", strings.NewReader(`{"user":"admin","pass":"secret-pass"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	cookies := resp.Cookies()
+	post := func(body string) int {
+		r, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/system-config", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rs, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rs.Body.Close()
+		return rs.StatusCode
+	}
+	// Empty token keeps the existing value.
+	if code := post(`{"webhook_inbound_token":""}`); code != 200 {
+		t.Fatalf("empty token post = %d", code)
+	}
+	if s.systemConfigPayload()["webhook_inbound_token_set"] != true {
+		t.Fatal("empty value must not clear token")
+	}
+	if code := post(`{"webhook_inbound_token_clear":"1"}`); code != 200 {
+		t.Fatalf("clear post = %d", code)
+	}
+	if s.systemConfigPayload()["webhook_inbound_token_set"] != false {
+		t.Fatal("clear flag did not clear token")
+	}
+}
+
+func TestWebhookRetryBatchAndCSVExport(t *testing.T) {
+	rcv, cap := newWHReceiver()
+	defer rcv.Close()
+	s := newAuthServer(t, t.TempDir())
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	setWebhookCfg(t, s, true, true, []webhookEndpoint{{Name: "r1", URL: rcv.URL, Events: []string{"*"}, MinLevel: "info", Enabled: true}})
+	// Seed two failed delivery rows pointing at the live receiver.
+	s.webhookRecord(webhookEvent{ID: newEventID(), TS: time.Now().Unix(), Level: "error", Category: "ci", Action: "ci.one", Message: "first", Server: "MMA"}, "r1", rcv.URL, false, 500, "http 500", 3, 2)
+	s.webhookRecord(webhookEvent{ID: newEventID(), TS: time.Now().Unix(), Level: "error", Category: "ci", Action: "ci.two", Message: "second", Server: "MMA"}, "r1", rcv.URL, false, 500, "http 500", 3, 2)
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/login", strings.NewReader(`{"user":"admin","pass":"secret-pass"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	cookies := resp.Cookies()
+	do := func(method, path, body string) (int, string) {
+		r, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+		if body != "" {
+			r.Header.Set("Content-Type", "application/json")
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rs, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rs.Body.Close()
+		b, _ := io.ReadAll(rs.Body)
+		return rs.StatusCode, string(b)
+	}
+	code, out := do(http.MethodPost, "/api/webhook/retry", `{"failed":true,"limit":10}`)
+	var ret map[string]any
+	_ = json.Unmarshal([]byte(out), &ret)
+	if code != 200 || ret["tried"] != float64(2) || ret["succeeded"] != float64(2) {
+		t.Fatalf("batch retry = %d %s", code, out)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for cap.count() < 2 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if cap.count() < 2 {
+		t.Fatalf("receiver got %d events after batch retry", cap.count())
+	}
+	code, csvBody := do(http.MethodGet, "/api/webhook/log?format=csv", "")
+	if code != 200 || !strings.Contains(csvBody, "id,ts,time,event_id,action") || !strings.Contains(csvBody, "ci.one") {
+		t.Fatalf("csv export = %d %s", code, csvBody[:min(len(csvBody), 200)])
+	}
+}

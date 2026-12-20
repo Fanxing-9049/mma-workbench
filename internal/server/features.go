@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path"
@@ -490,19 +491,54 @@ func (s *Server) pathMapJSON() []map[string]any {
 	return out
 }
 
+// disksInfo reports per-disk usage. statfs runs with a 2s timeout per mount
+// (an unresponsive fuse mount such as a hung cloud drive must not stall
+// /api/config) and the whole result is cached for 15s (3s if any disk errored).
 func (s *Server) disksInfo() []map[string]any {
+	s.diskMu.Lock()
+	if s.diskCache != nil && time.Since(s.diskAt) < s.diskTTL {
+		out := s.diskCache
+		s.diskMu.Unlock()
+		return out
+	}
+	s.diskMu.Unlock()
+	type usage struct {
+		total, used, free uint64
+		err               error
+	}
 	out := []map[string]any{}
+	hadErr := false
 	for _, d := range s.cfg.Disks {
 		if d.Name == "MDC 数据" && !s.mdcEnabled() {
 			continue
 		}
-		total, used, free, err := diskUsage(d.Host)
-		if err != nil {
-			out = append(out, map[string]any{"name": d.Name, "path": d.Host, "error": err.Error()})
+		ch := make(chan usage, 1)
+		go func(path string) {
+			t, u, f, e := diskUsage(path)
+			ch <- usage{t, u, f, e}
+		}(d.Host)
+		var u usage
+		select {
+		case u = <-ch:
+		case <-time.After(2 * time.Second):
+			u.err = errors.New("statfs 超时（挂载点无响应）")
+		}
+		if u.err != nil {
+			hadErr = true
+			out = append(out, map[string]any{"name": d.Name, "path": d.Host, "error": u.err.Error()})
 			continue
 		}
-		out = append(out, map[string]any{"name": d.Name, "path": d.Host, "total": total, "used": used, "free": free})
+		out = append(out, map[string]any{"name": d.Name, "path": d.Host, "total": u.total, "used": u.used, "free": u.free})
 	}
+	s.diskMu.Lock()
+	s.diskCache = out
+	s.diskAt = time.Now()
+	if hadErr {
+		s.diskTTL = 3 * time.Second
+	} else {
+		s.diskTTL = 15 * time.Second
+	}
+	s.diskMu.Unlock()
 	return out
 }
 

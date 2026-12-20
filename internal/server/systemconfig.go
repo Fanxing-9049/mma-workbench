@@ -111,6 +111,7 @@ func (s *Server) systemConfigPayload() map[string]any {
 		"webhook_allow_private": pyStr(m["webhook_allow_private"]),
 		"webhook_endpoints":  s.webhookEndpointsForPayload(),
 		"webhook_inbound_token_set": pyStr(m["webhook_inbound_token"]) != "",
+		"webhook_silence_sec":       pyStr(m["webhook_silence_sec"]),
 		"config_file":        s.cfg.ConfigFile,
 	}
 	if f, ok := m["features"]; ok {
@@ -174,7 +175,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			"mdc_api", "mdc_db", "mdc_config", "actor_photos", "mdc_scrape_prefix", "mdc_media_prefix", "ps_db",
 			"path_map", "disks", "smb_user", "smb_pass", "smb_domain",
 			"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch",
-			"webhook_enabled", "webhook_allow_private", "webhook_inbound_token"} {
+			"webhook_enabled", "webhook_allow_private", "webhook_inbound_token", "webhook_silence_sec"} {
 			v, present := req[k]
 			if !present {
 				continue
@@ -194,6 +195,13 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			sys[k] = val
 			changedKeys = append(changedKeys, k)
+		}
+		if v, ok := req["webhook_inbound_token_clear"]; ok {
+			switch strings.ToLower(strings.TrimSpace(pyStr(v))) {
+			case "1", "true", "on", "yes":
+				delete(sys, "webhook_inbound_token")
+				changedKeys = append(changedKeys, "webhook_inbound_token")
+			}
 		}
 		if whEndpointsSet {
 			sys["webhook_endpoints"] = whEndpointsJSON

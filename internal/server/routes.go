@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -57,12 +58,50 @@ func (s *Server) Handler() http.Handler {
 	// Security headers go on every response, including authMiddleware's own
 	// 401/login-page replies that never reach the inner handler.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusCapture{ResponseWriter: w, status: http.StatusOK}
+		w = sw
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		s.authMiddleware(h).ServeHTTP(w, r)
+		if d := time.Since(start); d > time.Second {
+			log.Printf("[slow] %s %s %d %s", r.Method, r.URL.Path, sw.status, d.Round(time.Millisecond))
+		}
 	})
 }
+
+// statusCapture records the response status code for slow-request logging.
+type statusCapture struct {
+	http.ResponseWriter
+	status int
+	wrote  bool
+}
+
+func (c *statusCapture) WriteHeader(code int) {
+	if !c.wrote {
+		c.status = code
+		c.wrote = true
+	}
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *statusCapture) Write(b []byte) (int, error) {
+	if !c.wrote {
+		c.wrote = true
+		c.status = http.StatusOK
+	}
+	return c.ResponseWriter.Write(b)
+}
+
+// Flush keeps SSE streaming working through the wrapper.
+func (c *statusCapture) Flush() {
+	if f, ok := c.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (c *statusCapture) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 // ---- response helpers ----
 
