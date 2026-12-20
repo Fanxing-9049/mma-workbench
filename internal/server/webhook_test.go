@@ -2,6 +2,9 @@ package server
 
 import (
 	"crypto/hmac"
+	"database/sql"
+	"os"
+	"path/filepath"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -239,5 +242,99 @@ func TestWebhookTestHandlerAndSecretMask(t *testing.T) {
 	_ = json.Unmarshal(body, &ev)
 	if ev.Action != "webhook.test" {
 		t.Fatalf("test event action = %q", ev.Action)
+	}
+}
+
+func TestWebhookYAMLConfigAndDelivery(t *testing.T) {
+	recv, cap := newWHReceiver()
+	defer recv.Close()
+	dir := t.TempDir()
+	yamlCfg := "webhooks:\n  allow_private: true\n  endpoints:\n    - name: yaml-hook\n      url: " + recv.URL + "/y\n      secret: ysec\n      events: [\"mdc.*\"]\n      min_level: warn\n"
+	if err := os.WriteFile(filepath.Join(dir, "mma.yaml"), []byte(yamlCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := newAuthServer(t, dir)
+	en, ap, eps := s.webhookConfig()
+	if !en || !ap || len(eps) != 1 || eps[0].Name != "yaml-hook" || eps[0].Secret != "ysec" || !eps[0].Enabled {
+		t.Fatalf("yaml config: enabled=%v allowPrivate=%v eps=%+v", en, ap, eps)
+	}
+	s.emit("error", "mdc", "mdc.task.failed", "task failed", map[string]any{"task_id": 7})
+	select {
+	case <-cap.ch:
+	case <-time.After(4 * time.Second):
+		t.Fatal("yaml webhook not delivered")
+	}
+	body, hdr := cap.last()
+	if hdr.Get("X-MMA-Event") != "mdc.task.failed" {
+		t.Fatalf("event header = %q", hdr.Get("X-MMA-Event"))
+	}
+	mac := hmac.New(sha256.New, []byte("ysec"))
+	mac.Write([]byte(hdr.Get("X-MMA-Timestamp") + "."))
+	mac.Write(body)
+	if hdr.Get("X-MMA-Signature") != "sha256="+hex.EncodeToString(mac.Sum(nil)) {
+		t.Fatal("yaml endpoint signature mismatch")
+	}
+	// Filter respected: info-level event below min_level warn.
+	s.emit("info", "mdc", "mdc.note", "nope", nil)
+	select {
+	case <-cap.ch:
+		t.Fatal("event below min_level delivered")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestMdcTaskWatchEmitsFailed(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "mdc_ng.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`create table task(id integer primary key, number text, title text, error_message text, status integer)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`insert into task(id,number,title,error_message,status) values(1,'OLD-001','old','old err',-1)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	s := newAuthServer(t, dir)
+	s.cfg.MdcDB = dbPath
+	st := &mdcWatchState{seen: map[int64]bool{}}
+	st.tick(s) // baseline: historical failure not emitted
+	s.whMu.Lock()
+	for _, ev := range s.whRecent {
+		if ev.Action == "mdc.task.failed" {
+			s.whMu.Unlock()
+			t.Fatalf("baseline failure should not be emitted: %+v", ev)
+		}
+	}
+	s.whMu.Unlock()
+
+	db2, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db2.Exec(`insert into task(id,number,title,error_message,status) values(2,'ABC-123','新片','disk full',-1)`); err != nil {
+		t.Fatal(err)
+	}
+	db2.Close()
+	st.tick(s)
+	s.whMu.Lock()
+	found := false
+	for _, ev := range s.whRecent {
+		if ev.Action == "mdc.task.failed" && strings.Contains(ev.Message, "ABC-123") && strings.Contains(ev.Message, "disk full") {
+			found = true
+		}
+	}
+	s.whMu.Unlock()
+	if !found {
+		t.Fatal("new mdc task failure not emitted")
+	}
+	// Second tick does not duplicate.
+	before := len(s.whRecent)
+	st.tick(s)
+	if len(s.whRecent) != before {
+		t.Fatalf("duplicate emit: %d -> %d", before, len(s.whRecent))
 	}
 }

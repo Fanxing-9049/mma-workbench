@@ -16,6 +16,16 @@ func (s *Server) Close() {
 			close(stop)
 		}
 	}
+	s.mdcWatchMu.Lock()
+	stopMDC := s.mdcWatchStop
+	s.mdcWatchMu.Unlock()
+	if stopMDC != nil {
+		select {
+		case <-stopMDC:
+		default:
+			close(stopMDC)
+		}
+	}
 	if s.cat != nil {
 		s.cat.watchMu.Lock()
 		s.cat.stopWatchLocked()

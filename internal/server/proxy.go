@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"io"
 	"mime"
 	"net"
@@ -204,8 +205,12 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		resp, err = s.cdnOpen(up, rng)
 	}
 	if err != nil {
+		s.emit("error", "emby", "emby.upstream_error", "上游媒体请求失败: "+err.Error(), map[string]any{"host": pu.Hostname()})
 		writeJSON(w, 500, map[string]any{"error": "upstream error"})
 		return
+	}
+	if resp.StatusCode >= 500 {
+		s.emit("warn", "emby", "emby.upstream_error", fmt.Sprintf("上游媒体返回 %d", resp.StatusCode), map[string]any{"host": pu.Hostname(), "status": resp.StatusCode})
 	}
 	defer resp.Body.Close()
 	ctype := resp.Header.Get("Content-Type")

@@ -171,6 +171,10 @@ type Server struct {
 	whRecent    []webhookEvent
 	whDedupe    map[string]int64
 
+	mdcWatchOnce sync.Once
+	mdcWatchMu   sync.Mutex
+	mdcWatchStop chan struct{}
+
 	hlsMu       sync.Mutex
 	hlsSessions map[string]*hlsSession
 
@@ -206,6 +210,7 @@ func New(cfg Config) *Server {
 	}
 	s.initHTTPClients()
 	s.ensureAuthStore()
+	s.startMdcTaskWatch()
 	return s
 }
 

@@ -79,11 +79,75 @@ func webhookLevelRank(level string) int {
 func (s *Server) webhookConfig() (enabled, allowPrivate bool, eps []webhookEndpoint) {
 	m := s.sysCfgSnapshot()
 	v := strings.ToLower(strings.TrimSpace(pyStr(m["webhook_enabled"])))
-	enabled = v == "1" || v == "true" || v == "on"
+	sysEnabled := v == "1" || v == "true" || v == "on"
 	pv := strings.ToLower(strings.TrimSpace(pyStr(m["webhook_allow_private"])))
 	allowPrivate = pv == "1" || pv == "true" || pv == "on"
-	eps = parseWebhookEndpoints(m["webhook_endpoints"])
+	// Endpoints may also be declared in mma.yaml (top-level `webhooks:`), which
+	// is handy for container deployments that manage config as a file. YAML
+	// endpoints are always active (unless their own enabled is false) and are
+	// independent of the admin UI's global toggle.
+	raw := s.cfgStore.load()
+	switch yw := raw["webhooks"].(type) {
+	case []any:
+		eps = append(eps, parseYAMLWebhookList(yw)...)
+	case map[string]any:
+		if b, ok := yw["allow_private"].(bool); ok && b {
+			allowPrivate = true
+		}
+		if l, ok := yw["endpoints"].([]any); ok {
+			eps = append(eps, parseYAMLWebhookList(l)...)
+		}
+	}
+	if sysEnabled {
+		eps = append(eps, parseWebhookEndpoints(m["webhook_endpoints"])...)
+	}
+	enabled = sysEnabled || len(eps) > 0
 	return
+}
+
+// parseYAMLWebhookList parses webhook endpoints declared in mma.yaml. Unlike
+// the UI-managed JSON, `enabled` defaults to true when omitted.
+func parseYAMLWebhookList(list []any) []webhookEndpoint {
+	out := make([]webhookEndpoint, 0, len(list))
+	for i, item := range list {
+		mm, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		ep := webhookEndpoint{
+			Name: strings.TrimSpace(pyStr(mm["name"])),
+			URL:  strings.TrimSpace(pyStr(mm["url"])),
+			Secret: strings.TrimSpace(pyStr(mm["secret"])),
+			MinLevel: strings.ToLower(strings.TrimSpace(pyStr(mm["min_level"]))),
+			Enabled:  true,
+		}
+		if ep.MinLevel == "" {
+			ep.MinLevel = "info"
+		}
+		if ep.Name == "" {
+			ep.Name = fmt.Sprintf("yaml-%d", i+1)
+		}
+		if b, ok := mm["enabled"].(bool); ok {
+			ep.Enabled = b
+		}
+		if evs, ok := mm["events"].([]any); ok {
+			for _, e := range evs {
+				if p := strings.TrimSpace(pyStr(e)); p != "" {
+					ep.Events = append(ep.Events, p)
+				}
+			}
+		} else if str := strings.TrimSpace(pyStr(mm["events"])); str != "" {
+			for _, p := range strings.Split(str, ",") {
+				if p = strings.TrimSpace(p); p != "" {
+					ep.Events = append(ep.Events, p)
+				}
+			}
+		}
+		if ep.URL != "" {
+			out = append(out, ep)
+		}
+	}
+	return out
 }
 
 func parseWebhookEndpoints(v any) []webhookEndpoint {
@@ -481,4 +545,83 @@ func mergeWebhookSecrets(incoming, old []webhookEndpoint) []webhookEndpoint {
 		}
 	}
 	return incoming
+}
+
+// startMdcTaskWatch polls mdc_ng.db for newly failed scraping tasks and emits
+// mdc.task.failed events. Historical failures present at startup are treated
+// as baseline and not emitted.
+func (s *Server) startMdcTaskWatch() {
+	if strings.TrimSpace(s.cfg.MdcDB) == "" {
+		return
+	}
+	s.mdcWatchOnce.Do(func() {
+		stop := make(chan struct{})
+		s.mdcWatchMu.Lock()
+		s.mdcWatchStop = stop
+		s.mdcWatchMu.Unlock()
+		go s.mdcTaskWatchLoop(stop)
+	})
+}
+
+func (s *Server) mdcTaskWatchLoop(stop chan struct{}) {
+	st := &mdcWatchState{seen: map[int64]bool{}}
+	// First pass builds the baseline immediately, then poll every 30s.
+	st.tick(s)
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			st.tick(s)
+		}
+	}
+}
+
+type mdcWatchState struct {
+	seen map[int64]bool
+	init bool
+}
+
+func (st *mdcWatchState) tick(s *Server) {
+	db, err := s.mdcDB()
+	if err != nil {
+		return
+	}
+	rows, err := queryMaps(db, `select id,number,title,error_message from task where status=-1 order by id desc limit 100`)
+	if err != nil {
+		return
+	}
+	if !st.init {
+		for _, r := range rows {
+			st.seen[int64(numInt(r["id"]))] = true
+		}
+		st.init = true
+		return
+	}
+	if len(st.seen) > 2000 {
+		cur := map[int64]bool{}
+		for _, r := range rows {
+			cur[int64(numInt(r["id"]))] = true
+		}
+		st.seen = cur
+	}
+	for _, r := range rows {
+		id := int64(numInt(r["id"]))
+		if id == 0 || st.seen[id] {
+			continue
+		}
+		st.seen[id] = true
+		num := pyStr(r["number"])
+		title := pyStr(r["title"])
+		errMsg := pyStr(r["error_message"])
+		msg := fmt.Sprintf("MDC 任务失败 #%d %s %s", id, num, title)
+		if errMsg != "" {
+			msg += ": " + errMsg
+		}
+		s.emit("error", "mdc", "mdc.task.failed", msg, map[string]any{
+			"task_id": id, "number": num, "title": title, "error": errMsg,
+		})
+	}
 }

@@ -116,9 +116,13 @@ func (s *Server) embyAPI(method, path string, params url.Values, body any, timeo
 	}
 	status, _, respBody, err := s.fetch(method, u, data, hdr, timeout, s.apiClient)
 	if err != nil {
+		s.emit("error", "emby", "emby.api_error", "Emby API 不可达: "+err.Error(), map[string]any{"method": method, "path": path})
 		return 0, nil, err
 	}
 	if status < 200 || status >= 300 {
+		if status >= 500 {
+			s.emit("warn", "emby", "emby.api_error", fmt.Sprintf("Emby API 返回 %d: %s", status, path), map[string]any{"method": method, "path": path, "status": status})
+		}
 		return status, respBody, &statusError{Code: status, Body: respBody}
 	}
 	return status, respBody, nil
