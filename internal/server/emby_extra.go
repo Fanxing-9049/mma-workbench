@@ -395,19 +395,45 @@ func (s *Server) embyRecommendations(w http.ResponseWriter, r *http.Request) {
 		limit = 50
 	}
 	userKey := s.reqUserKey(r)
-	where := []string{"i.deleted_at=0", "l.enabled=1", "coalesce(m.ec,0)=0"}
-	args := []any{userKey, userKey}
-	if libName != "" {
-		where = append(where, "l.name=?")
-		args = append(args, libName)
+	allowed := s.allowedLibraries(r)
+	cand := map[int64]int64{}
+	for _, r := range s.userQueryMaps(`select item_id, max(updated_at) as u from play_progress where user_key=? group by item_id`, userKey) {
+		cand[mapInt64Must(r, "item_id")] = mapInt64Must(r, "u")
 	}
-	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
-	rows := c.queryMaps(`select i.public_id as pub from item i join library l on l.id=i.library_id
-		left join (select item_id, sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
-		left join item_user iu on iu.item_id=i.id and iu.user_key=?
-		left join (select item_id, max(updated_at) as u from play_progress where user_key=? group by item_id) pp on pp.item_id=i.id
-		where `+strings.Join(where, " and ")+` and (coalesce(iu.played,0)=1 or pp.u is not null)
-		order by coalesce(pp.u, iu.updated_at, 0) desc, i.date_created desc, i.id desc limit 1`, args...)
+	for _, r := range s.userQueryMaps(`select item_id, updated_at from item_user where user_key=? and played=1`, userKey) {
+		id := mapInt64Must(r, "item_id")
+		if ts := mapInt64Must(r, "updated_at"); ts > cand[id] {
+			cand[id] = ts
+		}
+	}
+	ids := make([]int64, 0, len(cand))
+	for id := range cand {
+		ids = append(ids, id)
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
+	var seedPub string
+	var bestTS, bestDate, bestID int64
+	for id, ts := range cand {
+		it := rowsByID[id]
+		if it == nil || mapInt64Must(it, "ec") > 0 {
+			continue
+		}
+		lib := mapStr(it, "lib")
+		if libName != "" && lib != libName {
+			continue
+		}
+		if !libAllowed(allowed, lib) {
+			continue
+		}
+		date := mapInt64Must(it, "date_created")
+		if seedPub == "" || ts > bestTS || (ts == bestTS && (date > bestDate || (date == bestDate && id > bestID))) {
+			seedPub, bestTS, bestDate, bestID = mapStr(it, "public_id"), ts, date, id
+		}
+	}
+	rows := []map[string]any{}
+	if seedPub != "" {
+		rows = append(rows, map[string]any{"pub": seedPub})
+	}
 	if len(rows) == 0 {
 		// No watch history yet: seed with the most recently added movie.
 		w2 := []string{"i.deleted_at=0", "l.enabled=1", "coalesce(m.ec,0)=0"}

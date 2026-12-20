@@ -281,15 +281,28 @@ func (s *Server) ensureAuthStore() *authStore {
 			warnf("[rbac] schema failed: %v", err)
 			return
 		}
+		if _, err := db.Exec(userDataSchema); err != nil {
+			st.err = err
+			_ = db.Close()
+			warnf("[rbac] user data schema failed: %v", err)
+			return
+		}
 		if err := s.migrateLegacyState(db); err != nil {
 			warnf("[state] legacy migration failed: %v", err)
+		}
+		if err := s.migrateLegacyUserData(db); err != nil {
+			warnf("[state] legacy user-data migration failed: %v", err)
 		}
 		_ = addStateColumn(db, "webhook_delivery", "payload", "TEXT NOT NULL DEFAULT ''")
 		st.db = db
 		s.seedRBACLocked(st.db)
 		_ = s.setMetaDefault(st.db, "schema_version", "1")
-		if _, err := s.ensureOwnerLocked(st.db); err != nil {
+		ownerID, err := s.ensureOwnerLocked(st.db)
+		if err != nil {
 			warnf("[rbac] bootstrap owner failed: %v", err)
+		}
+		if err := s.migrateDefaultUserData(st.db, ownerID); err != nil {
+			warnf("[state] migrate default user data: %v", err)
 		}
 	})
 	return s.auth
@@ -380,7 +393,7 @@ func (s *Server) ownerID() string {
 }
 
 // migrateDefaultUserData rewrites legacy user_key='default' rows in the
-// catalog's user-data tables to the owner id from the state db.
+// state db's user-data tables to the owner id.
 func (s *Server) migrateDefaultUserData(db *sql.DB, ownerID string) error {
 	if db == nil || ownerID == "" {
 		return nil

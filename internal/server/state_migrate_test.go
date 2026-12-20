@@ -50,6 +50,21 @@ func TestStateDBMigratesFromLegacyCatalogDB(t *testing.T) {
 	if _, err := ldb.Exec(`insert into meta(k,v) values('schema_version','1'),('owner_user_id','u-owner'),('catalog_derived_version','7')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := ldb.Exec(userDataSchema); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ldb.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,duration_ms,updated_at) values(10,11,'default',5000,60000,?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ldb.Exec(`insert into play_history(item_id,media_file_id,user_key,position_ms,last_event,play_count,last_played_at) values(10,11,'default',5000,'progress',2,?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ldb.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(10,'default',1,0,?)`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ldb.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(10,11,'default',1,0,?)`, now); err != nil {
+		t.Fatal(err)
+	}
 	if err := ldb.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -89,12 +104,33 @@ func TestStateDBMigratesFromLegacyCatalogDB(t *testing.T) {
 		t.Fatalf("catalog meta key leaked into state db: %q", catalogVer)
 	}
 
+	// User data moved to the state db and legacy "default" rows were
+	// rewritten to the owner id.
+	var progress, history, itemUser, mediaUser int
+	_ = sdb.QueryRow(`select count(*) from play_progress where user_key='u-owner' and position_ms=5000`).Scan(&progress)
+	_ = sdb.QueryRow(`select count(*) from play_history where user_key='u-owner' and play_count=2`).Scan(&history)
+	_ = sdb.QueryRow(`select count(*) from item_user where user_key='u-owner' and favorite=1`).Scan(&itemUser)
+	_ = sdb.QueryRow(`select count(*) from media_user where user_key='u-owner' and favorite=1`).Scan(&mediaUser)
+	if progress != 1 || history != 1 || itemUser != 1 || mediaUser != 1 {
+		t.Fatalf("migrated user data progress=%d history=%d item_user=%d media_user=%d", progress, history, itemUser, mediaUser)
+	}
+	var leftover int
+	_ = sdb.QueryRow(`select count(*) from play_progress where user_key='default'`).Scan(&leftover)
+	if leftover != 0 {
+		t.Fatalf("legacy default key left in state db: %d", leftover)
+	}
+
 	// Legacy rows stay in place so an older binary can roll back.
 	ldb2 := openStateTestDB(t, legacy)
 	var legacyUsers int
 	_ = ldb2.QueryRow(`select count(*) from users`).Scan(&legacyUsers)
 	if legacyUsers != 1 {
 		t.Fatalf("legacy users = %d, want 1", legacyUsers)
+	}
+	var legacyProgress int
+	_ = ldb2.QueryRow(`select count(*) from play_progress where user_key='default'`).Scan(&legacyProgress)
+	if legacyProgress != 1 {
+		t.Fatalf("legacy play_progress = %d, want 1", legacyProgress)
 	}
 
 	// Re-opening must not duplicate or overwrite anything.

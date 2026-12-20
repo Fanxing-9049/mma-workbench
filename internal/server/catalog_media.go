@@ -435,11 +435,11 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		episodeMode = true
 	}
 	mediaState := map[int64]map[string]any{}
-	for _, r := range s.catQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key=?", itemID, userKey) {
+	for _, r := range s.userQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key=?", itemID, userKey) {
 		mediaState[mapInt64Must(r, "media_file_id")] = r
 	}
 	progressState := map[int64]map[string]any{}
-	for _, r := range s.catQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key=?", itemID, userKey) {
+	for _, r := range s.userQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key=?", itemID, userKey) {
 		progressState[mapInt64Must(r, "media_file_id")] = r
 	}
 	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
@@ -502,8 +502,8 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 	}
 	lib := mapStr(it, "lib")
 	var fav, played int64
-	if c := s.catUsable(); c != nil {
-		_ = c.db.QueryRow("select favorite, played from item_user where item_id=? and user_key=?", itemID, userKey).Scan(&fav, &played)
+	if udb := s.userDB(); udb != nil {
+		_ = udb.QueryRow("select favorite, played from item_user where item_id=? and user_key=?", itemID, userKey).Scan(&fav, &played)
 	}
 	if episodeMode && len(versions) > 0 {
 		all := true
@@ -565,11 +565,11 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		episodeMode = true
 	}
 	mediaState := map[int64]map[string]any{}
-	for _, r := range s.catQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key=?", itemID, userKey) {
+	for _, r := range s.userQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key=?", itemID, userKey) {
 		mediaState[mapInt64Must(r, "media_file_id")] = r
 	}
 	progressState := map[int64]map[string]any{}
-	for _, r := range s.catQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key=?", itemID, userKey) {
+	for _, r := range s.userQueryMaps("select media_file_id, position_ms, duration_ms from play_progress where item_id=? and user_key=?", itemID, userKey) {
 		progressState[mapInt64Must(r, "media_file_id")] = r
 	}
 	itemNum := catFirst(mapStr(it, "num"), numOf(mapStr(it, "title")))
@@ -630,8 +630,8 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		})
 	}
 	var pos int64
-	if c := s.catUsable(); c != nil {
-		_ = c.db.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, mapInt64Must(chosen, "id"), userKey).Scan(&pos)
+	if udb := s.userDB(); udb != nil {
+		_ = udb.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, mapInt64Must(chosen, "id"), userKey).Scan(&pos)
 	}
 	pr := s.mediaProbeCached(mapInt64Must(chosen, "id"), hostFile)
 	vcodec, acodec, tag := pr.VCodec, pr.ACodec, pr.CodecTag
@@ -801,17 +801,18 @@ func (s *Server) catalogRecomputeEpisodeItemPlayed(itemID, now int64, userKey st
 		userKey = "default"
 	}
 	c := s.catUsable()
-	if c == nil {
+	udb := s.userDB()
+	if c == nil || udb == nil {
 		return
 	}
 	var total, playedCnt int64
 	_ = c.db.QueryRow("select count(*) from media_file where item_id=?", itemID).Scan(&total)
-	_ = c.db.QueryRow("select count(*) from media_user where item_id=? and user_key=? and played=1", itemID, userKey).Scan(&playedCnt)
+	_ = udb.QueryRow("select count(*) from media_user where item_id=? and user_key=? and played=1", itemID, userKey).Scan(&playedCnt)
 	if total > 0 && playedCnt >= total {
-		_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,0,1,?)
+		_, _ = udb.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,0,1,?)
 			on conflict(item_id,user_key) do update set played=1`, itemID, userKey, now)
 	} else {
-		_, _ = c.db.Exec("update item_user set played=0 where item_id=? and user_key=? and played=1", itemID, userKey)
+		_, _ = udb.Exec("update item_user set played=0 where item_id=? and user_key=? and played=1", itemID, userKey)
 	}
 }
 
@@ -820,8 +821,9 @@ func (s *Server) catalogProgressSave(pub, ver string, ticks, durTicks int64, sto
 		userKey = "default"
 	}
 	c := s.catUsable()
+	udb := s.userDB()
 	it := s.catItemByPublic(pub)
-	if c == nil || it == nil {
+	if c == nil || udb == nil || it == nil {
 		return false
 	}
 	itemID := mapInt64Must(it, "id")
@@ -861,26 +863,26 @@ func (s *Server) catalogProgressSave(pub, ver string, ticks, durTicks int64, sto
 		event = "stop"
 	}
 	now := time.Now().Unix()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	s.userWriteMu.Lock()
+	defer s.userWriteMu.Unlock()
 	if ms <= 0 || finished {
 		if finished {
 			if episodeMode {
-				_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey)
+				_, _ = udb.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey)
 			} else {
-				_, _ = c.db.Exec("delete from play_progress where item_id=? and user_key=?", itemID, userKey)
+				_, _ = udb.Exec("delete from play_progress where item_id=? and user_key=?", itemID, userKey)
 			}
 		} else {
-			_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey)
+			_, _ = udb.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey)
 		}
 	} else {
-		_, _ = c.db.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,duration_ms,updated_at)
+		_, _ = udb.Exec(`insert into play_progress(item_id,media_file_id,user_key,position_ms,duration_ms,updated_at)
 			values(?,?,?,?,?,?)
 			on conflict(item_id,media_file_id,user_key) do update set position_ms=excluded.position_ms,duration_ms=excluded.duration_ms,updated_at=excluded.updated_at`,
 			itemID, fid, userKey, ms, durMs, now)
 	}
 	if ticks > 0 {
-		_, _ = c.db.Exec(`insert into play_history(item_id,media_file_id,user_key,position_ms,last_event,play_count,last_played_at)
+		_, _ = udb.Exec(`insert into play_history(item_id,media_file_id,user_key,position_ms,last_event,play_count,last_played_at)
 			values(?,?,?,?,?,1,?)
 			on conflict(item_id,media_file_id,user_key) do update set
 				position_ms=excluded.position_ms,
@@ -891,18 +893,18 @@ func (s *Server) catalogProgressSave(pub, ver string, ticks, durTicks int64, sto
 	}
 	if episodeMode {
 		if finished {
-			_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,0,1,?)
+			_, _ = udb.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,0,1,?)
 				on conflict(item_id,media_file_id,user_key) do update set played=1, updated_at=excluded.updated_at`, itemID, fid, userKey, now)
 		} else if ms > 0 {
-			_, _ = c.db.Exec("update media_user set played=0 where item_id=? and media_file_id=? and user_key=? and played=1", itemID, fid, userKey)
+			_, _ = udb.Exec("update media_user set played=0 where item_id=? and media_file_id=? and user_key=? and played=1", itemID, fid, userKey)
 		}
 		s.catalogRecomputeEpisodeItemPlayed(itemID, now, userKey)
 	} else {
 		if finished {
-			_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,0,1,?)
+			_, _ = udb.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,0,1,?)
 				on conflict(item_id,user_key) do update set played=1`, itemID, userKey, now)
 		} else if ms > 0 {
-			_, _ = c.db.Exec("update item_user set played=0 where item_id=? and user_key=? and played=1", itemID, userKey)
+			_, _ = udb.Exec("update item_user set played=0 where item_id=? and user_key=? and played=1", itemID, userKey)
 		}
 	}
 	s.homeCachesClear()
@@ -914,8 +916,9 @@ func (s *Server) catalogAction(pub, act string, fileID int64, userKey string) bo
 		userKey = "default"
 	}
 	c := s.catUsable()
+	udb := s.userDB()
 	it := s.catItemByPublic(pub)
-	if c == nil || it == nil {
+	if c == nil || udb == nil || it == nil {
 		return false
 	}
 	itemID := mapInt64Must(it, "id")
@@ -938,8 +941,8 @@ func (s *Server) catalogAction(pub, act string, fileID int64, userKey string) bo
 		return false
 	}
 	now := time.Now().Unix()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	s.userWriteMu.Lock()
+	defer s.userWriteMu.Unlock()
 	if fileID > 0 {
 		found := false
 		for _, f := range files {
@@ -951,12 +954,12 @@ func (s *Server) catalogAction(pub, act string, fileID int64, userKey string) bo
 		if !found {
 			return false
 		}
-		_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,?,?,?)
+		_, _ = udb.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,?,?,?)
 			on conflict(item_id,media_file_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
 			played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
 			itemID, fileID, userKey, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
 		if act == "played" {
-			_, _ = c.db.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey)
+			_, _ = udb.Exec("delete from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fileID, userKey)
 			s.homeCachesClear()
 		}
 		if episodeMode && (act == "played" || act == "unplayed") {
@@ -964,20 +967,20 @@ func (s *Server) catalogAction(pub, act string, fileID int64, userKey string) bo
 		}
 		return true
 	}
-	_, _ = c.db.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,?,?,?)
+	_, _ = udb.Exec(`insert into item_user(item_id,user_key,favorite,played,updated_at) values(?,?,?,?,?)
 		on conflict(item_id,user_key) do update set favorite=case when ?>=0 then ? else favorite end,
 		played=case when ?>=0 then ? else played end, updated_at=excluded.updated_at`,
 		itemID, userKey, maxInt(fav, 0), maxInt(played, 0), now, fav, fav, played, played)
 	if episodeMode && (act == "played" || act == "unplayed") {
 		for _, f := range files {
 			fid := mapInt64Must(f, "id")
-			_, _ = c.db.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,0,?,?)
+			_, _ = udb.Exec(`insert into media_user(item_id,media_file_id,user_key,favorite,played,updated_at) values(?,?,?,0,?,?)
 				on conflict(item_id,media_file_id,user_key) do update set played=excluded.played, updated_at=excluded.updated_at`,
 				itemID, fid, userKey, maxInt(played, 0), now)
 		}
 	}
 	if act == "played" {
-		_, _ = c.db.Exec("delete from play_progress where item_id=? and user_key=?", itemID, userKey)
+		_, _ = udb.Exec("delete from play_progress where item_id=? and user_key=?", itemID, userKey)
 		s.homeCachesClear()
 	}
 	return true
@@ -1004,42 +1007,46 @@ func (s *Server) catalogPlayHistory(limit int, userKey string, allowed map[strin
 	if userKey == "" {
 		userKey = "default"
 	}
-	where := []string{"h.user_key=?", "i.deleted_at=0", "l.enabled=1"}
-	args := []any{userKey}
-	where, args = appendAllowedLibFilter(where, args, "l.name", allowed)
-	wq := strings.Join(where, " and ")
-	rows := s.catQueryMaps(`select h.item_id, h.media_file_id, h.position_ms, h.last_event, h.play_count, h.last_played_at,
-		i.public_id, i.title, i.num, l.name as lib,
-		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-		from play_history h
-		join item i on i.id=h.item_id
-		join library l on l.id=i.library_id
-		where `+wq+`
-		order by h.last_played_at desc limit ?`, append(append([]any{}, args...), limit)...)
-	items := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		pub := mapStr(r, "public_id")
+	hist := s.userQueryMaps(`select item_id, media_file_id, position_ms, last_event, play_count, last_played_at
+		from play_history where user_key=? order by last_played_at desc`, userKey)
+	ids := make([]int64, 0, len(hist))
+	for _, h := range hist {
+		ids = append(ids, mapInt64Must(h, "item_id"))
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
+	items := make([]map[string]any, 0, len(hist))
+	total, today := 0, 0
+	dayStart := time.Now().Truncate(24 * time.Hour).Unix()
+	for _, h := range hist {
+		it := rowsByID[mapInt64Must(h, "item_id")]
+		if it == nil {
+			continue
+		}
+		lib := mapStr(it, "lib")
+		if !libAllowed(allowed, lib) {
+			continue
+		}
+		total++
+		lp := mapInt64Must(h, "last_played_at")
+		if lp >= dayStart {
+			today++
+		}
+		if len(items) >= limit {
+			continue
+		}
+		pub := mapStr(it, "public_id")
 		items = append(items, map[string]any{
 			"id":             pub,
-			"name":           mapStr(r, "title"),
-			"num":            mapStr(r, "num"),
-			"lib":            mapStr(r, "lib"),
+			"name":           mapStr(it, "title"),
+			"num":            mapStr(it, "num"),
+			"lib":            lib,
 			"poster":         "/api/emby/image?id=" + pub + "&kind=poster",
-			"position_ms":    mapInt64Must(r, "position_ms"),
-			"last_event":     mapStr(r, "last_event"),
-			"play_count":     mapInt64Must(r, "play_count"),
-			"last_played_at": mapInt64Must(r, "last_played_at"),
-			"path":           mapStr(r, "host_path"),
+			"position_ms":    mapInt64Must(h, "position_ms"),
+			"last_event":     mapStr(h, "last_event"),
+			"play_count":     mapInt64Must(h, "play_count"),
+			"last_played_at": lp,
+			"path":           mapStr(it, "host_path"),
 		})
-	}
-	total := 0
-	if q := s.catQueryMaps("select count(*) as n, coalesce(sum(h.play_count),0) as plays from play_history h join item i on i.id=h.item_id join library l on l.id=i.library_id where "+wq, args...); len(q) > 0 {
-		total = int(mapInt64Must(q[0], "n"))
-	}
-	today := 0
-	dayStart := time.Now().Truncate(24 * time.Hour).Unix()
-	if q := s.catQueryMaps("select count(*) as n from play_history h join item i on i.id=h.item_id join library l on l.id=i.library_id where "+wq+" and h.last_played_at>=?", append(append([]any{}, args...), dayStart)...); len(q) > 0 {
-		today = int(mapInt64Must(q[0], "n"))
 	}
 	return map[string]any{"items": items, "total": total, "today": today}
 }
@@ -1057,28 +1064,61 @@ func (s *Server) catalogFavorites(page, size int, term, userKey string, allowed 
 	if userKey == "" {
 		userKey = "default"
 	}
-	where := []string{"i.deleted_at=0", "l.enabled=1", "u.user_key=?", "u.favorite=1"}
-	args := []any{userKey}
-	where, args = appendAllowedLibFilter(where, args, "l.name", allowed)
-	if term != "" {
-		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
-		where = append(where, "(i.title like ? or i.num like ?)")
-		args = append(args, like, like)
+	favs := s.userQueryMaps(`select item_id, updated_at from item_user where user_key=? and favorite=1 order by updated_at desc`, userKey)
+	ids := make([]int64, 0, len(favs))
+	for _, f := range favs {
+		ids = append(ids, mapInt64Must(f, "item_id"))
 	}
-	wq := strings.Join(where, " and ")
-	base := ` from item i join library l on l.id=i.library_id join item_user u on u.item_id=i.id where ` + wq
-	var total int64
-	if c := s.catUsable(); c != nil {
-		_ = c.db.QueryRow("select count(*)"+base, args...).Scan(&total)
+	rowsByID := s.catItemRowsByIDs(ids)
+	needle := strings.ToLower(term)
+	type favEntry struct {
+		row  map[string]any
+		at   int64
+		date int64
 	}
-	args2 := append(append([]any{}, args...), size, (page-1)*size)
-	rows := s.catQueryMaps(`select i.*, l.name as lib, u.updated_at as favorited_at,
-		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path`+
-		base+` order by u.updated_at desc, i.date_created desc limit ? offset ?`, args2...)
-	items := make([]map[string]any, 0, len(rows))
-	for _, r := range rows {
-		it := s.catUsable().catalogItemMap(r)
-		it["favorited_at"] = mapInt64Must(r, "favorited_at")
+	matched := make([]favEntry, 0, len(favs))
+	seen := map[int64]bool{}
+	for _, f := range favs {
+		id := mapInt64Must(f, "item_id")
+		if seen[id] {
+			continue
+		}
+		it := rowsByID[id]
+		if it == nil {
+			continue
+		}
+		if !libAllowed(allowed, mapStr(it, "lib")) {
+			continue
+		}
+		if term != "" {
+			if !strings.Contains(strings.ToLower(mapStr(it, "title")), needle) &&
+				!strings.Contains(strings.ToLower(mapStr(it, "num")), needle) {
+				continue
+			}
+		}
+		seen[id] = true
+		matched = append(matched, favEntry{row: it, at: mapInt64Must(f, "updated_at"), date: mapInt64Must(it, "date_created")})
+	}
+	sort.SliceStable(matched, func(i, j int) bool {
+		if matched[i].at != matched[j].at {
+			return matched[i].at > matched[j].at
+		}
+		return matched[i].date > matched[j].date
+	})
+	total := len(matched)
+	startIdx := (page - 1) * size
+	if startIdx > total {
+		startIdx = total
+	}
+	endIdx := startIdx + size
+	if endIdx > total {
+		endIdx = total
+	}
+	items := make([]map[string]any, 0, endIdx-startIdx)
+	c := s.catUsable()
+	for _, m := range matched[startIdx:endIdx] {
+		it := c.catalogItemMap(m.row)
+		it["favorited_at"] = m.at
 		items = append(items, it)
 	}
 	return map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": ""}
@@ -1146,20 +1186,43 @@ func (s *Server) catalogHomeContinue(limit int, userKey string, allowed map[stri
 	if userKey == "" {
 		userKey = "default"
 	}
-	where := []string{"i.deleted_at=0", "l.enabled=1", "p.user_key=?", "coalesce(u.played,0)=0"}
-	args := []any{userKey}
-	where, args = appendAllowedLibFilter(where, args, "l.name", allowed)
-	wq := strings.Join(where, " and ")
-	base := `from play_progress p join item i on i.id=p.item_id join library l on l.id=i.library_id
-		left join item_user u on u.item_id=i.id and u.user_key=?
-		where ` + wq + `
-		and p.media_file_id=(select p2.media_file_id from play_progress p2 where p2.item_id=p.item_id and p2.user_key=? order by p2.updated_at desc, p2.media_file_id desc limit 1)`
-	baseArgs := append([]any{userKey}, args...)
-	baseArgs = append(baseArgs, userKey)
-	rows := s.catQueryMaps(`select i.public_id, i.title, i.num, l.name as lib, p.position_ms, p.duration_ms
-		`+base+` order by p.updated_at desc limit ?`, append(append([]any{}, baseArgs...), limit)...)
+	progress := s.userQueryMaps(`select item_id, media_file_id, position_ms, duration_ms, updated_at
+		from play_progress where user_key=? order by updated_at desc, media_file_id desc`, userKey)
+	played := map[int64]bool{}
+	for _, p := range s.userQueryMaps(`select item_id from item_user where user_key=? and played=1`, userKey) {
+		played[mapInt64Must(p, "item_id")] = true
+	}
+	seen := map[int64]bool{}
+	latest := make([]map[string]any, 0, len(progress))
+	ids := make([]int64, 0, len(progress))
+	for _, r := range progress {
+		id := mapInt64Must(r, "item_id")
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if played[id] {
+			continue
+		}
+		latest = append(latest, r)
+		ids = append(ids, id)
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
 	items := []map[string]any{}
-	for _, r := range rows {
+	total := 0
+	for _, r := range latest {
+		it := rowsByID[mapInt64Must(r, "item_id")]
+		if it == nil {
+			continue
+		}
+		lib := mapStr(it, "lib")
+		if !libAllowed(allowed, lib) {
+			continue
+		}
+		total++
+		if len(items) >= limit {
+			continue
+		}
 		pos, dur := mapInt64Must(r, "position_ms"), mapInt64Must(r, "duration_ms")
 		pct := 0
 		if dur > 0 {
@@ -1171,16 +1234,12 @@ func (s *Server) catalogHomeContinue(limit int, userKey string, allowed map[stri
 				pct = 0
 			}
 		}
-		id := mapStr(r, "public_id")
+		id := mapStr(it, "public_id")
 		items = append(items, map[string]any{
-			"id": id, "name": mapStr(r, "title"), "lib": mapStr(r, "lib"), "num": catFirst(mapStr(r, "num"), numOf(mapStr(r, "title"))),
+			"id": id, "name": mapStr(it, "title"), "lib": lib, "num": catFirst(mapStr(it, "num"), numOf(mapStr(it, "title"))),
 			"poster": fmt.Sprintf("/api/emby/poster?id=%s&v=2", id), "progress": pct,
 			"position_ticks": pos * 10000, "duration_ticks": dur * 10000,
 		})
-	}
-	total := len(items)
-	if q := s.catQueryMaps("select count(*) as n "+base, baseArgs...); len(q) > 0 {
-		total = int(mapInt64Must(q[0], "n"))
 	}
 	return map[string]any{"items": items, "ts": float64(time.Now().Unix()), "sid": "", "total": total}
 }

@@ -144,3 +144,35 @@ web/
 - CI：新增 `Go race detector` job（`CGO_ENABLED=1 go test -race ./...`），与 vet/test/build、前端构建一起通过。
 - 真实数据干跑（catalog 只读，state 写临时目录）：`migrated 1 users`，146 sessions / 162 audit，state meta 仅 `owner_user_id`、`schema_version`。
 - 待办（阶段 2）：用户观看数据（media_user/item_user/play_progress/play_history）迁出 catalog；统一响应包络与 slog 结构化日志；handler 注册化拆分。
+
+
+## 8. 阶段 2 落地记录（用户数据迁出 + 去包级全局）
+
+目标：把不可丢的用户数据从可重建的 catalog 索引库搬到 `mma_state.db`，并消灭 `gaps.go` 的包级全局。
+
+### 8.1 用户数据归属状态库
+- 新文件 `internal/server/userdata.go`：`userDataSchema`（`play_progress`/`play_history`/`item_user`/`media_user` 及索引）、`userDataTables`、`migrateLegacyUserData`、`userDB()`、`userQueryMaps()`、`catItemRowsByIDs()`、`deleteUserDataForFiles()`、`libAllowed()`。
+- `ensureAuthStore` 现在依次执行：`rbacSchema` → `userDataSchema` → `migrateLegacyState` → `migrateLegacyUserData` → seed → `ensureOwnerLocked` → `migrateDefaultUserData(st.db, ownerID)`。`migrateLegacyUserData` 独立于账号迁移，靠“状态库四张表全空 + 旧库存在 play_progress 表”判定，一次性把旧行拷入并保留旧行供回滚；`migrateDefaultUserData` 的 `default` → owner id 改写在状态库上执行。
+- 所有读写改走状态库：`catalogDetail`/`catalogPlay`/`catalogProgressSave`/`catalogAction`/`catalogRecomputeEpisodeItemPlayed`/`embyMovieUserData`/`embyEpisodeUserDataFiles` 以及会话进度、收藏、推荐等。
+- 三条复杂跨库 join 改为“状态库取用户行 → `catItemRowsByIDs` 分批取 catalog 条目 → Go 层合并/排序/过滤/分页”：
+  - `catalogPlayHistory`：`play_history` 行 + catalog 行，`total/today` 在过滤后统计。
+  - `catalogFavorites`：`item_user favorite=1` + catalog 行，标题/编号模糊匹配在 Go 层（大小写不敏感），按收藏时间/入库时间排序。
+  - `catalogHomeContinue`：`play_progress` 取每条目最新一条 + 排除 `item_user.played=1`，按更新时间排序。
+  - `embyResume` / `embyNextUp` / `embyFavoriteItems` / `embyRecommendations` 同样改为状态库行 + catalog 行合并；`catItemRowsByIDs` 附带 `ec`（剧集文件数）供推荐过滤电影。
+- 写串行化：`Server.userWriteMu` 串行化 `catalogProgressSave`/`catalogAction`/`deleteUserDataForFiles` 对状态库的写入；读仍并发（WAL + busy_timeout）。
+- 索引清理：`cleanupDeletedMedia` 与 `catalog_scan.go` 的 `deleteItemMediaFilesTx` 不再在 catalog 事务里删用户表，而是收集被硬删的 `media_file.id`，事务提交后调用 `deleteUserDataForFiles`。旧 catalog 表仍保留但不再写入（只供回滚）。
+- 测试：`TestUserDataWritesLandInStateDB`（写入落在状态库、旧 catalog 表为 0、按文件清理生效）、`TestStateDBMigratesFromLegacyCatalogDB` 扩展（四张表迁移 + `default`→owner 改写 + 旧行保留）。
+
+### 8.2 去 gaps.go 包级全局
+- 新增 `gapStore`（`snapMu/cur/refreshing/again`、`buildMu`、`tablesMu/tablesReady`、`itemsMu/items`、`batchMu/batchJobs/batchOrder/batchSeq`），作为 `Server.gap` 字段；`gapCacheClear`/`gapTriggerRefresh`/`gapDoRefresh`/`gapBuildSnapshot`/`gapGetSnapshot`/`gapIsRefreshing`/`gapStats`/`gapItemsCachePut`/`gapBatchUpdate`/`gapBatchPruneLocked` 全部改为 `*Server` 方法。
+- 删除 `gapServer/gapServerMu`、`currentGapServer()`、`setGapServer()`，后台刷新直接使用触发它的 `s`；`handleGapStats`/`handleGapItems` 不再设置全局。
+- 测试：`TestGapStateIsPerServer`（两个 Server 的批量任务互不可见）。
+
+### 8.3 真实数据只读干跑
+- 新二进制 `/tmp/mma-phase2`，scratch 配置 `catalog.enabled=false`、`catalog_db` 指向真实库（只读 attach）、全新 scratch `mma_state.db`：
+  `[state] migrated 1 users ...`、`[state] migrated 650 user-data rows ...`（play_progress 2 / play_history 38 / item_user 28 / media_user 582，与旧库一致，owner 键已改写）。
+
+### 8.4 阶段 2 剩余（下一步）
+- 领域包拆分：`store/catalog/media/emby/mdc/notify/auth/httpapi`（当前仍为单包，`Server` 字段仍偏多）。
+- 统一响应包络（`{"ok":false,"error":...,"code":...}`）与 `slog` 结构化日志。
+- 扫描写队列 / 分批提交 / `context` 贯穿；其余缓存（codecCache、emby 缓存）按需归位。

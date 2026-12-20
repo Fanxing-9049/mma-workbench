@@ -312,9 +312,6 @@ func (s *Server) ensureCatalog() *Catalog {
 		if err := s.ensureLibraryPublicIDs(db); err != nil {
 			log.Printf("[rbac] library public_id migration failed: %v", err)
 		}
-		if err := s.migrateDefaultUserData(db, s.ownerID()); err != nil {
-			log.Printf("[rbac] default user migration failed: %v", err)
-		}
 		if _, err := db.Exec(catalogSchemaFTS); err != nil {
 			// Older SQLite builds may lack the trigram tokenizer; fall back to
 			// the default SQLite tokenizer so search still works.
@@ -452,10 +449,17 @@ func (c *Catalog) setMeta(k, v string) {
 }
 
 func (c *Catalog) queryMaps(q string, args ...any) []map[string]any {
-	if c == nil || c.db == nil {
+	if c == nil {
 		return nil
 	}
-	rows, err := c.db.Query(q, args...)
+	return queryMapsDB(c.db, q, args...)
+}
+
+func queryMapsDB(db *sql.DB, q string, args ...any) []map[string]any {
+	if db == nil {
+		return nil
+	}
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		return nil
 	}
@@ -738,11 +742,12 @@ func (c *Catalog) cleanupDeletedMedia() {
 	var n int64
 	var hasDeletedMedia int
 	_ = tx.QueryRow(`select exists(select 1 from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0) limit 1`).Scan(&hasDeletedMedia)
+	var userFileIDs []int64
 	if hasDeletedMedia == 1 {
+		for _, r := range c.queryMaps(`select mf.id as id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0`) {
+			userFileIDs = append(userFileIDs, mapInt64Must(r, "id"))
+		}
 		n += del(`delete from subtitle where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-		n += del(`delete from media_user where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-		n += del(`delete from play_progress where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
-		n += del(`delete from play_history where media_file_id in (select mf.id from media_file mf join item i on i.id=mf.item_id where i.deleted_at>0)`)
 		n += del(`delete from media_file where item_id in (select id from item where deleted_at>0)`)
 	}
 	var hasDeletedArtwork int
@@ -770,6 +775,9 @@ func (c *Catalog) cleanupDeletedMedia() {
 	if e := tx.Commit(); e != nil {
 		log.Printf("[catalog] cleanup commit: %v", e)
 		return
+	}
+	if c.s != nil && len(userFileIDs) > 0 {
+		c.s.deleteUserDataForFiles(userFileIDs)
 	}
 	if n > 0 {
 		log.Printf("[catalog] cleanup removed %d stale media/artwork rows", n)

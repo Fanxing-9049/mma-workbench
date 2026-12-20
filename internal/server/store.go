@@ -65,6 +65,11 @@ type Server struct {
 	cfgStore *configStore
 	prog     *progressStore
 
+	gap gapStore
+
+	// userWriteMu serializes writes to user data (state db) across handlers.
+	userWriteMu sync.Mutex
+
 	// allowLoopbackProxy is only set by tests (fake upstream on 127.0.0.1).
 	allowLoopbackProxy bool
 
@@ -121,10 +126,10 @@ type Server struct {
 	itemsMu sync.Mutex
 	items   map[string]*itemsCacheEntry
 
-	embyCacheMu sync.Mutex
-	embyCache   map[string]*embyListCacheEntry
-	libTypes    map[string]string
-	libTypesAt  time.Time
+	embyCacheMu  sync.Mutex
+	embyCache    map[string]*embyListCacheEntry
+	libTypes     map[string]string
+	libTypesAt   time.Time
 	embyInflight map[string]chan struct{}
 
 	embySessMu sync.Mutex
@@ -156,13 +161,13 @@ type Server struct {
 	cdnLoc map[string]*cdnEntry
 
 	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
-	strmIdxMu        sync.Mutex
-	strmIdx          map[string]string
-	strmIdxAt        time.Time
-	strmBackfilling  bool
-	folderStrmMu     sync.Mutex
-	folderStrmSet    map[string]bool
-	folderStrmAt     time.Time
+	strmIdxMu       sync.Mutex
+	strmIdx         map[string]string
+	strmIdxAt       time.Time
+	strmBackfilling bool
+	folderStrmMu    sync.Mutex
+	folderStrmSet   map[string]bool
+	folderStrmAt    time.Time
 
 	// transcodeSem bounds concurrent ffmpeg processes (transcode + HLS).
 	transcodeMu  sync.Mutex

@@ -724,8 +724,9 @@ func (c *Catalog) reconcileMissing(libID int64, seen map[string]bool) int {
 		c.writeMu.Unlock()
 		return 0
 	}
+	var userFileIDs []int64
 	for _, it := range stale {
-		c.deleteItemMediaFilesTx(tx, it.id)
+		userFileIDs = append(userFileIDs, c.deleteItemMediaFilesTx(tx, it.id)...)
 		_, _ = tx.Exec("update item set deleted_at=? where id=? and deleted_at=0", now, it.id)
 		_, _ = tx.Exec("delete from item_fts where rowid=?", it.id)
 	}
@@ -735,6 +736,9 @@ func (c *Catalog) reconcileMissing(libID int64, seen map[string]bool) int {
 		return 0
 	}
 	c.writeMu.Unlock()
+	if c.s != nil && len(userFileIDs) > 0 {
+		c.s.deleteUserDataForFiles(userFileIDs)
+	}
 	c.invalidateItemsCache()
 	for _, it := range stale {
 		c.s.sseBroadcast("item", map[string]any{"action": "removed", "id": it.pub, "name": it.title, "num": it.num, "ts": now})
@@ -770,8 +774,9 @@ func (c *Catalog) reconcileMissingPrefix(libID int64, relPrefix string, seen map
 		c.writeMu.Unlock()
 		return 0
 	}
+	var userFileIDs []int64
 	for _, it := range stale {
-		c.deleteItemMediaFilesTx(tx, it.id)
+		userFileIDs = append(userFileIDs, c.deleteItemMediaFilesTx(tx, it.id)...)
 		_, _ = tx.Exec("update item set deleted_at=? where id=? and deleted_at=0", now, it.id)
 		_, _ = tx.Exec("delete from item_fts where rowid=?", it.id)
 	}
@@ -780,6 +785,9 @@ func (c *Catalog) reconcileMissingPrefix(libID int64, relPrefix string, seen map
 		return 0
 	}
 	c.writeMu.Unlock()
+	if c.s != nil && len(userFileIDs) > 0 {
+		c.s.deleteUserDataForFiles(userFileIDs)
+	}
 	c.invalidateItemsCache()
 	for _, it := range stale {
 		c.s.sseBroadcast("item", map[string]any{"action": "removed", "id": it.pub, "name": it.title, "num": it.num, "ts": now})
@@ -829,9 +837,12 @@ func (c *Catalog) softDeleteFolder(lib Library, libID int64, root, folder string
 	}
 }
 
-func (c *Catalog) deleteItemMediaFilesTx(tx *sql.Tx, itemID int64) {
+// deleteItemMediaFilesTx removes media_file rows for an item and returns the
+// removed file ids so the caller can purge user data from the state db after
+// the catalog transaction commits.
+func (c *Catalog) deleteItemMediaFilesTx(tx *sql.Tx, itemID int64) []int64 {
+	var ids []int64
 	if rows, err := tx.Query("select id from media_file where item_id=?", itemID); err == nil {
-		var ids []int64
 		for rows.Next() {
 			var id int64
 			if rows.Scan(&id) == nil {
@@ -841,12 +852,10 @@ func (c *Catalog) deleteItemMediaFilesTx(tx *sql.Tx, itemID int64) {
 		rows.Close()
 		for _, id := range ids {
 			_, _ = tx.Exec("delete from subtitle where media_file_id=?", id)
-			_, _ = tx.Exec("delete from media_user where media_file_id=?", id)
-			_, _ = tx.Exec("delete from play_progress where media_file_id=?", id)
-			_, _ = tx.Exec("delete from play_history where media_file_id=?", id)
 		}
 	}
 	_, _ = tx.Exec("delete from media_file where item_id=?", itemID)
+	return ids
 }
 
 func dirHasVideo(dir string) bool {

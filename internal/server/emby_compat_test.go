@@ -214,8 +214,11 @@ func TestEmbyCompatAuthBrowseAndPlay(t *testing.T) {
 	if code != http.StatusNoContent {
 		t.Fatalf("Sessions/Playing = %d", code)
 	}
+	var posItemID, posFileID int64
+	_ = srv.cat.db.QueryRow("select id from item where title='剧A' limit 1").Scan(&posItemID)
+	_ = srv.cat.db.QueryRow("select id from media_file where host_path like '%剧A%S01E01.mp4' limit 1").Scan(&posFileID)
 	var pos int64
-	_ = srv.cat.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=(select id from item where public_id=(select public_id from item where title='剧A' limit 1)) and media_file_id=(select id from media_file where host_path like '%剧A%S01E01.mp4' limit 1) and user_key=?", uid).Scan(&pos)
+	_ = srv.userDB().QueryRow(`select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?`, posItemID, posFileID, uid).Scan(&pos)
 	if pos != 500 {
 		t.Fatalf("play_progress position_ms = %d, want 500", pos)
 	}
@@ -349,9 +352,11 @@ func TestEmbyCompatUserActionsAndCapabilities(t *testing.T) {
 	if !ok {
 		t.Fatalf("bad episode id %q", epID)
 	}
+	var itemIDForState int64
+	_ = srv.cat.db.QueryRow(`select id from item where public_id=?`, pub).Scan(&itemIDForState)
 	state := func() (int, int) {
 		var played, fav int
-		_ = srv.cat.db.QueryRow(`select coalesce(mu.played,0), coalesce(mu.favorite,0) from media_user mu join item i on i.id=mu.item_id where i.public_id=? and mu.media_file_id=? and mu.user_key=?`, pub, fid, uid).Scan(&played, &fav)
+		_ = srv.userDB().QueryRow(`select coalesce(played,0), coalesce(favorite,0) from media_user where item_id=? and media_file_id=? and user_key=?`, itemIDForState, fid, uid).Scan(&played, &fav)
 		return played, fav
 	}
 
@@ -464,7 +469,12 @@ func TestEmbyCompatMultiVersionAndNextUp(t *testing.T) {
 		t.Fatalf("mark played = %d", code)
 	}
 	var playedCount int
-	_ = srv.cat.db.QueryRow(`select count(*) from media_user mu join item i on i.id=mu.item_id where i.series_key=? and mu.media_file_id in (select id from media_file where episode_no=1) and mu.played=1 and mu.user_key=?`, seriesKey, uid).Scan(&playedCount)
+	for _, r := range srv.cat.queryMaps(`select i.id as item_id, mf.id as file_id from item i join media_file mf on mf.item_id=i.id where i.series_key=? and mf.episode_no=1`, seriesKey) {
+		var n int
+		_ = srv.userDB().QueryRow(`select count(*) from media_user where item_id=? and media_file_id=? and played=1 and user_key=?`,
+			mapInt64Must(r, "item_id"), mapInt64Must(r, "file_id"), uid).Scan(&n)
+		playedCount += n
+	}
 	if playedCount != 2 {
 		t.Fatalf("played rows = %d, want 2", playedCount)
 	}
@@ -479,7 +489,7 @@ func TestEmbyCompatMultiVersionAndNextUp(t *testing.T) {
 		t.Fatalf("Sessions/Playing = %d", code)
 	}
 	var pos int64
-	_ = srv.cat.db.QueryRow(`select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?`, ver2Item, ver2File, uid).Scan(&pos)
+	_ = srv.userDB().QueryRow(`select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?`, ver2Item, ver2File, uid).Scan(&pos)
 	if pos != 500 {
 		t.Fatalf("progress on second version = %d, want 500", pos)
 	}

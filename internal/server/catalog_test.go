@@ -404,12 +404,12 @@ func TestEmbyActionSingleEpisodeFileID(t *testing.T) {
 	const u = "u_ep"
 	playedOf := func(fid int64) int {
 		var p int
-		_ = c.db.QueryRow(`select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?`, itemID, fid, u).Scan(&p)
+		_ = srv.userDB().QueryRow(`select coalesce(played,0) from media_user where item_id=? and media_file_id=? and user_key=?`, itemID, fid, u).Scan(&p)
 		return p
 	}
 	itemPlayed := func() int {
 		var p int
-		_ = c.db.QueryRow(`select coalesce(played,0) from item_user where item_id=? and user_key=?`, itemID, u).Scan(&p)
+		_ = srv.userDB().QueryRow(`select coalesce(played,0) from item_user where item_id=? and user_key=?`, itemID, u).Scan(&p)
 		return p
 	}
 	// Mark only episode 1 played: episode 2 and the series item stay unplayed.

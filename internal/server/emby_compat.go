@@ -1082,12 +1082,14 @@ func (s *Server) embyMovieUserData(row map[string]any, r *http.Request) map[stri
 	itemID := mapInt64Must(row, "id")
 	userKey := s.reqUserKey(r)
 	var fav, played int64
-	_ = c.db.QueryRow("select coalesce(favorite,0), coalesce(played,0) from item_user where item_id=? and user_key=?", itemID, userKey).Scan(&fav, &played)
-	var pos int64
-	_ = c.db.QueryRow("select coalesce(max(position_ms),0) from play_progress where item_id=? and user_key=?", itemID, userKey).Scan(&pos)
+	if udb := s.userDB(); udb != nil {
+		_ = udb.QueryRow("select coalesce(favorite,0), coalesce(played,0) from item_user where item_id=? and user_key=?", itemID, userKey).Scan(&fav, &played)
+		var pos int64
+		_ = udb.QueryRow("select coalesce(max(position_ms),0) from play_progress where item_id=? and user_key=?", itemID, userKey).Scan(&pos)
+		out["PlaybackPositionTicks"] = pos * 10000
+	}
 	out["Played"] = played == 1
 	out["IsFavorite"] = fav == 1
-	out["PlaybackPositionTicks"] = pos * 10000
 	return out
 }
 
@@ -1154,13 +1156,17 @@ func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey strin
 	if c == nil {
 		return out
 	}
+	udb := s.userDB()
+	if udb == nil {
+		return out
+	}
 	played, fav := false, false
 	var maxPos int64
 	for _, ef := range files {
 		itemID := mapInt64Must(ef.item, "id")
 		fid := mapInt64Must(ef.file, "id")
 		var p, f int64
-		_ = c.db.QueryRow("select coalesce(played,0), coalesce(favorite,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&p, &f)
+		_ = udb.QueryRow("select coalesce(played,0), coalesce(favorite,0) from media_user where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&p, &f)
 		if p == 1 {
 			played = true
 		}
@@ -1168,7 +1174,7 @@ func (s *Server) embyEpisodeUserDataFiles(files []embyEpisodeFile, userKey strin
 			fav = true
 		}
 		var pos int64
-		_ = c.db.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&pos)
+		_ = udb.QueryRow("select coalesce(position_ms,0) from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, fid, userKey).Scan(&pos)
 		if pos > maxPos {
 			maxPos = pos
 		}
@@ -2816,13 +2822,23 @@ func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userKey := s.reqUserKey(r)
-	where := []string{"pp.user_key=?", "pp.position_ms>0", "i.deleted_at=0", "l.enabled=1"}
-	args := []any{userKey}
-	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
-	rows := c.queryMaps(`select pp.item_id,pp.media_file_id,pp.position_ms,i.public_id as pub from play_progress pp
-		join item i on i.id=pp.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by pp.updated_at desc limit ?`, append(args, limit)...)
-	for _, pr := range rows {
-		row := s.embyRowByPublic(mapStr(pr, "pub"))
+	allowed := s.allowedLibraries(r)
+	prog := s.userQueryMaps(`select item_id, media_file_id, position_ms from play_progress
+		where user_key=? and position_ms>0 order by updated_at desc`, userKey)
+	ids := make([]int64, 0, len(prog))
+	for _, pr := range prog {
+		ids = append(ids, mapInt64Must(pr, "item_id"))
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
+	for _, pr := range prog {
+		if len(items) >= limit {
+			break
+		}
+		it := rowsByID[mapInt64Must(pr, "item_id")]
+		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+			continue
+		}
+		row := s.embyRowByPublic(mapStr(it, "public_id"))
 		if row == nil {
 			continue
 		}
@@ -2869,17 +2885,26 @@ func (s *Server) embyNextUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userKey := s.reqUserKey(r)
-	where := []string{"pp.user_key=?", "pp.position_ms>0", "i.deleted_at=0", "l.enabled=1"}
-	args := []any{userKey}
-	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
-	rows := c.queryMaps(`select pp.item_id,pp.media_file_id,pp.position_ms,i.public_id as pub from play_progress pp
-		join item i on i.id=pp.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by pp.updated_at desc limit 100`, args...)
+	allowed := s.allowedLibraries(r)
+	prog := s.userQueryMaps(`select item_id, media_file_id, position_ms from play_progress
+		where user_key=? and position_ms>0 order by updated_at desc`, userKey)
+	ids := make([]int64, 0, len(prog))
+	for _, pr := range prog {
+		ids = append(ids, mapInt64Must(pr, "item_id"))
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
 	seenSeries := map[string]bool{}
-	for _, pr := range rows {
-		if len(items) >= limit {
+	matched := 0
+	for _, pr := range prog {
+		if len(items) >= limit || matched >= 100 {
 			break
 		}
-		row := s.embyRowByPublic(mapStr(pr, "pub"))
+		it := rowsByID[mapInt64Must(pr, "item_id")]
+		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+			continue
+		}
+		matched++
+		row := s.embyRowByPublic(mapStr(it, "public_id"))
 		if row == nil {
 			continue
 		}
@@ -3000,12 +3025,19 @@ func (s *Server) embyFavoriteItems(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"Items": items, "TotalRecordCount": 0, "StartIndex": 0, "HasMore": false})
 		return
 	}
-	where := []string{"iu.user_key=?", "iu.favorite=1", "i.deleted_at=0", "l.enabled=1"}
-	args := []any{s.reqUserKey(r)}
-	where, args = appendAllowedLibFilter(where, args, "l.name", s.allowedLibraries(r))
-	rows := c.queryMaps(`select i.public_id as pub from item_user iu join item i on i.id=iu.item_id join library l on l.id=i.library_id where `+strings.Join(where, " and ")+` order by iu.updated_at desc`, args...)
-	for _, fr := range rows {
-		row := s.embyRowByPublic(mapStr(fr, "pub"))
+	allowed := s.allowedLibraries(r)
+	favs := s.userQueryMaps(`select item_id from item_user where user_key=? and favorite=1 order by updated_at desc`, s.reqUserKey(r))
+	ids := make([]int64, 0, len(favs))
+	for _, fr := range favs {
+		ids = append(ids, mapInt64Must(fr, "item_id"))
+	}
+	rowsByID := s.catItemRowsByIDs(ids)
+	for _, fr := range favs {
+		it := rowsByID[mapInt64Must(fr, "item_id")]
+		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+			continue
+		}
+		row := s.embyRowByPublic(mapStr(it, "public_id"))
 		if row == nil {
 			continue
 		}

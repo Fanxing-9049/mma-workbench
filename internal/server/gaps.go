@@ -62,29 +62,32 @@ type gapSnapshot struct {
 	stale bool
 }
 
-var gapSnap = struct {
-	sync.RWMutex
+// gapStore holds all per-server gap-workbench state. It used to be package
+// globals, which made multiple Server instances share caches and batch jobs.
+type gapStore struct {
+	snapMu     sync.RWMutex
 	cur        *gapSnapshot
 	refreshing bool
 	again      bool
-}{}
 
-var gapBuildMu sync.Mutex
+	buildMu sync.Mutex
 
-var gapTablesMu struct {
-	sync.Mutex
-	ready bool
+	tablesMu    sync.Mutex
+	tablesReady bool
+
+	itemsMu sync.Mutex
+	items   map[string]gapItemsCacheEntry
+
+	batchMu    sync.Mutex
+	batchJobs  map[string]*gapBatchJob
+	batchOrder []string
+	batchSeq   int64
 }
 
 type gapItemsCacheEntry struct {
 	at  time.Time
 	val map[string]any
 }
-
-var gapItemsCache = struct {
-	sync.Mutex
-	entries map[string]gapItemsCacheEntry
-}{}
 
 type gapTaskInfo struct {
 	id     int64
@@ -98,21 +101,21 @@ type gapMdcIndex struct {
 	failedTasks int64
 }
 
-func gapCacheClear() {
-	gapItemsCache.Lock()
-	gapItemsCache.entries = nil
-	gapItemsCache.Unlock()
-	gapSnap.Lock()
-	has := gapSnap.cur != nil
+func (s *Server) gapCacheClear() {
+	s.gap.itemsMu.Lock()
+	s.gap.items = nil
+	s.gap.itemsMu.Unlock()
+	s.gap.snapMu.Lock()
+	has := s.gap.cur != nil
 	if has {
-		gapSnap.cur.stale = true
+		s.gap.cur.stale = true
 	}
-	if gapSnap.refreshing {
-		gapSnap.again = true
+	if s.gap.refreshing {
+		s.gap.again = true
 	}
-	gapSnap.Unlock()
+	s.gap.snapMu.Unlock()
 	if has {
-		gapTriggerRefresh(false)
+		s.gapTriggerRefresh(false)
 	}
 }
 
@@ -205,49 +208,45 @@ func (s *Server) gapBuildMdcIndex() *gapMdcIndex {
 	return idx
 }
 
-func gapTriggerRefresh(force bool) {
-	gapSnap.Lock()
-	if gapSnap.refreshing {
-		gapSnap.Unlock()
+func (s *Server) gapTriggerRefresh(force bool) {
+	s.gap.snapMu.Lock()
+	if s.gap.refreshing {
+		s.gap.snapMu.Unlock()
 		return
 	}
-	cur := gapSnap.cur
+	cur := s.gap.cur
 	if !force && cur != nil && !cur.stale && time.Since(cur.at) < gapSnapshotTTL {
-		gapSnap.Unlock()
+		s.gap.snapMu.Unlock()
 		return
 	}
-	gapSnap.refreshing = true
-	gapSnap.Unlock()
-	go gapDoRefresh()
+	s.gap.refreshing = true
+	s.gap.snapMu.Unlock()
+	go s.gapDoRefresh()
 }
 
-func gapDoRefresh() {
+func (s *Server) gapDoRefresh() {
 	for {
 		snap := func() *gapSnapshot {
-			gapBuildMu.Lock()
-			defer gapBuildMu.Unlock()
-			return gapBuildSnapshot()
+			s.gap.buildMu.Lock()
+			defer s.gap.buildMu.Unlock()
+			return s.gapBuildSnapshot()
 		}()
-		gapSnap.Lock()
-		gapSnap.cur = snap
-		if gapSnap.again {
-			gapSnap.again = false
-			gapSnap.refreshing = true
-			gapSnap.Unlock()
+		s.gap.snapMu.Lock()
+		s.gap.cur = snap
+		if s.gap.again {
+			s.gap.again = false
+			s.gap.refreshing = true
+			s.gap.snapMu.Unlock()
 			continue
 		}
-		gapSnap.refreshing = false
-		gapSnap.Unlock()
+		s.gap.refreshing = false
+		s.gap.snapMu.Unlock()
 		return
 	}
 }
 
-func gapBuildSnapshot() *gapSnapshot {
+func (s *Server) gapBuildSnapshot() *gapSnapshot {
 	start := time.Now()
-	s := currentGapServer()
-	if s == nil {
-		return &gapSnapshot{stats: map[string]any{"ts": time.Now().Unix()}, at: time.Now()}
-	}
 	idx := s.gapBuildMdcIndex()
 	stats := s.gapComputeStats(idx)
 	s.gapSyncMdcTablesFor(idx)
@@ -256,48 +255,31 @@ func gapBuildSnapshot() *gapSnapshot {
 	return snap
 }
 
-// currentGapServer is set by the handler before triggering refreshes so the
-// background builder can reach the catalog without threading a parameter.
-var gapServerMu sync.RWMutex
-var gapServer *Server
-
-func currentGapServer() *Server {
-	gapServerMu.RLock()
-	defer gapServerMu.RUnlock()
-	return gapServer
-}
-
-func setGapServer(s *Server) {
-	gapServerMu.Lock()
-	gapServer = s
-	gapServerMu.Unlock()
-}
-
-func gapGetSnapshot(force bool) *gapSnapshot {
-	gapSnap.RLock()
-	cur := gapSnap.cur
-	gapSnap.RUnlock()
+func (s *Server) gapGetSnapshot(force bool) *gapSnapshot {
+	s.gap.snapMu.RLock()
+	cur := s.gap.cur
+	s.gap.snapMu.RUnlock()
 	if cur == nil {
-		gapTriggerRefresh(true)
+		s.gapTriggerRefresh(true)
 		for i := 0; i < 6000; i++ {
 			time.Sleep(50 * time.Millisecond)
-			gapSnap.RLock()
-			cur = gapSnap.cur
-			gapSnap.RUnlock()
+			s.gap.snapMu.RLock()
+			cur = s.gap.cur
+			s.gap.snapMu.RUnlock()
 			if cur != nil {
 				return cur
 			}
 		}
 		return &gapSnapshot{stats: map[string]any{"ts": time.Now().Unix()}, at: time.Now()}
 	}
-	gapTriggerRefresh(force)
+	s.gapTriggerRefresh(force)
 	return cur
 }
 
-func gapIsRefreshing() bool {
-	gapSnap.RLock()
-	defer gapSnap.RUnlock()
-	return gapSnap.refreshing
+func (s *Server) gapIsRefreshing() bool {
+	s.gap.snapMu.RLock()
+	defer s.gap.snapMu.RUnlock()
+	return s.gap.refreshing
 }
 
 func (s *Server) gapEnsureTables() {
@@ -314,8 +296,8 @@ func (s *Server) gapSyncMdcTablesFor(idx *gapMdcIndex) {
 	if c == nil || idx == nil {
 		return
 	}
-	gapTablesMu.Lock()
-	defer gapTablesMu.Unlock()
+	s.gap.tablesMu.Lock()
+	defer s.gap.tablesMu.Unlock()
 	s.gapEnsureTables()
 	tx, err := c.db.Begin()
 	if err != nil {
@@ -345,7 +327,7 @@ func (s *Server) gapSyncMdcTablesFor(idx *gapMdcIndex) {
 		log.Printf("[gaps] commit: %v", err)
 		return
 	}
-	gapTablesMu.ready = true
+	s.gap.tablesReady = true
 }
 
 func (s *Server) gapCount(q string, args ...any) int64 {
@@ -417,13 +399,13 @@ func (s *Server) gapComputeStats(idx *gapMdcIndex) map[string]any {
 	}
 }
 
-func gapStats(force bool) map[string]any {
-	snap := gapGetSnapshot(force)
+func (s *Server) gapStats(force bool) map[string]any {
+	snap := s.gapGetSnapshot(force)
 	out := make(map[string]any, len(snap.stats)+3)
 	for k, v := range snap.stats {
 		out[k] = v
 	}
-	out["refreshing"] = gapIsRefreshing()
+	out["refreshing"] = s.gapIsRefreshing()
 	out["built_at"] = snap.at.Unix()
 	return out
 }
@@ -440,31 +422,30 @@ func gapStatInt(stats map[string]any, key string) int64 {
 	return 0
 }
 
-func gapItemsCachePut(key string, out map[string]any) {
-	gapItemsCache.Lock()
-	if gapItemsCache.entries == nil {
-		gapItemsCache.entries = map[string]gapItemsCacheEntry{}
+func (s *Server) gapItemsCachePut(key string, out map[string]any) {
+	s.gap.itemsMu.Lock()
+	if s.gap.items == nil {
+		s.gap.items = map[string]gapItemsCacheEntry{}
 	}
-	if len(gapItemsCache.entries) >= gapItemsCacheMax {
-		gapItemsCache.entries = map[string]gapItemsCacheEntry{}
+	if len(s.gap.items) >= gapItemsCacheMax {
+		s.gap.items = map[string]gapItemsCacheEntry{}
 	}
-	gapItemsCache.entries[key] = gapItemsCacheEntry{at: time.Now(), val: out}
-	gapItemsCache.Unlock()
+	s.gap.items[key] = gapItemsCacheEntry{at: time.Now(), val: out}
+	s.gap.itemsMu.Unlock()
 }
 
 func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]any {
 	key := fmt.Sprintf("%s|%s|%s|%d|%d", lib, filter, term, page, size)
-	gapItemsCache.Lock()
-	if e, ok := gapItemsCache.entries[key]; ok && time.Since(e.at) < gapItemsCacheTTL {
+	s.gap.itemsMu.Lock()
+	if e, ok := s.gap.items[key]; ok && time.Since(e.at) < gapItemsCacheTTL {
 		val := e.val
-		gapItemsCache.Unlock()
+		s.gap.itemsMu.Unlock()
 		return val
 	}
-	gapItemsCache.Unlock()
+	s.gap.itemsMu.Unlock()
 	var snap *gapSnapshot
 	if strings.HasPrefix(filter, "mdc_") {
-		setGapServer(s)
-		snap = gapGetSnapshot(false)
+		snap = s.gapGetSnapshot(false)
 	}
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
@@ -520,7 +501,7 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 		total = override
 		if total == 0 {
 			out := map[string]any{"total": int64(0), "page": page, "size": size, "items": []map[string]any{}, "filter": filter}
-			gapItemsCachePut(key, out)
+			s.gapItemsCachePut(key, out)
 			return out
 		}
 	} else {
@@ -539,7 +520,7 @@ func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]a
 		items = append(items, c.catalogItemMap(r))
 	}
 	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "filter": filter}
-	gapItemsCachePut(key, out)
+	s.gapItemsCachePut(key, out)
 	return out
 }
 
@@ -548,8 +529,7 @@ func (s *Server) handleGapStats(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, map[string]any{"error": "catalog not ready"})
 		return
 	}
-	setGapServer(s)
-	writeJSON(w, 200, gapStats(firstOr(r.URL.Query(), "refresh", "") == "1"))
+	writeJSON(w, 200, s.gapStats(firstOr(r.URL.Query(), "refresh", "") == "1"))
 }
 
 func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
@@ -557,7 +537,6 @@ func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 503, map[string]any{"error": "catalog not ready"})
 		return
 	}
-	setGapServer(s)
 	lib := strings.TrimSpace(firstOr(r.URL.Query(), "lib", ""))
 	f := firstOr(r.URL.Query(), "filter", "any")
 	switch f {
@@ -607,34 +586,29 @@ type gapBatchJob struct {
 	Error      string         `json:"error,omitempty"`
 }
 
-var gapBatchMu sync.Mutex
-var gapBatchJobs = map[string]*gapBatchJob{}
-var gapBatchOrder []string
-var gapBatchSeq int64
-
 func gapBatchSnapshotLocked(j *gapBatchJob) gapBatchJob {
 	cp := *j
 	cp.Items = append([]gapBatchItem(nil), j.Items...)
 	return cp
 }
 
-func gapBatchUpdate(id string, fn func(*gapBatchJob)) {
-	gapBatchMu.Lock()
-	defer gapBatchMu.Unlock()
-	if j := gapBatchJobs[id]; j != nil {
+func (s *Server) gapBatchUpdate(id string, fn func(*gapBatchJob)) {
+	s.gap.batchMu.Lock()
+	defer s.gap.batchMu.Unlock()
+	if j := s.gap.batchJobs[id]; j != nil {
 		fn(j)
 	}
 }
 
-func gapBatchPruneLocked() {
+func (s *Server) gapBatchPruneLocked() {
 	const keep = 20
-	for len(gapBatchOrder) > keep {
-		old := gapBatchOrder[0]
-		if j := gapBatchJobs[old]; j != nil && j.Status == "running" {
+	for len(s.gap.batchOrder) > keep {
+		old := s.gap.batchOrder[0]
+		if j := s.gap.batchJobs[old]; j != nil && j.Status == "running" {
 			return
 		}
-		delete(gapBatchJobs, old)
-		gapBatchOrder = gapBatchOrder[1:]
+		delete(s.gap.batchJobs, old)
+		s.gap.batchOrder = s.gap.batchOrder[1:]
 	}
 }
 
@@ -717,15 +691,15 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 	if limit > 200 {
 		limit = 200
 	}
-	gapBatchMu.Lock()
-	for _, id := range gapBatchOrder {
-		if j := gapBatchJobs[id]; j != nil && j.Status == "running" &&
+	s.gap.batchMu.Lock()
+	for _, id := range s.gap.batchOrder {
+		if j := s.gap.batchJobs[id]; j != nil && j.Status == "running" &&
 			j.Lib == lib && j.Filter == filter && j.Q == q {
-			gapBatchMu.Unlock()
+			s.gap.batchMu.Unlock()
 			return gapBatchJob{}, 409, "已有相同条件的批量任务进行中"
 		}
 	}
-	gapBatchMu.Unlock()
+	s.gap.batchMu.Unlock()
 
 	d := s.gapItems(lib, filter, q, 1, limit)
 	raw, _ := d["items"].([]map[string]any)
@@ -751,8 +725,11 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 		}
 		items = append(items, gi)
 	}
-	gapBatchMu.Lock()
-	gapBatchSeq++
+	s.gap.batchMu.Lock()
+	if s.gap.batchJobs == nil {
+		s.gap.batchJobs = map[string]*gapBatchJob{}
+	}
+	s.gap.batchSeq++
 	id := fmt.Sprintf("b%d", time.Now().UnixNano())
 	job := &gapBatchJob{
 		ID: id, Lib: lib, Filter: filter, Q: q, Limit: limit,
@@ -763,11 +740,11 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 		job.Status = "running"
 		job.FinishedAt = 0
 	}
-	gapBatchJobs[id] = job
-	gapBatchOrder = append(gapBatchOrder, id)
-	gapBatchPruneLocked()
+	s.gap.batchJobs[id] = job
+	s.gap.batchOrder = append(s.gap.batchOrder, id)
+	s.gapBatchPruneLocked()
 	cp := gapBatchSnapshotLocked(job)
-	gapBatchMu.Unlock()
+	s.gap.batchMu.Unlock()
 	if !dryRun {
 		go s.gapRunBatch(id)
 	}
@@ -775,20 +752,20 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 }
 
 func (s *Server) gapRunBatch(id string) {
-	gapBatchMu.Lock()
-	j := gapBatchJobs[id]
+	s.gap.batchMu.Lock()
+	j := s.gap.batchJobs[id]
 	if j == nil {
-		gapBatchMu.Unlock()
+		s.gap.batchMu.Unlock()
 		return
 	}
 	items := append([]gapBatchItem(nil), j.Items...)
-	gapBatchMu.Unlock()
+	s.gap.batchMu.Unlock()
 	sem := make(chan struct{}, 2)
 	var wg sync.WaitGroup
 	for i := range items {
 		it := &items[i]
 		if it.Action != "queued" {
-			gapBatchUpdate(id, func(j *gapBatchJob) { j.Skipped++; j.Done++ })
+			s.gapBatchUpdate(id, func(j *gapBatchJob) { j.Skipped++; j.Done++ })
 			continue
 		}
 		wg.Add(1)
@@ -798,7 +775,7 @@ func (s *Server) gapRunBatch(id string) {
 			defer func() { <-sem }()
 			tid, _, errMsg := s.mdcTaskIDForItem(it.ID)
 			if tid == 0 {
-				gapBatchUpdate(id, func(j *gapBatchJob) {
+				s.gapBatchUpdate(id, func(j *gapBatchJob) {
 					it.Action, it.Reason = "failed", errMsg
 					j.Failed++
 					j.Done++
@@ -806,14 +783,14 @@ func (s *Server) gapRunBatch(id string) {
 				})
 				return
 			}
-			gapBatchUpdate(id, func(j *gapBatchJob) {
+			s.gapBatchUpdate(id, func(j *gapBatchJob) {
 				it.MDCId = tid
 				it.StartedAt = time.Now().Unix()
 				j.Running++
 				j.Items = replaceBatchItem(j.Items, *it)
 			})
 			code, text := s.mdcCall("POST", fmt.Sprintf("/api/tasks/%d/restart", tid), map[string]any{})
-			gapBatchUpdate(id, func(j *gapBatchJob) {
+			s.gapBatchUpdate(id, func(j *gapBatchJob) {
 				j.Running--
 				j.Done++
 				it.FinishedAt = time.Now().Unix()
@@ -830,11 +807,11 @@ func (s *Server) gapRunBatch(id string) {
 		}()
 	}
 	wg.Wait()
-	gapBatchUpdate(id, func(j *gapBatchJob) {
+	s.gapBatchUpdate(id, func(j *gapBatchJob) {
 		j.Status = "done"
 		j.FinishedAt = time.Now().Unix()
 	})
-	gapCacheClear()
+	s.gapCacheClear()
 }
 
 func replaceBatchItem(items []gapBatchItem, it gapBatchItem) []gapBatchItem {
@@ -879,10 +856,10 @@ func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGapBatchStatus(w http.ResponseWriter, r *http.Request) {
 	id := firstOr(r.URL.Query(), "id", "")
-	gapBatchMu.Lock()
-	defer gapBatchMu.Unlock()
+	s.gap.batchMu.Lock()
+	defer s.gap.batchMu.Unlock()
 	if id != "" {
-		j := gapBatchJobs[id]
+		j := s.gap.batchJobs[id]
 		if j == nil {
 			writeJSON(w, 404, map[string]any{"error": "job not found"})
 			return
@@ -890,9 +867,9 @@ func (s *Server) handleGapBatchStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, gapBatchSnapshotLocked(j))
 		return
 	}
-	out := make([]gapBatchJob, 0, len(gapBatchOrder))
-	for i := len(gapBatchOrder) - 1; i >= 0; i-- {
-		if j := gapBatchJobs[gapBatchOrder[i]]; j != nil {
+	out := make([]gapBatchJob, 0, len(s.gap.batchOrder))
+	for i := len(s.gap.batchOrder) - 1; i >= 0; i-- {
+		if j := s.gap.batchJobs[s.gap.batchOrder[i]]; j != nil {
 			out = append(out, gapBatchSnapshotLocked(j))
 		}
 	}
