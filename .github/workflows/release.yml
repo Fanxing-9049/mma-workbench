@@ -47,7 +47,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=semver,pattern={{version}},value=${{ steps.ver.outputs.tag }}
+            type=raw,value=${{ steps.ver.outputs.version }}
             type=raw,value=latest
 
       - name: Build and push
