@@ -267,6 +267,27 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		}
 		writeJSON(w, 200, []any{})
 		return
+	case epL == "/library/virtualfolders":
+		s.embyVirtualFolders(w, r)
+		return
+	case epL == "/genres":
+		if !s.embyRequireAuth(w, r) {
+			return
+		}
+		s.embyGenres(w, r)
+		return
+	case epL == "/movies/recommendations":
+		s.embyRecommendations(w, r)
+		return
+	case epL == "/persons" || strings.HasPrefix(epL, "/persons/"):
+		s.embyPersonsRoute(w, r, ep[len("/Persons"):])
+		return
+	case epL == "/search/hints":
+		s.embySearchHints(w, r)
+		return
+	case strings.HasPrefix(epL, "/displaypreferences"):
+		s.embyDisplayPreferences(w, r, ep[len("/DisplayPreferences"):])
+		return
 	case epL == "/sessions/logout":
 		if !s.embyRequireAuth(w, r) {
 			return
@@ -572,6 +593,39 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 		return
 	}
 	rows := s.embyQueryRows(r, libName, term, "", "i.sort_title, i.id")
+	if g := strings.TrimSpace(catFirst(q.Get("GenreIds"), q.Get("Genres"))); g != "" {
+		want := map[string]bool{}
+		for _, x := range strings.Split(g, ",") {
+			if x = strings.ToLower(strings.TrimSpace(x)); x != "" {
+				want[x] = true
+			}
+		}
+		kept := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			for _, rg := range jsonStrArr(mapStr(row, "genres")) {
+				if want[strings.ToLower(strings.TrimSpace(rg))] {
+					kept = append(kept, row)
+					break
+				}
+			}
+		}
+		rows = kept
+	}
+	if y := strings.TrimSpace(catFirst(q.Get("Years"), q.Get("Year"))); y != "" {
+		want := map[string]bool{}
+		for _, x := range strings.Split(y, ",") {
+			if x = strings.TrimSpace(x); x != "" {
+				want[x] = true
+			}
+		}
+		kept := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			if want[strings.TrimSpace(mapStr(row, "year"))] {
+				kept = append(kept, row)
+			}
+		}
+		rows = kept
+	}
 	if strings.Contains(types, "episode") {
 		eps := s.embyEpisodesForRows(r, rows)
 		sort.SliceStable(eps, func(i, j int) bool {
@@ -1017,6 +1071,20 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 		writeJSON(w, 404, map[string]any{"error": "not found"})
 		return
 	}
+	switch strings.ToLower(parts[0]) {
+	case "counts":
+		s.embyCounts(w, r)
+		return
+	case "genres":
+		s.embyGenres(w, r)
+		return
+	case "filters":
+		s.embyFilters(w, r, false)
+		return
+	case "filters2":
+		s.embyFilters(w, r, true)
+		return
+	}
 	id := parts[0]
 	if len(parts) == 1 {
 		s.embyItemDetail(w, r, id)
@@ -1025,6 +1093,8 @@ func (s *Server) embyItemsRoute(w http.ResponseWriter, r *http.Request, rest str
 	sub := strings.Join(parts[1:], "/")
 	subL := strings.ToLower(sub)
 	switch {
+	case subL == "similar":
+		s.embySimilar(w, r, id)
 	case subL == "playbackinfo":
 		s.embyPlaybackInfo(w, r, id)
 	case subL == "download":
@@ -1061,6 +1131,10 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 		sub = strings.Join(parts[1:], "/")
 	}
 	subL := strings.ToLower(sub)
+	if fidStr, idxStr, ok := embySubtitleIndex(sub); ok {
+		s.embySubtitleVTT(w, r, id, fidStr, idxStr)
+		return
+	}
 	switch {
 	case strings.HasPrefix(subL, "stream"):
 		s.embyStream(w, r, id)
@@ -1070,6 +1144,8 @@ func (s *Server) embyVideosRoute(w http.ResponseWriter, r *http.Request, rest st
 		s.embyHLSPlaylist(w, r, id)
 	case strings.HasPrefix(subL, "seg_") && strings.HasSuffix(subL, ".ts"):
 		s.embyHLSSegment(w, r, id, subL)
+	case subL == "similar":
+		s.embySimilar(w, r, id)
 	case subL == "playbackinfo":
 		s.embyPlaybackInfo(w, r, id)
 	default:
@@ -1718,6 +1794,7 @@ func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string,
 				"IsDefault": true,
 			})
 		}
+		streams = append(streams, s.embySubtitleStreams(fid, embyID, tok)...)
 		streamURL := "/emby/Videos/" + url.PathEscape(embyID) + "/stream?Static=true&MediaSourceId=" + strconv.FormatInt(fid, 10)
 		if tok != "" {
 			streamURL += "&api_key=" + url.QueryEscape(tok)
