@@ -660,6 +660,7 @@ func (s *Server) mdcCall(method, path string, payload any) (int, string) {
 	}
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
+		s.emit("error", "mdc", "mdc.unreachable", "MDC 后端不可达: "+err.Error(), map[string]any{"method": method, "path": path})
 		b, _ := json.Marshal(map[string]any{"error": "MDC 后端不可达: " + err.Error()})
 		return 502, string(b)
 	}

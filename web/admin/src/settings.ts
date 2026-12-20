@@ -153,6 +153,133 @@ function wireNotify(){
   loadLog();
 }
 
+function webhookPanelHtml(n){
+  const on = v => ["1","true","on"].includes(String(v||"").toLowerCase());
+  const en = on(n.webhook_enabled);
+  const ap = on(n.webhook_allow_private);
+  const eps = Array.isArray(n.webhook_endpoints) ? n.webhook_endpoints : [];
+  const rows = eps.map((ep,i)=>{
+    const evs = Array.isArray(ep.events) ? ep.events.join(",") : "";
+    const lvl = ep.min_level || "info";
+    return `<div class="whRow" data-i="${i}" style="border:1px solid var(--border,#2a2a2a);border-radius:8px;padding:8px;margin-bottom:8px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <input class="search whName" style="width:140px" placeholder="名称" value="${esc(ep.name||"")}">
+        <input class="search whUrl" style="flex:1;min-width:220px" placeholder="https://example.com/hook" value="${esc(ep.url||"")}">
+        <label><input type="checkbox" class="whEnabled" ${ep.enabled?"checked":""}> 启用</label>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <input class="search whSecret" style="width:200px" type="password" placeholder="${ep.secret_set?"密钥已保存，留空不改":"签名密钥（可选）"}">
+        <input class="search whEvents" style="flex:1;min-width:180px" placeholder="事件过滤，如 scan.*,auth.*,notify.* 或 *" value="${esc(evs)}">
+        <select class="search whLevel" style="width:100px">
+          <option value="info" ${lvl==="info"?"selected":""}>info+</option>
+          <option value="warn" ${lvl==="warn"?"selected":""}>warn+</option>
+          <option value="error" ${lvl==="error"?"selected":""}>error</option>
+        </select>
+        <button class="btn whDel" data-i="${i}">删除</button>
+      </div>
+    </div>`;
+  }).join("");
+  return `<div class="panel" id="webhookPanel">
+    <h3>Webhook（事件推送）</h3>
+    <div class="sub" style="margin-bottom:10px">把错误和事项 POST 到指定 URL。请求头带 <code>X-MMA-Event</code>、<code>X-MMA-Delivery</code>、<code>X-MMA-Timestamp</code>、<code>X-MMA-Signature: sha256=HMAC(secret, timestamp + "." + body)</code>；失败自动重试 3 次。事件类别：scan / auth / user / config / mdc / notify / item / transcode / emby / system。</div>
+    <div class="kv">
+      <div class="k"><label><input type="checkbox" id="whEnabled" ${en?"checked":""}> 启用 Webhook</label> &nbsp; <label><input type="checkbox" id="whAllowPrivate" ${ap?"checked":""}> 允许推送到局域网 / 回环地址</label></div>
+    </div>
+    <div id="whRows" style="margin-top:10px">${rows || '<div class="sub">还没有端点，点下面「添加端点」。</div>'}</div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn" id="whAdd">添加端点</button>
+      <button class="btn primary" id="whSave">保存 Webhook 设置</button>
+      <button class="btn" id="whTest">发送测试事件</button>
+      <button class="btn" id="whLogBtn">刷新记录</button>
+    </div>
+    <div class="sub" style="margin-top:10px">最近投递</div>
+    <div id="whLog" class="sub" style="margin-top:4px;white-space:pre-wrap"></div>
+    <div class="sub" style="margin-top:8px">最近事件</div>
+    <div id="whEvents" class="sub" style="margin-top:4px;white-space:pre-wrap"></div>
+  </div>`;
+}
+function wireWebhook(n){
+  if (!$("webhookPanel")) return;
+  let eps = (Array.isArray(n.webhook_endpoints) ? n.webhook_endpoints : []).map(ep => ({
+    name: ep.name || "", url: ep.url || "", secret: "", secret_set: !!ep.secret_set,
+    events: Array.isArray(ep.events) ? ep.events.join(",") : "", min_level: ep.min_level || "info", enabled: !!ep.enabled,
+  }));
+  const renderRows = () => {
+    const box = $("whRows");
+    if (!box) return;
+    if (!eps.length){ box.innerHTML = '<div class="sub">还没有端点，点下面「添加端点」。</div>'; return; }
+    box.innerHTML = eps.map((ep,i)=>`<div class="whRow" data-i="${i}" style="border:1px solid var(--border,#2a2a2a);border-radius:8px;padding:8px;margin-bottom:8px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <input class="search whName" style="width:140px" placeholder="名称" value="${esc(ep.name||"")}">
+        <input class="search whUrl" style="flex:1;min-width:220px" placeholder="https://example.com/hook" value="${esc(ep.url||"")}">
+        <label><input type="checkbox" class="whEnabled" ${ep.enabled?"checked":""}> 启用</label>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+        <input class="search whSecret" style="width:200px" type="password" placeholder="${ep.secret_set?"密钥已保存，留空不改":"签名密钥（可选）"}">
+        <input class="search whEvents" style="flex:1;min-width:180px" placeholder="事件过滤，如 scan.*,auth.*,notify.* 或 *" value="${esc(ep.events||"")}">
+        <select class="search whLevel" style="width:100px">
+          <option value="info" ${ep.min_level==="info"?"selected":""}>info+</option>
+          <option value="warn" ${ep.min_level==="warn"?"selected":""}>warn+</option>
+          <option value="error" ${ep.min_level==="error"?"selected":""}>error</option>
+        </select>
+        <button class="btn whDel" data-i="${i}">删除</button>
+      </div>
+    </div>`).join("");
+    box.querySelectorAll(".whDel").forEach(b => b.onclick = () => { collect(); eps.splice(Number(b.dataset.i), 1); renderRows(); });
+  };
+  const collect = () => {
+    const box = $("whRows");
+    if (!box) return;
+    box.querySelectorAll(".whRow").forEach(row => {
+      const i = Number(row.dataset.i);
+      if (!eps[i]) return;
+      eps[i].name = row.querySelector(".whName").value.trim();
+      eps[i].url = row.querySelector(".whUrl").value.trim();
+      const sec = row.querySelector(".whSecret").value.trim();
+      if (sec){ eps[i].secret = sec; eps[i].secret_set = true; }
+      eps[i].events = row.querySelector(".whEvents").value.split(",").map(x=>x.trim()).filter(Boolean);
+      eps[i].min_level = row.querySelector(".whLevel").value;
+      eps[i].enabled = row.querySelector(".whEnabled").checked;
+    });
+  };
+  const loadLog = async () => {
+    try {
+      const d = await api("/api/webhook/log?limit=20");
+      const rows = (d.items||[]).map(x => `${x.ok?"✅":"❌"} ${new Date((x.ts||0)*1000).toLocaleString()} ${x.action||""} → ${x.endpoint||x.url||""} ${x.status||""}${x.error?" · "+x.error:""}${x.attempts>1?" ("+x.attempts+"次)":""}`);
+      $("whLog").textContent = rows.length ? rows.join("\n") : "暂无投递记录";
+    } catch(e){ $("whLog").textContent = "投递记录加载失败：" + e.message; }
+    try {
+      const e2 = await api("/api/webhook/events?limit=20");
+      const lines = (e2.events||[]).map(x => `${new Date((x.ts||0)*1000).toLocaleString()} [${x.level}] ${x.category}/${x.action} ${x.message||""}`);
+      $("whEvents").textContent = lines.length ? lines.join("\n") : "暂无事件";
+    } catch(e){ $("whEvents").textContent = "事件加载失败：" + e.message; }
+  };
+  $("whAdd").onclick = () => { collect(); eps.push({ name:"", url:"", secret:"", secret_set:false, events:"*", min_level:"info", enabled:true }); renderRows(); };
+  $("whSave").onclick = async () => {
+    collect();
+    const body = {
+      webhook_enabled: $("whEnabled").checked ? "1" : "0",
+      webhook_allow_private: $("whAllowPrivate").checked ? "1" : "0",
+      webhook_endpoints: eps.map(ep => ({ name: ep.name, url: ep.url, secret: ep.secret || "", events: ep.events, min_level: ep.min_level, enabled: !!ep.enabled })),
+    };
+    try {
+      await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
+      toast("Webhook 设置已保存"); renderSettings();
+    } catch(e){ toast("保存失败：" + e.message, true); }
+  };
+  $("whTest").onclick = async () => {
+    try {
+      const r = await api("/api/webhook/test", { method:"POST", headers:{"Content-Type":"application/json"}, body:"{}" });
+      const lines = (r.results||[]).map(x => `${x.ok?"✅":"❌"} ${x.name||x.url} ${x.status||""}${x.error?" · "+x.error:""}`);
+      toast(r.ok ? "测试事件已送达" : ("测试失败：" + (r.error || (lines.join("; ") || "未知错误"))), !r.ok);
+      loadLog();
+    } catch(e){ toast("测试失败：" + e.message, true); }
+  };
+  $("whLogBtn").onclick = loadLog;
+  renderRows();
+  loadLog();
+}
+
 export async function renderSettings(){
   const c = $("content");
   c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 媒体库管理</div></div><div class="loading">加载中…</div>`;
@@ -234,7 +361,7 @@ export async function renderSettings(){
       } catch(e){ toast("保存失败：" + e.message, true); }
     };
   };
-  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 实时监控 · 路径映射 · MDCNG 连接 · 媒体库管理 · 通知设置 · 卡片显示</div></div>` +
-    featPanelHtml(f) + pathPanelHtml(n) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + deps.libManagerHtml();
-  wireFeat(); wirePath(); wireMdc(); wireLibCard(); wireNotify(); deps.wireLibManager();
+  c.innerHTML = `<div class="pagehead"><div class="eyebrow">SYSTEM</div><div class="h1">设置</div><div class="sub">功能开关 · 实时监控 · 路径映射 · MDCNG 连接 · 媒体库管理 · 通知设置 · Webhook · 卡片显示</div></div>` +
+    featPanelHtml(f) + pathPanelHtml(n) + mdcPanelHtml(n) + libCardPanelHtml(n) + notifyPanelHtml(n) + webhookPanelHtml(n) + deps.libManagerHtml();
+  wireFeat(); wirePath(); wireMdc(); wireLibCard(); wireNotify(); wireWebhook(n); deps.wireLibManager();
 }

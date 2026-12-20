@@ -32,6 +32,7 @@ func (s *Server) acquireFFmpegSlot() (func(), bool) {
 	case sem <- struct{}{}:
 		return func() { <-sem }, true
 	default:
+		s.emit("warn", "transcode", "transcode.busy", "转码并发已满，请求被拒绝", map[string]any{"max": maxConcurrentFFmpeg})
 		return nil, false
 	}
 }

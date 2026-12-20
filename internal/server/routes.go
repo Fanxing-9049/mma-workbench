@@ -268,6 +268,12 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/notify/log":
 		s.handleNotifyLog(w, r)
 		return
+	case "/api/webhook/events":
+		s.handleWebhookEvents(w, r)
+		return
+	case "/api/webhook/log":
+		s.handleWebhookLog(w, r)
+		return
 	case "/api/disks":
 		writeJSON(w, 200, map[string]any{"disks": s.disksInfo()})
 		return
@@ -1139,6 +1145,8 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleLibsReorder(w, r)
 	case "/api/notify/test":
 		s.handleNotifyTest(w, r)
+	case "/api/webhook/test":
+		s.handleWebhookTest(w, r)
 	case "/api/notify/import-emby":
 		s.handleNotifyImportEmby(w, r)
 	case "/api/notifications":

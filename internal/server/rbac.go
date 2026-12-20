@@ -142,6 +142,23 @@ CREATE TABLE IF NOT EXISTS audit_log (
   created_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at);
+CREATE TABLE IF NOT EXISTS webhook_delivery (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL DEFAULT 0,
+  event_id TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  message TEXT NOT NULL DEFAULT '',
+  endpoint TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 0,
+  status INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_delivery_ts ON webhook_delivery(ts);
 `
 
 type authStore struct {
@@ -602,6 +619,25 @@ func (s *Server) audit(r *http.Request, u *AuthUser, action, targetType, targetI
 	ip := loginClientIP(r)
 	_, _ = st.db.Exec(`insert into audit_log(user_id,action,target_type,target_id,detail,ip,user_agent,created_at)
 		values(?,?,?,?,?,?,?,?)`, uid, action, targetType, targetID, detail, ip, r.UserAgent(), time.Now().Unix())
+	// Mirror audit entries into the unified event stream.
+	lvl := "info"
+	cat := "auth"
+	switch {
+	case action == "login_failed", action == "login_blocked", action == "change_pw_failed":
+		lvl = "warn"
+	}
+	switch {
+	case strings.HasPrefix(action, "user_"), strings.HasPrefix(action, "role_"), strings.HasPrefix(action, "library_access"):
+		cat = "user"
+	case action == "logout":
+		cat = "auth"
+	}
+	msg := action
+	if detail != "" {
+		msg = action + ": " + detail
+	}
+	data := map[string]any{"user_id": uid, "ip": ip, "target_type": targetType, "target_id": targetID}
+	s.emit(lvl, cat, "audit."+action, msg, data)
 }
 
 func (s *Server) routePermission(r *http.Request) string {
@@ -636,8 +672,10 @@ func (s *Server) routePermission(r *http.Request) string {
 			return permLibraryScan
 		}
 		return permLibraryView
-	case "/api/logs", "/api/notify/log":
+	case "/api/logs", "/api/notify/log", "/api/webhook/events", "/api/webhook/log":
 		return permLogsView
+	case "/api/webhook/test":
+		return permSystemSettings
 	case "/api/disks":
 		return permMetadataEdit
 	case "/api/system-config", "/api/config", "/api/features":

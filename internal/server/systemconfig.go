@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -106,6 +107,9 @@ func (s *Server) systemConfigPayload() map[string]any {
 		"notify_new_episode": pyStr(m["notify_new_episode"]),
 		"lib_card_fields":    pyStr(m["lib_card_fields"]),
 		"catalog_watch":      watch,
+		"webhook_enabled":    pyStr(m["webhook_enabled"]),
+		"webhook_allow_private": pyStr(m["webhook_allow_private"]),
+		"webhook_endpoints":  s.webhookEndpointsForPayload(),
 		"config_file":        s.cfg.ConfigFile,
 	}
 	if f, ok := m["features"]; ok {
@@ -141,6 +145,25 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	watchChanged := false
 	var watchVal bool
+	whEndpointsSet := false
+	whEndpointsJSON := ""
+	if raw, present := req["webhook_endpoints"]; present {
+		incoming := parseWebhookEndpoints(raw)
+		for _, ep := range incoming {
+			pu, perr := url.Parse(ep.URL)
+			if perr != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
+				writeJSON(w, 400, map[string]any{"error": "Webhook URL 无效: " + ep.URL})
+				return
+			}
+		}
+		old := parseWebhookEndpoints(s.sysCfgSnapshot()["webhook_endpoints"])
+		incoming = mergeWebhookSecrets(incoming, old)
+		if b, merr := json.Marshal(incoming); merr == nil {
+			whEndpointsJSON = string(b)
+			whEndpointsSet = true
+		}
+	}
+	changedKeys := []string{}
 	err := s.cfgStore.update(func(d map[string]any) error {
 		sys := asMap(d["system"])
 		if sys == nil {
@@ -149,7 +172,8 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
 			"mdc_api", "mdc_db", "mdc_config", "actor_photos", "mdc_scrape_prefix", "mdc_media_prefix", "ps_db",
 			"path_map", "disks", "smb_user", "smb_pass", "smb_domain",
-			"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch"} {
+			"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch",
+			"webhook_enabled", "webhook_allow_private"} {
 			v, present := req[k]
 			if !present {
 				continue
@@ -168,6 +192,11 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 				watchChanged = true
 			}
 			sys[k] = val
+			changedKeys = append(changedKeys, k)
+		}
+		if whEndpointsSet {
+			sys["webhook_endpoints"] = whEndpointsJSON
+			changedKeys = append(changedKeys, "webhook_endpoints")
 		}
 		d["system"] = sys
 		return nil
@@ -178,6 +207,9 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	s.applySystemMap(s.sysCfgSnapshot())
 	s.homeCachesClear()
+	if len(changedKeys) > 0 {
+		s.emit("info", "config", "config.changed", "系统设置已更新: "+strings.Join(changedKeys, ", "), map[string]any{"keys": changedKeys})
+	}
 	if watchChanged {
 		_ = s.setCatalogWatchSetting(watchVal)
 		if c := s.ensureCatalog(); c != nil && c.enabled && c.db != nil {

@@ -155,6 +155,10 @@ func (s *Server) notifyLog(itemID int64, pubID, event, title string, ok bool, er
 	defer c.writeMu.Unlock()
 	_, _ = c.db.Exec(`insert into notify_log(item_id,public_id,event,title,ok,error,created_at) values(?,?,?,?,?,?,?)`,
 		itemID, pubID, event, title, okInt, errText, time.Now().Unix())
+	if !ok {
+		s.emit("error", "notify", "notify.failed", "TG 通知发送失败: "+errText,
+			map[string]any{"event": event, "title": title, "public_id": pubID})
+	}
 }
 
 func (s *Server) notifyItemEvent(itemID int64, pubID, event, title, lib, num, posterPath, overview string) {
@@ -222,6 +226,11 @@ func (s *Server) catalogNotifyAdded(itemID int64, pubID, title, lib, num, overvi
 	go func() {
 		poster := "/api/emby/poster?id=" + pubID + "&v=2"
 		s.catalogInsertNotification(itemID, pubID, title, lib, num, poster)
+		act := "item.added"
+		if event == "new_episode" {
+			act = "item.episode_added"
+		}
+		s.emit("info", "item", act, title, map[string]any{"public_id": pubID, "lib": lib, "num": num, "event": event})
 		posterPath := ""
 		if c := s.catUsable(); c != nil {
 			posterPath = s.catArtworkPath(pubID, "poster")

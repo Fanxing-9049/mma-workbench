@@ -215,6 +215,7 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 	c.lastScanErr = ""
 	c.statusMu.Unlock()
 	c.s.sseBroadcast("scan", map[string]any{"action": "start", "lib": lib.Name, "ts": start.Unix()})
+	c.s.emit("info", "scan", "scan.start", "开始扫描媒体库: "+lib.Name, map[string]any{"lib": lib.Name})
 	defer func() {
 		dur := time.Since(start).Milliseconds()
 		c.statusMu.Lock()
@@ -223,8 +224,18 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 		c.lastScanAt = time.Now().Unix()
 		c.lastScanDur = dur
 		items := c.scannedItems
+		scanErr := c.lastScanErr
 		c.statusMu.Unlock()
 		c.s.sseBroadcast("scan", map[string]any{"action": "done", "lib": lib.Name, "items": items, "ms": dur, "ts": time.Now().Unix()})
+		lvl := "info"
+		if scanErr != "" {
+			lvl = "warn"
+		}
+		msg := fmt.Sprintf("扫描完成: %s (%d items, %s)", lib.Name, items, time.Duration(dur)*time.Millisecond)
+		if scanErr != "" {
+			msg = fmt.Sprintf("扫描完成但有告警: %s (%d items, %s): %s", lib.Name, items, time.Duration(dur)*time.Millisecond, scanErr)
+		}
+		c.s.emit(lvl, "scan", "scan.done", msg, map[string]any{"lib": lib.Name, "items": items, "ms": dur, "error": scanErr})
 		log.Printf("[catalog] scan %s done in %s (%d items)", lib.Name, time.Duration(dur)*time.Millisecond, items)
 	}()
 
@@ -283,6 +294,7 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 			c.lastScanErr = msg
 			c.statusMu.Unlock()
 			log.Printf("[catalog] %s (%s)", msg, lib.Name)
+			c.s.emit("warn", "scan", "scan.empty", msg, map[string]any{"lib": lib.Name, "active": active})
 			c.updateLibStat(libID)
 			return
 		}
@@ -726,6 +738,7 @@ func (c *Catalog) reconcileMissing(libID int64, seen map[string]bool) int {
 	c.invalidateItemsCache()
 	for _, it := range stale {
 		c.s.sseBroadcast("item", map[string]any{"action": "removed", "id": it.pub, "name": it.title, "num": it.num, "ts": now})
+		c.s.emit("info", "item", "item.removed", "条目已移除: "+it.title, map[string]any{"public_id": it.pub, "num": it.num})
 	}
 	log.Printf("[catalog] reconciled %d missing items in library %d", len(stale), libID)
 	return len(stale)
@@ -770,6 +783,7 @@ func (c *Catalog) reconcileMissingPrefix(libID int64, relPrefix string, seen map
 	c.invalidateItemsCache()
 	for _, it := range stale {
 		c.s.sseBroadcast("item", map[string]any{"action": "removed", "id": it.pub, "name": it.title, "num": it.num, "ts": now})
+		c.s.emit("info", "item", "item.removed", "条目已移除: "+it.title, map[string]any{"public_id": it.pub, "num": it.num})
 	}
 	return len(stale)
 }
@@ -811,6 +825,7 @@ func (c *Catalog) softDeleteFolder(lib Library, libID int64, root, folder string
 			"action": "removed", "id": mapStr(r, "public_id"), "lib": lib.Name,
 			"num": mapStr(r, "num"), "name": mapStr(r, "title"), "ts": now,
 		})
+		c.s.emit("info", "item", "item.removed", "条目已移除: "+mapStr(r, "title"), map[string]any{"public_id": mapStr(r, "public_id"), "lib": lib.Name, "num": mapStr(r, "num")})
 	}
 }
 

@@ -1,0 +1,243 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func setWebhookCfg(t *testing.T, s *Server, enabled, allowPrivate bool, eps []webhookEndpoint) {
+	t.Helper()
+	b, _ := json.Marshal(eps)
+	en := "0"
+	if enabled {
+		en = "1"
+	}
+	ap := "0"
+	if allowPrivate {
+		ap = "1"
+	}
+	err := s.cfgStore.update(func(d map[string]any) error {
+		sys := asMap(d["system"])
+		if sys == nil {
+			sys = map[string]any{}
+		}
+		sys["webhook_enabled"] = en
+		sys["webhook_allow_private"] = ap
+		sys["webhook_endpoints"] = string(b)
+		d["system"] = sys
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("cfg update: %v", err)
+	}
+}
+
+type whCapture struct {
+	mu      sync.Mutex
+	reqs    []map[string]any
+	bodies  [][]byte
+	headers []http.Header
+	ch      chan struct{}
+}
+
+func newWHReceiver() (*httptest.Server, *whCapture) {
+	c := &whCapture{ch: make(chan struct{}, 16)}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		c.mu.Lock()
+		c.reqs = append(c.reqs, map[string]any{"method": r.Method, "path": r.URL.Path})
+		c.bodies = append(c.bodies, body)
+		c.headers = append(c.headers, r.Header.Clone())
+		c.mu.Unlock()
+		select {
+		case c.ch <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(200)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	return srv, c
+}
+
+func (c *whCapture) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.reqs)
+}
+
+func (c *whCapture) last() ([]byte, http.Header) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.bodies) == 0 {
+		return nil, nil
+	}
+	return c.bodies[len(c.bodies)-1], c.headers[len(c.headers)-1]
+}
+
+func TestWebhookDeliverySignatureAndFilter(t *testing.T) {
+	recv, cap := newWHReceiver()
+	defer recv.Close()
+	s := newAuthServer(t, t.TempDir())
+	setWebhookCfg(t, s, true, true, []webhookEndpoint{{
+		Name: "test", URL: recv.URL, Secret: "s3cr3t", Events: []string{"scan.*", "auth.*"}, MinLevel: "info", Enabled: true,
+	}})
+
+	// Matching event is delivered.
+	s.emit("error", "scan", "scan.error", "boom", map[string]any{"lib": "x"})
+	select {
+	case <-cap.ch:
+	case <-time.After(4 * time.Second):
+		t.Fatal("webhook not delivered")
+	}
+	body, hdr := cap.last()
+	if hdr.Get("X-MMA-Event") != "scan.error" {
+		t.Fatalf("X-MMA-Event = %q", hdr.Get("X-MMA-Event"))
+	}
+	if hdr.Get("X-MMA-Delivery") == "" || hdr.Get("X-MMA-Timestamp") == "" {
+		t.Fatalf("missing delivery/timestamp headers")
+	}
+	mac := hmac.New(sha256.New, []byte("s3cr3t"))
+	mac.Write([]byte(hdr.Get("X-MMA-Timestamp") + "."))
+	mac.Write(body)
+	want := "sha256=" + hex.EncodeToString(mac.Sum(nil))
+	if hdr.Get("X-MMA-Signature") != want {
+		t.Fatalf("signature mismatch: got %q want %q", hdr.Get("X-MMA-Signature"), want)
+	}
+	var ev webhookEvent
+	if err := json.Unmarshal(body, &ev); err != nil {
+		t.Fatalf("bad body: %v", err)
+	}
+	if ev.Action != "scan.error" || ev.Level != "error" || ev.Category != "scan" || ev.Message != "boom" || ev.Server != "MMA" {
+		t.Fatalf("unexpected event: %+v", ev)
+	}
+	if ev.Data["lib"] != "x" {
+		t.Fatalf("missing data: %+v", ev.Data)
+	}
+
+	// Non-matching category is filtered out.
+	s.emit("info", "notify", "notify.ok", "hello", nil)
+	select {
+	case <-cap.ch:
+		t.Fatal("filtered event was delivered")
+	case <-time.After(400 * time.Millisecond):
+	}
+	if n := cap.count(); n != 1 {
+		t.Fatalf("expected 1 delivery, got %d", n)
+	}
+
+	// item.* events are not materialized when nobody subscribes to them.
+	s.emit("info", "item", "item.added", "x", nil)
+	s.whMu.Lock()
+	found := false
+	for _, e := range s.whRecent {
+		if e.Action == "item.added" {
+			found = true
+		}
+	}
+	s.whMu.Unlock()
+	if found {
+		t.Fatal("item.added should be gated when no endpoint subscribes")
+	}
+
+	// Delivery log recorded the successful delivery.
+	st := s.ensureAuthStore()
+	var okCount int
+	if err := st.db.QueryRow(`select count(*) from webhook_delivery where ok=1 and action='scan.error'`).Scan(&okCount); err != nil {
+		t.Fatal(err)
+	}
+	if okCount != 1 {
+		t.Fatalf("delivery log ok count = %d", okCount)
+	}
+
+	// Recent events ring + handler expose the event.
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/webhook/events?limit=10", nil)
+	s.handleWebhookEvents(rr, req)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"scan.error"`) {
+		t.Fatalf("events handler: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestWebhookPrivateRejected(t *testing.T) {
+	recv, cap := newWHReceiver()
+	defer recv.Close()
+	s := newAuthServer(t, t.TempDir())
+	setWebhookCfg(t, s, true, false, nil)
+	ep := webhookEndpoint{Name: "local", URL: recv.URL, Events: []string{"*"}, MinLevel: "info", Enabled: true}
+	ev := webhookEvent{ID: "evt_x", TS: time.Now().Unix(), Level: "info", Category: "system", Action: "test", Message: "hi", Server: "MMA"}
+	raw, _ := json.Marshal(ev)
+	ok, status, errText, _ := s.webhookPost(ep, ev, raw)
+	if ok || status != 0 || !strings.Contains(errText, "private") {
+		t.Fatalf("expected private rejection, got ok=%v status=%d err=%q", ok, status, errText)
+	}
+	if cap.count() != 0 {
+		t.Fatal("request reached private host despite policy")
+	}
+
+	// allow_private lets it through.
+	setWebhookCfg(t, s, true, true, nil)
+	ok, status, errText, _ = s.webhookPost(ep, ev, raw)
+	if !ok || status != 200 {
+		t.Fatalf("expected success with allow_private, got ok=%v status=%d err=%q", ok, status, errText)
+	}
+	if cap.count() != 1 {
+		t.Fatalf("receiver count = %d", cap.count())
+	}
+}
+
+func TestWebhookTestHandlerAndSecretMask(t *testing.T) {
+	recv, cap := newWHReceiver()
+	defer recv.Close()
+	s := newAuthServer(t, t.TempDir())
+	setWebhookCfg(t, s, true, true, []webhookEndpoint{{
+		Name: "e1", URL: recv.URL, Secret: "topsecret", Events: []string{"*"}, MinLevel: "info", Enabled: true,
+	}})
+
+	// Payload masks secrets but reports secret_set.
+	payload := s.systemConfigPayload()
+	eps, _ := payload["webhook_endpoints"].([]map[string]any)
+	if len(eps) != 1 || eps[0]["secret_set"] != true {
+		t.Fatalf("payload endpoints = %#v", payload["webhook_endpoints"])
+	}
+	if _, has := eps[0]["secret"]; has {
+		t.Fatal("secret must not be echoed in payload")
+	}
+
+	// Incoming endpoints with empty secret inherit the stored one by URL.
+	old := parseWebhookEndpoints(s.sysCfgSnapshot()["webhook_endpoints"])
+	incoming := parseWebhookEndpoints([]any{map[string]any{"name": "e1", "url": recv.URL, "enabled": true}})
+	merged := mergeWebhookSecrets(incoming, old)
+	if len(merged) != 1 || merged[0].Secret != "topsecret" {
+		t.Fatalf("secret not merged: %+v", merged)
+	}
+
+	// POST /api/webhook/test sends a signed test event.
+	rr := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/webhook/test", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.handleWebhookTest(rr, req)
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), `"ok":true`) {
+		t.Fatalf("test handler: %d %s", rr.Code, rr.Body.String())
+	}
+	if cap.count() != 1 {
+		t.Fatalf("test delivery count = %d", cap.count())
+	}
+	body, hdr := cap.last()
+	if hdr.Get("X-MMA-Event") != "webhook.test" || !strings.HasPrefix(hdr.Get("X-MMA-Signature"), "sha256=") {
+		t.Fatalf("unexpected test headers: %v", hdr)
+	}
+	var ev webhookEvent
+	_ = json.Unmarshal(body, &ev)
+	if ev.Action != "webhook.test" {
+		t.Fatalf("test event action = %q", ev.Action)
+	}
+}

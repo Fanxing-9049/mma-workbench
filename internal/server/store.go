@@ -162,6 +162,15 @@ type Server struct {
 	transcodeMu  sync.Mutex
 	transcodeSem chan struct{}
 
+	// webhook worker state (see webhook.go).
+	webhookOnce sync.Once
+	webhookQ    chan webhookEvent
+	whSem       chan struct{}
+	whStop      chan struct{}
+	whMu        sync.Mutex
+	whRecent    []webhookEvent
+	whDedupe    map[string]int64
+
 	hlsMu       sync.Mutex
 	hlsSessions map[string]*hlsSession
 
