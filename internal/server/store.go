@@ -312,46 +312,6 @@ func queryMaps(db *sql.DB, q string, args ...any) ([]map[string]any, error) {
 	return out, rows.Err()
 }
 
-func mapStr(m map[string]any, k string) string {
-	v, ok := m[k]
-	if !ok || v == nil {
-		return ""
-	}
-	switch t := v.(type) {
-	case string:
-		return t
-	case []byte:
-		return string(t)
-	case int64:
-		return strconv.FormatInt(t, 10)
-	case float64:
-		if t == math.Trunc(t) {
-			return strconv.FormatInt(int64(t), 10)
-		}
-		return strconv.FormatFloat(t, 'g', -1, 64)
-	}
-	return fmt.Sprint(v)
-}
-
-func mapInt64(m map[string]any, k string) (int64, bool) {
-	v, ok := m[k]
-	if !ok || v == nil {
-		return 0, false
-	}
-	switch t := v.(type) {
-	case int64:
-		return t, true
-	case float64:
-		return int64(t), true
-	case int:
-		return int64(t), true
-	case string:
-		n, err := strconv.ParseInt(t, 10, 64)
-		return n, err == nil
-	}
-	return 0, false
-}
-
 func jsonObj(s string) map[string]any {
 	if s == "" {
 		return map[string]any{}

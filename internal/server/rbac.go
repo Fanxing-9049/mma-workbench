@@ -1228,26 +1228,6 @@ func (s *Server) denyLibraryAccess(w http.ResponseWriter, r *http.Request, lib s
 // appendAllowedLibFilter appends an ACL filter on library name to a query.
 // nil means "all libraries" (owner/admin or auth disabled); an empty map means
 // "no libraries".
-func appendAllowedLibFilter(where []string, args []any, col string, allowed map[string]bool) ([]string, []any) {
-	if allowed == nil {
-		return where, args
-	}
-	if len(allowed) == 0 {
-		return append(where, "1=0"), args
-	}
-	names := make([]string, 0, len(allowed))
-	for n := range allowed {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	ph := make([]string, len(names))
-	for i, n := range names {
-		ph[i] = "?"
-		args = append(args, n)
-	}
-	where = append(where, col+" in ("+strings.Join(ph, ",")+")")
-	return where, args
-}
 
 // ---- admin API ----
 

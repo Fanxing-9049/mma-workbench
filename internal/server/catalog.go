@@ -1,9 +1,7 @@
 package server
 
 import (
-	"crypto/sha1"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -77,11 +75,6 @@ type Catalog struct {
 type catalogItemsCacheEntry struct {
 	at  time.Time
 	val map[string]any
-}
-
-func catalogHashID(libName, relDir string) string {
-	sum := sha1.Sum([]byte("cat|" + libName + "|" + relDir))
-	return hex.EncodeToString(sum[:])
 }
 
 // ensureCatalog opens the catalog database once. It returns nil when catalog
@@ -269,42 +262,6 @@ func (c *Catalog) queryMaps(q string, args ...any) []map[string]any {
 		return nil
 	}
 	return queryMapsDB(c.db, q, args...)
-}
-
-func queryMapsDB(db *sql.DB, q string, args ...any) []map[string]any {
-	if db == nil {
-		return nil
-	}
-	rows, err := db.Query(q, args...)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil
-	}
-	out := []map[string]any{}
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
-		}
-		if rows.Scan(ptrs...) != nil {
-			continue
-		}
-		m := make(map[string]any, len(cols))
-		for i, col := range cols {
-			if b, ok := vals[i].([]byte); ok {
-				m[col] = string(b)
-			} else {
-				m[col] = vals[i]
-			}
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 func (c *Catalog) syncLibraries() error {
@@ -766,11 +723,6 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 	})
 	applyMdcState(out, eligible, info, linked)
 	return out
-}
-
-func mapInt64Must(m map[string]any, k string) int64 {
-	v, _ := mapInt64(m, k)
-	return v
 }
 
 func (c *Catalog) items(lib, filter, term string, page, size int, allowed map[string]bool) map[string]any {

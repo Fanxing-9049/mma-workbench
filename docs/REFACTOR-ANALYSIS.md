@@ -240,3 +240,12 @@ web/
 - 测试：`internal/catalog/catalog_test.go`（系列键去季后缀、4 种集数格式、`EnsureV2Schema` 两次运行幂等且正确回填 item/media_file）。
 - 全量测试通过（server 60.4s），`go vet` 干净。
 - 下一批拆分候选：`internal/catalog` 继续迁查询层（`queryMapsDB`、`items` 等）或转去单写队列 + Emby 缓存归位。
+
+
+## 15. 阶段 2 第八批：`internal/catalog` 查询原语（HashID / QueryMaps / 行映射 / 库过滤）
+
+- `internal/catalog/query.go`：`HashID`（sha1 "cat|lib|rel"）、`QueryMaps`（行转列 map，[]byte→string）、`MapInt64`/`MapInt64Must`/`MapStr`、`AppendAllowedLibFilter`（nil 不限、空集合 `1=0`、排序占位符）。
+- `server`：`catalogHashID`、`queryMapsDB`、`mapInt64`/`mapInt64Must`/`mapStr`、`appendAllowedLibFilter` 全部变 `catalog_alias.go` 一行转发；`catalog.go` 删掉 sha1/hex 依赖。
+- 测试：`internal/catalog/query_test.go`（HashID 稳定性、QueryMaps+Map 取值、允许库过滤三态）。
+- 全量测试通过（server 60.3s），`go vet` 干净。
+- 下一批候选：Emby 列表缓存按 Server 归位 / 单写队列，或继续拆 `internal/catalog` 的 items 查询与缓存。

@@ -43,3 +43,19 @@ func catalogAddColumn(db *sql.DB, table, col, decl string) error {
 func ensureCatalogV2Schema(db *sql.DB) error { return catalog.EnsureV2Schema(db) }
 
 func backfillCatalogDerived(db *sql.DB) error { return catalog.BackfillDerived(db) }
+
+func catalogHashID(libName, relDir string) string { return catalog.HashID(libName, relDir) }
+
+func queryMapsDB(db *sql.DB, q string, args ...any) []map[string]any {
+	return catalog.QueryMaps(db, q, args...)
+}
+
+func mapInt64(m map[string]any, k string) (int64, bool) { return catalog.MapInt64(m, k) }
+
+func mapInt64Must(m map[string]any, k string) int64 { return catalog.MapInt64Must(m, k) }
+
+func mapStr(m map[string]any, k string) string { return catalog.MapStr(m, k) }
+
+func appendAllowedLibFilter(where []string, args []any, col string, allowed map[string]bool) ([]string, []any) {
+	return catalog.AppendAllowedLibFilter(where, args, col, allowed)
+}
