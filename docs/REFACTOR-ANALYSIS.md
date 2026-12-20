@@ -132,3 +132,15 @@ web/
 - 索引维护（清理/重建/VACUUM）随时可能影响账号或观看记录。
 - 前端无类型，后端字段变更靠运行时发现；`innerHTML` 是持续的安全负债。
 - 并发问题没有 `-race` 门禁，偶发数据竞争难以复现。
+
+## 7. 阶段 1 落地记录（commit 9a9174d）
+
+- 配置：`storage.state_db`（默认 `DataDir/mma_state.db`，env `MMA_STATE_DB`）；`config.Validate()` 拒绝非法端口、空 data_dir、`state_db == catalog_db`。
+- 状态库拆分：`ensureAuthStore` 打开 `mma_state.db`；`migrateLegacyState` 从旧 `mma_catalog.db` 一次性复制 users/role/permission/role_permission/library_access/session_token/audit_log/webhook_delivery 与 `meta` 的 `schema_version`/`owner_user_id`，旧表保留可回滚；`catalog_meta` 键不迁移。
+- 跨库引用：`library_access` 与 catalog `library` 改为在 Go 层合并（`library_ref.go`），不再跨库 join；`adminLibraries`、`adminUserMap`、`adminUserLibraries`、`allowedLibrariesForUser` 已改造；`library.public_id` 迁移只作用于 catalog 库。
+- Emby ServerId 改由 `catalogDBPath()` 派生，拆分后客户端无需重新登录。
+- 路由表：`routes_table.go` 的 `apiRouteTable` 统一声明 method/path/权限/公开属性；`routePermission` 与 `authMiddleware` 的公开路由都查表；`TestAPIRouteTableCoversHandlers` 用 AST 扫描 `handleGet`/`handlePost` 防止漂移。
+- 日志：每请求 `X-Request-Id`，panic/5xx/慢请求日志带 `rid=`。
+- CI：新增 `Go race detector` job（`CGO_ENABLED=1 go test -race ./...`），与 vet/test/build、前端构建一起通过。
+- 真实数据干跑（catalog 只读，state 写临时目录）：`migrated 1 users`，146 sessions / 162 audit，state meta 仅 `owner_user_id`、`schema_version`。
+- 待办（阶段 2）：用户观看数据（media_user/item_user/play_progress/play_history）迁出 catalog；统一响应包络与 slog 结构化日志；handler 注册化拆分。
