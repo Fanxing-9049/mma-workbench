@@ -274,6 +274,9 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/webhook/log":
 		s.handleWebhookLog(w, r)
 		return
+	case "/api/webhook/inbound":
+		s.handleWebhookInbound(w, r)
+		return
 	case "/api/disks":
 		writeJSON(w, 200, map[string]any{"disks": s.disksInfo()})
 		return
@@ -1147,6 +1150,8 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleNotifyTest(w, r)
 	case "/api/webhook/test":
 		s.handleWebhookTest(w, r)
+	case "/api/webhook/inbound":
+		s.handleWebhookInbound(w, r)
 	case "/api/notify/import-emby":
 		s.handleNotifyImportEmby(w, r)
 	case "/api/notifications":

@@ -184,6 +184,7 @@ function webhookPanelHtml(n){
     <div class="sub" style="margin-bottom:10px">把错误和事项 POST 到指定 URL。请求头带 <code>X-MMA-Event</code>、<code>X-MMA-Delivery</code>、<code>X-MMA-Timestamp</code>、<code>X-MMA-Signature: sha256=HMAC(secret, timestamp + "." + body)</code>；失败自动重试 3 次。事件类别：scan / auth / user / config / mdc / notify / item / transcode / emby / system。</div>
     <div class="kv">
       <div class="k"><label><input type="checkbox" id="whEnabled" ${en?"checked":""}> 启用 Webhook</label> &nbsp; <label><input type="checkbox" id="whAllowPrivate" ${ap?"checked":""}> 允许推送到局域网 / 回环地址</label></div>
+      <div class="k"><b>入站 Token</b>：<input id="whInboundToken" class="search" type="password" style="width:320px;max-width:100%" placeholder="${n.webhook_inbound_token_set?"已设置，留空不改":"未设置（入站接口关闭）"}"> <span style="color:var(--dim)">POST /api/webhook/inbound，头 <code>X-MMA-Token</code></span></div>
     </div>
     <div id="whRows" style="margin-top:10px">${rows || '<div class="sub">还没有端点，点下面「添加端点」。</div>'}</div>
     <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -262,6 +263,8 @@ function wireWebhook(n){
       webhook_allow_private: $("whAllowPrivate").checked ? "1" : "0",
       webhook_endpoints: eps.map(ep => ({ name: ep.name, url: ep.url, secret: ep.secret || "", events: ep.events, min_level: ep.min_level, enabled: !!ep.enabled })),
     };
+    const inboundTok = $("whInboundToken") ? $("whInboundToken").value.trim() : "";
+    if (inboundTok) body.webhook_inbound_token = inboundTok;
     try {
       await api("/api/system-config", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(body) });
       toast("Webhook 设置已保存"); renderSettings();

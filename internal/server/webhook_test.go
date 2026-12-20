@@ -338,3 +338,103 @@ func TestMdcTaskWatchEmitsFailed(t *testing.T) {
 		t.Fatalf("duplicate emit: %d -> %d", before, len(s.whRecent))
 	}
 }
+
+func TestWebhookInbound(t *testing.T) {
+	dir := t.TempDir()
+	s := newAuthServer(t, dir)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	post := func(body string, hdr map[string]string) (int, map[string]any) {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/webhook/inbound", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		return resp.StatusCode, m
+	}
+	payload := `{"level":"error","category":"CI","action":"Deploy","message":"build failed","data":{"repo":"x"}}`
+
+	// Token not configured -> disabled (and session auth is bypassed).
+	if code, _ := post(payload, nil); code != 403 {
+		t.Fatalf("disabled inbound = %d", code)
+	}
+	// Configure token.
+	if err := s.cfgStore.update(func(d map[string]any) error {
+		sys := asMap(d["system"])
+		if sys == nil {
+			sys = map[string]any{}
+		}
+		sys["webhook_inbound_token"] = "inb-tok"
+		d["system"] = sys
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := post(payload, nil); code != 401 {
+		t.Fatalf("missing token = %d", code)
+	}
+	if code, _ := post(payload, map[string]string{"X-MMA-Token": "wrong"}); code != 401 {
+		t.Fatalf("bad token = %d", code)
+	}
+	code, m := post(payload, map[string]string{"X-MMA-Token": "inb-tok"})
+	if code != 200 || m["ok"] != true || m["id"] == "" {
+		t.Fatalf("inbound ok = %d %v", code, m)
+	}
+	if code, _ := post(`{"message":"via bearer"}`, map[string]string{"Authorization": "Bearer inb-tok"}); code != 200 {
+		t.Fatalf("bearer token = %d", code)
+	}
+	s.whMu.Lock()
+	found := false
+	for _, ev := range s.whRecent {
+		if ev.Category == "ci" && ev.Action == "ci.deploy" && ev.Level == "error" && ev.Message == "build failed" && ev.Data["repo"] == "x" {
+			found = true
+		}
+	}
+	s.whMu.Unlock()
+	if !found {
+		t.Fatal("inbound event not in ring")
+	}
+	// Config payload masks the token.
+	payloadCfg := s.systemConfigPayload()
+	if payloadCfg["webhook_inbound_token_set"] != true {
+		t.Fatal("webhook_inbound_token_set should be true")
+	}
+	if _, has := payloadCfg["webhook_inbound_token"]; has {
+		t.Fatal("inbound token must not be echoed")
+	}
+}
+
+func TestEmbyAccessErrorEvent(t *testing.T) {
+	s := newAuthServer(t, t.TempDir())
+	req := httptest.NewRequest(http.MethodGet, "/emby/Items/x/PlaybackInfo", nil)
+	req.Header.Set("User-Agent", "EmbyClient/1.0")
+	s.logEmbyAccess(req, 404, 3*time.Millisecond)
+	s.whMu.Lock()
+	n := len(s.whRecent)
+	found := false
+	for _, ev := range s.whRecent {
+		if ev.Category == "emby" && ev.Action == "emby.access_error" && ev.Level == "warn" && strings.Contains(ev.Message, "PlaybackInfo") && strings.Contains(ev.Message, "404") {
+			found = true
+		}
+	}
+	s.whMu.Unlock()
+	if !found {
+		t.Fatal("emby 404 not emitted")
+	}
+	// 200 responses are not logged/emitted.
+	s.logEmbyAccess(req, 200, time.Millisecond)
+	s.whMu.Lock()
+	if len(s.whRecent) != n {
+		t.Fatalf("200 emitted event: %d -> %d", n, len(s.whRecent))
+	}
+	s.whMu.Unlock()
+}

@@ -932,7 +932,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		switch {
-		case p == "/healthz", p == "/api/login", p == "/api/me", p == "/api/logout":
+		case p == "/healthz", p == "/api/login", p == "/api/me", p == "/api/logout", p == "/api/webhook/inbound":
 			next.ServeHTTP(w, r)
 			return
 		case p == "/" || p == "/index.html":

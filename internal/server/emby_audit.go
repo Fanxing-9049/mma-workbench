@@ -44,6 +44,13 @@ func (s *Server) logEmbyAccess(r *http.Request, status int, dur time.Duration) {
 	if status < 400 {
 		return
 	}
+	lvl := "warn"
+	if status >= 500 {
+		lvl = "error"
+	}
+	s.emit(lvl, "emby", "emby.access_error",
+		fmt.Sprintf("Emby 请求失败: %s %s -> %d", r.Method, r.URL.Path, status),
+		map[string]any{"method": r.Method, "path": r.URL.Path, "status": status, "ua": r.UserAgent()})
 	if s.cfg.DataDir == "" {
 		return
 	}
