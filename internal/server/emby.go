@@ -834,9 +834,6 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 	return 200, rawJSON(payload)
 }
 
-// rawJSON marks a pre-serialized JSON payload so handlers can write it verbatim.
-type rawJSON []byte
-
 // ---- mdc_dir_map / mdc task ----
 
 func (s *Server) mdcDirMap() map[string][]any {

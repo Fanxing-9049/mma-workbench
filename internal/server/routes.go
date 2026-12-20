@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"mma/internal/httpapi"
 	"mma/internal/web"
 )
 
@@ -27,24 +26,6 @@ const taskCols = "id,number,title,actors,parse_result,image_result,metadata,stat
 	"error_message,target_path,source_path,started_at,end_at,created_at"
 
 // Handler returns the HTTP handler implementing the full MMA API.
-type requestIDKey struct{}
-
-func newRequestID() string {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 16)
-	}
-	return hex.EncodeToString(b[:])
-}
-
-// requestIDFromContext returns the per-request id set by Handler.
-func requestIDFromContext(ctx context.Context) string {
-	if v, ok := ctx.Value(requestIDKey{}).(string); ok {
-		return v
-	}
-	return ""
-}
-
 func (s *Server) Handler() http.Handler {
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rid := requestIDFromContext(r.Context())
@@ -77,96 +58,30 @@ func (s *Server) Handler() http.Handler {
 			writeErr(w, 405, "method not allowed")
 		}
 	})
-	// Security headers go on every response, including authMiddleware's own
-	// 401/login-page replies that never reach the inner handler.
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		sw := &statusCapture{ResponseWriter: w, status: http.StatusOK}
-		w = sw
-		rid := newRequestID()
-		r = r.WithContext(context.WithValue(r.Context(), requestIDKey{}, rid))
-		w.Header().Set("X-Request-Id", rid)
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
-		w.Header().Set("Referrer-Policy", "same-origin")
-		s.authMiddleware(h).ServeHTTP(w, r)
-		d := time.Since(start)
-		if sw.status >= 500 {
-			slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", d.Milliseconds(), "rid", rid)
-		}
-		if d > time.Second {
-			slog.Warn("slow request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", d.Milliseconds(), "rid", rid)
-		}
-	})
+	// httpapi.Wrap puts security headers and request id on every response,
+	// including authMiddleware's own 401/login-page replies.
+	return httpapi.Wrap(s.authMiddleware(h))
 }
 
-// statusCapture records the response status code for slow-request logging.
-type statusCapture struct {
-	http.ResponseWriter
-	status int
-	wrote  bool
-}
+// ---- response helpers (thin aliases over internal/httpapi) ----
 
-func (c *statusCapture) WriteHeader(code int) {
-	if !c.wrote {
-		c.status = code
-		c.wrote = true
-	}
-	c.ResponseWriter.WriteHeader(code)
-}
+// rawJSON is the server-side alias of httpapi.RawJSON.
+type rawJSON = httpapi.RawJSON
 
-func (c *statusCapture) Write(b []byte) (int, error) {
-	if !c.wrote {
-		c.wrote = true
-		c.status = http.StatusOK
-	}
-	return c.ResponseWriter.Write(b)
-}
-
-// Flush keeps SSE streaming working through the wrapper.
-func (c *statusCapture) Flush() {
-	if f, ok := c.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (c *statusCapture) Unwrap() http.ResponseWriter { return c.ResponseWriter }
-
-// ---- response helpers ----
+func requestIDFromContext(ctx context.Context) string { return httpapi.RequestID(ctx) }
 
 func writeRaw(w http.ResponseWriter, code int, ctype string, b []byte) {
-	w.Header().Set("Content-Type", ctype)
-	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(code)
-	if len(b) > 0 {
-		w.Write(b)
-	}
+	httpapi.WriteRaw(w, code, ctype, b)
 }
 
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	if raw, ok := v.(rawJSON); ok {
-		writeRaw(w, code, "application/json; charset=utf-8", raw)
-		return
-	}
-	b, err := json.Marshal(v)
-	if err != nil {
-		b = []byte(`{"error":"encode failed"}`)
-		code = 500
-	}
-	writeRaw(w, code, "application/json; charset=utf-8", b)
-}
+func writeJSON(w http.ResponseWriter, code int, v any) { httpapi.WriteJSON(w, code, v) }
 
-func writeAny(w http.ResponseWriter, code int, v any) {
-	writeJSON(w, code, v)
-}
+func writeAny(w http.ResponseWriter, code int, v any) { httpapi.WriteAny(w, code, v) }
 
-func writeText(w http.ResponseWriter, code int, text string) {
-	writeRaw(w, code, "text/plain; charset=utf-8", []byte(text))
-}
+func writeText(w http.ResponseWriter, code int, text string) { httpapi.WriteText(w, code, text) }
 
 func writeBytes(w http.ResponseWriter, code int, b []byte, ctype string) {
-	writeRaw(w, code, ctype, b)
+	httpapi.WriteBytes(w, code, b, ctype)
 }
 
 func firstOr(q url.Values, key, def string) string {

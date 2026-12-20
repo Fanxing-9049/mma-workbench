@@ -199,3 +199,12 @@ web/
 - 清理死代码：删除未使用的 `codecCache`/`codecInfo`/`probeMediaCodec`（最后一个可变包级全局），保留 `ffprobeBin`/`ffmpegBin`。
 - 测试：`TestEmbyMediaProxyCancelsUpstreamOnClientGone`（客户端取消 → 上游请求 context 取消且 handler 返回）、`TestFetchCtxHonoursCancellation`、`TestCatalogStopScansIsIdempotent`。
 - 阶段 2 剩余：领域包拆分（store/catalog/media/emby/mdc/notify/auth/httpapi）、单写队列替换 writeMu、Emby 列表缓存按 Server 归位。
+
+
+## 11. 阶段 2 第四批：抽出 `internal/httpapi`（领域包拆分的第一个切片）
+
+- 新包 `internal/httpapi`：`WriteRaw`/`WriteJSON`/`WriteAny`/`WriteText`/`WriteBytes`/`WriteErr`、`RawJSON`、`NewRequestID`/`WithRequestID`/`RequestID`、`Wrap` 外层中间件（请求 id、安全响应头、statusCapture、5xx/慢请求 slog）全部迁入。
+- `server/routes.go` 只保留薄别名（`writeJSON` 等一行转发、`type rawJSON = httpapi.RawJSON`、`requestIDFromContext`），所有现有调用点零改动；`Handler()` 变为 `httpapi.Wrap(s.authMiddleware(h))`，panic 恢复与 Emby 兼容路由留在 server 内层。
+- `server/logging.go` 的 `writeErr` 改为转发 `httpapi.WriteErr`，删掉未使用的 `errText`。
+- 测试：`internal/httpapi/httpapi_test.go`（`TestWrapSetsRequestIDAndHeaders`、`TestWriteJSONRawAndErr`）；server 全量测试通过（50.1s），`go vet` 干净。
+- 下一批拆分候选：`internal/auth`（会话/登录限流/RBAC 存储边界）→ `internal/store`（SQLite 打开与迁移）→ `internal/catalog`。
