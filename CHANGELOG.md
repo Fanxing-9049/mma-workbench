@@ -2,6 +2,23 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.3 — 2026-12-20
+
+阶段 2：真实 Emby 客户端（Emby Web 4.9.5.0）联调修复。
+
+### 列表性能
+- `embyItems` 先排序轻量行、只为当前页物化 DTO（原先每行 DTO 触发 2 次 SQL）
+- 不支持的条目类型（BoxSet/Playlist 等）直接返回空页，不再扫库
+- `embyQueryRows` 加缓存与 singleflight：`Views` 12–32s → 1.1s（二次 0s），`Items/Latest` 1–2min → 首次 ~3–7s，`Series` 0.13s
+
+### Emby Web 播放与状态
+- 所有条目 DTO（电影/剧集/季/系列/列表）补 `DateCreated`（缺字段导致 Emby Web 详情页 `RangeError: Invalid time value`，播放弹「播放错误」）
+- 会话跟踪：`POST /emby/Sessions/Playing|Progress|Stopped` 记录活跃会话（兼容 Emby Web 把设备信息放在 query 参数），`GET /emby/Sessions` 返回真实 `NowPlayingItem`/`PlayState`
+- `GET /api/features` 与 `POST` 对齐，返回能力信息
+
+### 回归测试
+- 新增 `TestEmbyCompatPagingAndUnsupportedTypes`、`TestEmbyCompatItemDateCreatedAndSessions`
+
 ## V1.02.2 — 2026-12-20
 
 阶段 1：稳定性与可观测性收尾。

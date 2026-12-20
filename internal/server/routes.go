@@ -331,7 +331,7 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	case "/api/mdc/job":
 		s.handleMdcJob(w, r)
 		return
-	case "/api/capabilities":
+	case "/api/capabilities", "/api/features":
 		writeJSON(w, 200, s.featuresInfo())
 		return
 	case "/api/libs":

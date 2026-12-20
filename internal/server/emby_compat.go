@@ -265,7 +265,7 @@ func (s *Server) handleEmbyCompat(w http.ResponseWriter, r *http.Request, ep str
 		if !s.embyRequireAuth(w, r) {
 			return
 		}
-		writeJSON(w, 200, []any{})
+		s.embySessionsList(w, r)
 		return
 	case epL == "/library/virtualfolders":
 		s.embyVirtualFolders(w, r)
@@ -516,21 +516,44 @@ func embyLibID(name string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// embyLibCollectionType resolves a library's CollectionType ("tvshows"/"movies"/"").
+// The classification requires an aggregate over item+media_file, so it is
+// computed for all libraries in one grouped query and cached for 5 minutes;
+// previously every /Views call ran one heavy aggregate per library.
 func (s *Server) embyLibCollectionType(name string) string {
-	rows := s.catQueryMaps(`select
-		coalesce(sum(case when m.ec>0 then 1 else 0 end),0) as sc,
-		coalesce(sum(case when m.ec=0 then 1 else 0 end),0) as mc
+	s.embyCacheMu.Lock()
+	if s.libTypes != nil && time.Since(s.libTypesAt) < 5*time.Minute {
+		m := s.libTypes
+		s.embyCacheMu.Unlock()
+		if t, ok := m[name]; ok {
+			return t
+		}
+		return "movies"
+	}
+	s.embyCacheMu.Unlock()
+	m := map[string]string{}
+	rows := s.catQueryMaps(`select l.name as name,
+		coalesce(sum(case when coalesce(m.ec,0)>0 then 1 else 0 end),0) as sc,
+		coalesce(sum(case when coalesce(m.ec,0)=0 then 1 else 0 end),0) as mc
 		from item i join library l on l.id=i.library_id
 		left join (select item_id, sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
-		where i.deleted_at=0 and l.name=?`, name)
-	if len(rows) > 0 {
-		sc, mc := mapInt64Must(rows[0], "sc"), mapInt64Must(rows[0], "mc")
+		where i.deleted_at=0 and l.enabled=1 group by l.name`)
+	for _, row := range rows {
+		sc, mc := mapInt64Must(row, "sc"), mapInt64Must(row, "mc")
+		t := "movies"
 		if sc > 0 && mc == 0 {
-			return "tvshows"
+			t = "tvshows"
+		} else if sc > 0 && mc > 0 {
+			t = ""
 		}
-		if sc > 0 && mc > 0 {
-			return ""
-		}
+		m[mapStr(row, "name")] = t
+	}
+	s.embyCacheMu.Lock()
+	s.libTypes = m
+	s.libTypesAt = time.Now()
+	s.embyCacheMu.Unlock()
+	if t, ok := m[name]; ok {
+		return t
 	}
 	return "movies"
 }
@@ -592,6 +615,10 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 		s.embySeasonEpisodes(w, r, parent, start, limit)
 		return
 	}
+	if types != "" && embyTypesUnsupported(types) {
+		writeJSON(w, 200, map[string]any{"Items": []map[string]any{}, "TotalRecordCount": 0, "StartIndex": start, "HasMore": false})
+		return
+	}
 	rows := s.embyQueryRows(r, libName, term, "", "i.sort_title, i.id")
 	if g := strings.TrimSpace(catFirst(q.Get("GenreIds"), q.Get("Genres"))); g != "" {
 		want := map[string]bool{}
@@ -636,29 +663,62 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 		writeJSON(w, 200, embyPage(eps, start, limit))
 		return
 	}
-	all := []map[string]any{}
+	// Sort lightweight entries first and materialise DTOs only for the page:
+	// building a DTO per row runs per-item user-data queries (2 SQL calls each),
+	// which made a full-library request take over a minute on large catalogs.
+	type listEntry struct {
+		sortName, name string
+		row            map[string]any
+		grp            *embySeriesGroup
+	}
+	all := []listEntry{}
 	if types == "" || strings.Contains(types, "movie") {
 		for _, row := range rows {
 			if mapInt64Must(row, "ec") == 0 {
-				all = append(all, s.embyMovieDTO(row, r))
+				title := mapStr(row, "title")
+				all = append(all, listEntry{sortName: catFirst(mapStr(row, "sort_title"), title), name: title, row: row})
 			}
 		}
 	}
 	if types == "" || strings.Contains(types, "series") {
-		for _, g := range embyGroupSeries(rows) {
-			all = append(all, s.embySeriesDTO(g, r))
+		groups := embyGroupSeries(rows)
+		for i := range groups {
+			g := groups[i]
+			var rep map[string]any
+			if len(g.rows) > 0 {
+				rep = g.rows[0]
+			}
+			name := ""
+			if rep != nil {
+				name = embySeriesNameOf(rep)
+			}
+			all = append(all, listEntry{sortName: name, name: name, grp: &g})
 		}
 	}
 	sort.SliceStable(all, func(i, j int) bool {
-		ni, _ := all[i]["SortName"].(string)
-		nj, _ := all[j]["SortName"].(string)
+		ni, nj := strings.ToLower(all[i].sortName), strings.ToLower(all[j].sortName)
 		if ni == nj {
-			ni, _ = all[i]["Name"].(string)
-			nj, _ = all[j]["Name"].(string)
+			ni, nj = strings.ToLower(all[i].name), strings.ToLower(all[j].name)
 		}
-		return strings.ToLower(ni) < strings.ToLower(nj)
+		return ni < nj
 	})
-	writeJSON(w, 200, embyPage(all, start, limit))
+	total := len(all)
+	if start > total {
+		start = total
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	page := []map[string]any{}
+	for _, e := range all[start:end] {
+		if e.grp != nil {
+			page = append(page, s.embySeriesDTO(*e.grp, r))
+		} else {
+			page = append(page, s.embyMovieDTO(e.row, r))
+		}
+	}
+	writeJSON(w, 200, map[string]any{"Items": page, "TotalRecordCount": total, "StartIndex": start, "HasMore": end < total})
 }
 
 func embyPage(items []map[string]any, start, limit int) map[string]any {
@@ -677,19 +737,59 @@ func embyPage(items []map[string]any, start, limit int) map[string]any {
 	return map[string]any{"Items": page, "TotalRecordCount": total, "StartIndex": start, "HasMore": end < total}
 }
 
+// embyTypesUnsupported reports IncludeItemTypes values MMA never returns
+// (BoxSet/Playlist/Audio/...). Emby Web queries these on home; answering them
+// directly avoids a full-catalog scan for an empty result.
+func embyTypesUnsupported(types string) bool {
+	for _, t := range strings.Split(types, ",") {
+		switch strings.TrimSpace(t) {
+		case "boxset", "playlist", "musicalbum", "audio", "musicvideo", "photo":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order string) []map[string]any {
+	return s.embyQueryRowsN(r, libName, term, only, order, 0)
+}
+
+// embyQueryRowsN is embyQueryRows with an optional SQL LIMIT (0 = unlimited).
+func (s *Server) embyQueryRowsN(r *http.Request, libName, term, only, order string, sqlLimit int) []map[string]any {
 	c := s.catUsable()
 	if c == nil || c.db == nil {
 		return nil
 	}
-	cacheKey := fmt.Sprintf("%s|%s|%s|%s|%s", s.reqUserKey(r), libName, term, only, order)
-	s.embyCacheMu.Lock()
-	if e, ok := s.embyCache[cacheKey]; ok && time.Since(e.at) < 15*time.Second {
-		rows := e.rows
+	cacheKey := fmt.Sprintf("%s|%s|%s|%s|%s|%d", s.reqUserKey(r), libName, term, only, order, sqlLimit)
+	for {
+		s.embyCacheMu.Lock()
+		if e, ok := s.embyCache[cacheKey]; ok && time.Since(e.at) < 60*time.Second {
+			rows := e.rows
+			s.embyCacheMu.Unlock()
+			return rows
+		}
+		// Single-flight: if another request is already running this exact
+		// query, wait for it instead of launching a duplicate full scan.
+		if ch, ok := s.embyInflight[cacheKey]; ok {
+			s.embyCacheMu.Unlock()
+			<-ch
+			continue
+		}
+		if s.embyInflight == nil {
+			s.embyInflight = map[string]chan struct{}{}
+		}
+		done := make(chan struct{})
+		s.embyInflight[cacheKey] = done
 		s.embyCacheMu.Unlock()
-		return rows
+		defer func() {
+			s.embyCacheMu.Lock()
+			delete(s.embyInflight, cacheKey)
+			s.embyCacheMu.Unlock()
+			close(done)
+		}()
+		break
 	}
-	s.embyCacheMu.Unlock()
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
 	args := []any{}
 	if libName != "" {
@@ -721,6 +821,10 @@ func (s *Server) embyQueryRows(r *http.Request, libName, term, only, order strin
 		from item i join library l on l.id=i.library_id
 		left join (select item_id,count(*) as mc,sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
 		where ` + strings.Join(where, " and ") + ` order by ` + order
+	if sqlLimit > 0 {
+		q += " limit ?"
+		args = append(args, sqlLimit)
+	}
 	rows := c.queryMaps(q, args...)
 	s.embyCacheMu.Lock()
 	if s.embyCache == nil {
@@ -888,6 +992,7 @@ func (s *Server) embySeriesDTO(g embySeriesGroup, r *http.Request) map[string]an
 		"LibraryId": "lib_" + catFirst(mapStr(rep, "lib_pid"), embyLibID(lib)),
 		"Overview":  mapStr(rep, "overview"), "Genres": jsonStrArr(mapStr(rep, "genres")),
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(rep, "premiere_date")),
+		"DateCreated": embyDateCreated(rep),
 		"ChildCount": len(seasonMap), "RecursiveItemCount": episodes,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(rep)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "UnplayedItemCount": 0, "Played": false},
@@ -900,6 +1005,19 @@ func embyDate(unix int64) string {
 		return ""
 	}
 	return time.Unix(unix, 0).Format("2006-01-02T15:04:05.0000000Z")
+}
+
+// embyDateCreated always returns a parseable ISO timestamp: Emby Web's item
+// page passes item.DateCreated to Date.parse and throws RangeError("Invalid
+// time value") when it is missing, which aborts playback with "播放错误".
+func embyDateCreated(row map[string]any) string {
+	if ts := mapInt64Must(row, "date_created"); ts > 0 {
+		return embyDate(ts)
+	}
+	if ts := mapInt64Must(row, "premiere_date"); ts > 0 {
+		return embyDate(ts)
+	}
+	return "1970-01-01T00:00:00.0000000Z"
 }
 
 func (s *Server) embySeasonDTO(row map[string]any, r *http.Request, count int64) map[string]any {
@@ -917,6 +1035,7 @@ func (s *Server) embySeasonDTO(row map[string]any, r *http.Request, count int64)
 		"SeriesId": sid, "SeriesName": embySeriesNameOf(row), "IndexNumber": season,
 		"ParentId": sid, "LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(row, "overview"), "ProductionYear": mapInt64Must(row, "year"),
+		"DateCreated": embyDateCreated(row),
 		"ChildCount": count, "RecursiveItemCount": count,
 		"ImageTags": map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
 		"UserData": map[string]any{"PlayedPercentage": 0, "Played": false},
@@ -979,6 +1098,7 @@ func (s *Server) embyMovieDTO(row map[string]any, r *http.Request) map[string]an
 		"LibraryId": "lib_" + catFirst(mapStr(row, "lib_pid"), embyLibID(lib)),
 		"Overview":  mapStr(row, "overview"), "Genres": jsonStrArr(mapStr(row, "genres")),
 		"ProductionYear": year, "PremiereDate": embyDate(mapInt64Must(row, "premiere_date")),
+		"DateCreated": embyDateCreated(row),
 		"MediaSourceCount": mapInt64Must(row, "mc"),
 		"ImageTags":        map[string]any{"Primary": s.embyImageTag(row)}, "BackdropImageTags": []string{},
 		"UserData": s.embyMovieUserData(row, r),
@@ -1013,6 +1133,7 @@ func (s *Server) embyEpisodeDTOWithFiles(item map[string]any, file map[string]an
 		"SeasonName": embySeasonName(season), "IndexNumber": ep, "ParentIndexNumber": season,
 		"ParentId": embySeasonID(lib, key, season), "LibraryId": "lib_" + catFirst(mapStr(item, "lib_pid"), embyLibID(lib)),
 		"Overview": mapStr(item, "overview"), "ProductionYear": mapInt64Must(item, "year"),
+		"DateCreated": embyDateCreated(item),
 		"MediaSourceCount": len(files), "LocationType": "FileSystem",
 		"Container": strings.TrimPrefix(filepath.Ext(mapStr(file, "host_path")), "."),
 		"Size":      mapInt64Must(file, "size"),
@@ -2488,8 +2609,150 @@ func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep 
 		return
 	}
 	stopped := strings.HasSuffix(strings.ToLower(ep), "/stopped")
+	// Track active client sessions so GET /emby/Sessions (Emby Web / cast /
+	// dashboards) reflects what is playing. Sessions are keyed by device.
+	s.embyTrackSession(r, itemID, pub, ms, ticks, stopped, m)
 	s.catalogProgressSave(pub, ver, ticks, 0, stopped, s.reqUserKey(r))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+type embyClientSession struct {
+	ID, UserID, UserName                        string
+	DeviceID, DeviceName, Client, ClientVersion string
+	ItemID, ItemName, ItemType, SeriesName      string
+	IndexNumber, ParentIndexNumber              int
+	PositionTicks                               int64
+	IsPaused                                    bool
+	PlaySessionID                               string
+	UpdatedAt                                   time.Time
+}
+
+func (s *Server) embyTrackSession(r *http.Request, itemID, pub, ms string, ticks int64, stopped bool, body map[string]any) {
+	// Emby Web passes client/device metadata as query params on POST
+	// /Sessions/Playing* (not headers), so check both.
+	hq := func(names ...string) string {
+		for _, n := range names {
+			if v := strings.TrimSpace(r.Header.Get(n)); v != "" {
+				return v
+			}
+			if v := strings.TrimSpace(r.URL.Query().Get(n)); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	devID := hq("X-Emby-Device-Id", "X-Emby-DeviceId")
+	key := devID
+	if key == "" {
+		key = "default"
+	}
+	u := currentAuthUser(r)
+	uid, uname := "default", ""
+	if u != nil {
+		uid, uname = u.ID, u.Username
+	}
+	s.embySessMu.Lock()
+	defer s.embySessMu.Unlock()
+	if s.embySess == nil {
+		s.embySess = map[string]*embyClientSession{}
+	}
+	if stopped {
+		delete(s.embySess, key)
+		return
+	}
+	sess := s.embySess[key]
+	if sess == nil {
+		sess = &embyClientSession{ID: "mma-" + key, DeviceID: devID}
+		s.embySess[key] = sess
+	}
+	sess.UserID, sess.UserName = uid, uname
+	sess.DeviceName = catFirst(hq("X-Emby-Device-Name", "X-Emby-Device"), sess.DeviceName)
+	sess.Client = catFirst(hq("X-Emby-Client"), sess.Client, "Emby")
+	sess.ClientVersion = catFirst(hq("X-Emby-Client-Version"), sess.ClientVersion)
+	if v, ok := body["PlaySessionId"].(string); ok && v != "" {
+		sess.PlaySessionID = v
+	}
+	if v, ok := body["IsPaused"].(bool); ok {
+		sess.IsPaused = v
+	}
+	sess.PositionTicks = ticks
+	sess.UpdatedAt = time.Now()
+	if itemID == itemIDPrev(sess) && sess.ItemName != "" {
+		return
+	}
+	// Resolve item metadata for NowPlayingItem.
+	if strings.HasPrefix(itemID, "ep_") {
+		if _, fid, ok := embyParseEpisodeID(itemID); ok {
+			if row := s.embyRowByPublic(pub); row != nil {
+				sess.ItemID = itemID
+				sess.ItemType = "Episode"
+				sess.SeriesName = embySeriesNameOf(row)
+				sess.ItemName = sess.SeriesName
+				files := s.catQueryMaps("select * from media_file where id=? limit 1", fid)
+				if len(files) > 0 {
+					if name := catalogFileLabel(files[0], true); name != "" && name != "默认" {
+						sess.ItemName = name
+					}
+					sess.IndexNumber = int(mapInt64Must(files[0], "episode_no"))
+					sess.ParentIndexNumber = int(embyFileSeason(row, files[0]))
+				}
+			}
+		}
+	} else if strings.HasPrefix(itemID, "mv_") {
+		if row := s.embyRowByPublic(pub); row != nil {
+			sess.ItemID = itemID
+			sess.ItemType = "Movie"
+			sess.ItemName = mapStr(row, "title")
+			sess.SeriesName = ""
+			sess.IndexNumber, sess.ParentIndexNumber = 0, 0
+		}
+	}
+}
+
+func itemIDPrev(sess *embyClientSession) string {
+	if sess == nil {
+		return ""
+	}
+	return sess.ItemID
+}
+
+func (s *Server) embySessionsList(w http.ResponseWriter, r *http.Request) {
+	active := 300
+	if v := parseLimit(r.URL.Query().Get("ActiveWithinSeconds"), 0); v > 0 {
+		active = v
+	}
+	u := currentAuthUser(r)
+	isAdmin := u == nil || u.IsOwner || u.IsAdmin
+	now := time.Now()
+	out := []map[string]any{}
+	s.embySessMu.Lock()
+	for k, sess := range s.embySess {
+		if now.Sub(sess.UpdatedAt) > time.Duration(active)*time.Second {
+			delete(s.embySess, k)
+			continue
+		}
+		if !isAdmin && u != nil && sess.UserID != u.ID {
+			continue
+		}
+		np := map[string]any{
+			"Id": sess.ItemID, "Name": sess.ItemName, "Type": sess.ItemType,
+			"MediaType": "Video", "ServerId": s.embyCompatServerID(),
+			"SeriesName": sess.SeriesName, "IndexNumber": sess.IndexNumber, "ParentIndexNumber": sess.ParentIndexNumber,
+		}
+		out = append(out, map[string]any{
+			"Id": sess.ID, "UserId": sess.UserID, "UserName": sess.UserName,
+			"DeviceId": sess.DeviceID, "DeviceName": sess.DeviceName, "Client": sess.Client,
+			"ApplicationVersion": sess.ClientVersion, "LastActivityDate": embyDate(sess.UpdatedAt.Unix()),
+			"PlayableMediaTypes": []string{"Video"}, "SupportedCommands": []string{"Play", "Pause", "Stop", "Seek"},
+			"NowPlayingItem": np,
+			"PlayState": map[string]any{
+				"PositionTicks": sess.PositionTicks, "IsPaused": sess.IsPaused,
+				"PlayMethod": "DirectPlay", "CanSeek": true, "PlaySessionId": sess.PlaySessionID,
+			},
+		})
+	}
+	s.embySessMu.Unlock()
+	writeJSON(w, 200, out)
 }
 
 func (s *Server) embyLatest(w http.ResponseWriter, r *http.Request) {
@@ -2500,7 +2763,13 @@ func (s *Server) embyLatest(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 200 {
 		limit = 20
 	}
-	rows := s.embyQueryRows(r, "", "", "", "i.date_created desc, i.id desc")
+	libName := ""
+	if pid := strings.TrimSpace(r.URL.Query().Get("ParentId")); strings.HasPrefix(pid, "lib_") {
+		libName = s.embyLibNameByPublicID(strings.TrimPrefix(pid, "lib_"))
+	}
+	// Ordered by date desc, so fetching a small multiple of Limit is enough to
+	// cover duplicate series rows while avoiding a full-catalog scan per call.
+	rows := s.embyQueryRowsN(r, libName, "", "", "i.date_created desc, i.id desc", limit*4+40)
 	items := []map[string]any{}
 	seen := map[string]bool{}
 	for _, row := range rows {

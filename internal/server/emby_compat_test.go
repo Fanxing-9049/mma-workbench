@@ -681,3 +681,176 @@ func TestCatalogPlaylistBeyond300(t *testing.T) {
 		t.Fatalf("next window meta start=%v pos=%v", plNext["start"], plNext["pos"])
 	}
 }
+
+func TestEmbyCompatPagingAndUnsupportedTypes(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	_, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, map[string]string{"X-Emby-Device-Id": "paging-device", "X-Emby-Client": "go-test"})
+	tok, _ := login["AccessToken"].(string)
+	user, _ := login["User"].(map[string]any)
+	uid, _ := user["Id"].(string)
+	if tok == "" || uid == "" {
+		t.Fatalf("login failed: %#v", login)
+	}
+	// Paging: page DTOs are built only for the requested slice but the total
+	// reflects the full filtered set.
+	code, page1, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=1&StartIndex=0", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Items page1 = %d %v", code, page1)
+	}
+	items, _ := page1["Items"].([]any)
+	total, _ := page1["TotalRecordCount"].(float64)
+	if len(items) != 1 || total < 2 {
+		t.Fatalf("page1 items=%d total=%v, want 1 item and total>=2", len(items), total)
+	}
+	hasMore, _ := page1["HasMore"].(bool)
+	if !hasMore {
+		t.Fatal("HasMore should be true when more items exist")
+	}
+	code, page2, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Limit=1&StartIndex=1", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Items page2 = %d", code)
+	}
+	items2, _ := page2["Items"].([]any)
+	if len(items2) != 1 {
+		t.Fatalf("page2 items=%d", len(items2))
+	}
+	id1, _ := items[0].(map[string]any)["Id"].(string)
+	id2, _ := items2[0].(map[string]any)["Id"].(string)
+	if id1 == "" || id1 == id2 {
+		t.Fatalf("page1/page2 ids = %q / %q", id1, id2)
+	}
+	// Unsupported types are answered empty without scanning the catalog.
+	for _, typ := range []string{"BoxSet", "Playlist"} {
+		code, out, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Recursive=true&IncludeItemTypes="+typ, tok, nil, nil)
+		if code != 200 {
+			t.Fatalf("%s = %d %v", typ, code, out)
+		}
+		if n, _ := out["TotalRecordCount"].(float64); n != 0 {
+			t.Fatalf("%s total=%v, want 0", typ, n)
+		}
+	}
+	// Views works twice and library collection types are cached.
+	code, views1, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Views", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Views#1 = %d", code)
+	}
+	code, views2, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Views", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Views#2 = %d", code)
+	}
+	v1, _ := views1["Items"].([]any)
+	v2, _ := views2["Items"].([]any)
+	if len(v1) == 0 || len(v1) != len(v2) {
+		t.Fatalf("views items %d vs %d", len(v1), len(v2))
+	}
+}
+
+func TestEmbyCompatItemDateCreatedAndSessions(t *testing.T) {
+	srv := newRBACTestServer(t)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	_, login, _, _ := embyTestReq(t, "POST", ts.URL+"/emby/Users/AuthenticateByName", "", map[string]any{
+		"Username": "admin", "Pw": "secret-pass",
+	}, map[string]string{"X-Emby-Device-Id": "date-device", "X-Emby-Client": "go-test"})
+	tok, _ := login["AccessToken"].(string)
+	user, _ := login["User"].(map[string]any)
+	uid, _ := user["Id"].(string)
+	if tok == "" || uid == "" {
+		t.Fatalf("login failed: %#v", login)
+	}
+	code, page, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items?Recursive=true&IncludeItemTypes=Episode&Limit=1", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Items = %d %v", code, page)
+	}
+	items, _ := page["Items"].([]any)
+	if len(items) == 0 {
+		t.Fatal("no items in fixture")
+	}
+	item, _ := items[0].(map[string]any)
+	id, _ := item["Id"].(string)
+	// List DTO and item detail both must expose a parseable DateCreated,
+	// otherwise Emby Web throws RangeError("Invalid time value").
+	for _, raw := range []map[string]any{item} {
+		dc, _ := raw["DateCreated"].(string)
+		if dc == "" {
+			t.Fatalf("list DTO missing DateCreated: %#v", raw)
+		}
+		if _, err := time.Parse("2006-01-02T15:04:05.0000000Z", dc); err != nil {
+			t.Fatalf("list DateCreated %q unparseable: %v", dc, err)
+		}
+	}
+	code, detail, _, _ := embyTestReq(t, "GET", ts.URL+"/emby/Users/"+uid+"/Items/"+id, tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("item detail = %d %v", code, detail)
+	}
+	dc, _ := detail["DateCreated"].(string)
+	if dc == "" {
+		t.Fatalf("detail missing DateCreated: %#v", detail)
+	}
+	if _, err := time.Parse("2006-01-02T15:04:05.0000000Z", dc); err != nil {
+		t.Fatalf("detail DateCreated %q unparseable: %v", dc, err)
+	}
+
+	// Sessions: POST playing -> GET /emby/Sessions lists the client; stopped removes it.
+	hdr := map[string]string{
+		"X-Emby-Device-Id": "sess-device", "X-Emby-Device-Name": "Test Browser",
+		"X-Emby-Client": "Emby Web", "X-Emby-Client-Version": "4.9.5.0",
+	}
+	code, _, _, _ = embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing", tok, map[string]any{
+		"ItemId": id, "PlaySessionId": "ps-test", "PositionTicks": 1234567890, "IsPaused": false,
+	}, hdr)
+	if code != 204 && code != 200 {
+		t.Fatalf("Sessions/Playing = %d", code)
+	}
+	code, _, _, raw := embyTestReq(t, "GET", ts.URL+"/emby/Sessions?ActiveWithinSeconds=300", tok, nil, nil)
+	if code != 200 {
+		t.Fatalf("Sessions = %d", code)
+	}
+	var sess []map[string]any
+	if err := json.Unmarshal(raw, &sess); err != nil {
+		t.Fatalf("sessions json: %v (%s)", err, raw)
+	}
+	if len(sess) != 1 {
+		t.Fatalf("sessions len=%d want 1: %s", len(sess), raw)
+	}
+	s0 := sess[0]
+	if s0["DeviceName"] != "Test Browser" || s0["Client"] != "Emby Web" {
+		t.Fatalf("session device fields: %#v", s0)
+	}
+	np, _ := s0["NowPlayingItem"].(map[string]any)
+	if np == nil || np["Id"] != id {
+		t.Fatalf("NowPlayingItem = %#v", np)
+	}
+	ps, _ := s0["PlayState"].(map[string]any)
+	if ps == nil || ps["PositionTicks"] != float64(1234567890) || ps["PlaySessionId"] != "ps-test" {
+		t.Fatalf("PlayState = %#v", ps)
+	}
+	code, _, _, _ = embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing/Stopped", tok, map[string]any{"ItemId": id}, hdr)
+	if code != 204 && code != 200 {
+		t.Fatalf("Sessions/Playing/Stopped = %d", code)
+	}
+	code, _, _, raw = embyTestReq(t, "GET", ts.URL+"/emby/Sessions?ActiveWithinSeconds=300", tok, nil, nil)
+	var sess2 []map[string]any
+	_ = json.Unmarshal(raw, &sess2)
+	if code != 200 || len(sess2) != 0 {
+		t.Fatalf("sessions after stop = %d %s", code, raw)
+	}
+	// Emby Web sends device/client metadata as query params on playing POSTs.
+	q := "?X-Emby-Client=Emby+Web&X-Emby-Device-Name=Query+Device&X-Emby-Device-Id=q-device&X-Emby-Client-Version=4.9.5.0"
+	code, _, _, _ = embyTestReq(t, "POST", ts.URL+"/emby/Sessions/Playing"+q, tok, map[string]any{
+		"ItemId": id, "PlaySessionId": "ps-q", "PositionTicks": 5000,
+	}, nil)
+	if code != 204 && code != 200 {
+		t.Fatalf("Sessions/Playing(query) = %d", code)
+	}
+	_, _, _, raw = embyTestReq(t, "GET", ts.URL+"/emby/Sessions?ActiveWithinSeconds=300", tok, nil, nil)
+	var sess3 []map[string]any
+	_ = json.Unmarshal(raw, &sess3)
+	if len(sess3) != 1 || sess3[0]["DeviceName"] != "Query Device" || sess3[0]["DeviceId"] != "q-device" {
+		t.Fatalf("query-param session = %s", raw)
+	}
+}
