@@ -2,6 +2,20 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.4 — 2026-12-20
+
+阶段 3：CI/CD 与发布自动化。
+
+### GitHub Actions
+- `CI`：push/PR 到 `main`、`refactor/v2` 自动执行 `go vet`、`go test -count=1 ./...`（`CGO_ENABLED=0`）、`go build`，以及前端 `npm ci` + `tsc --noEmit` + `npm run build`，并校验 `internal/web/dist` 与源码一致
+- `Release`：推送 `v*` tag 自动构建并推送多架构（amd64/arm64）镜像到 `ghcr.io/fanxing-9049/mma-workbench`（版本号 + `latest`），创建/更新 GitHub Release 并附源码 tarball；支持 `workflow_dispatch` 重发指定 tag
+
+### 发布自动化
+- 新增 `scripts/release.sh <version>`：校验版本号与 CHANGELOG 小节 → bump `config.go` → vet/test/build → `docker build` → commit/tag → 源码 tarball → push 分支+tag → GitHub Release → TG 群通知；支持 `--skip-test`、`--skip-docker`、`--no-push`、`--no-tg`
+
+### 分支
+- `refactor/v2` 合入 `main`（fast-forward），默认分支即 v2 代码
+
 ## V1.02.3 — 2026-12-20
 
 阶段 2：真实 Emby 客户端（Emby Web 4.9.5.0）联调修复。
