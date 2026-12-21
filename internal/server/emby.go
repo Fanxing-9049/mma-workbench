@@ -7,17 +7,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-)
-
-var (
-	playlistPrefixRe = regexp.MustCompile(`^([A-Za-z0-9]+)-`)
-	hexIDRe          = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
-	digitIDRe        = regexp.MustCompile(`^\d{1,12}$`)
 )
 
 // Version describes one playable variant (file or strm) of an Emby item.

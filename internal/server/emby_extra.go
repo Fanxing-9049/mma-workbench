@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/base64"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -244,13 +243,6 @@ func (s *Server) embySubtitleVTT(w http.ResponseWriter, r *http.Request, embyID,
 // embySubtitleIndex parses "{mediaSourceId}/Subtitles/{index}/Stream.vtt" style
 // tails after the /Videos/{id}/ prefix. Returns ok=false when the tail is not a
 // subtitle stream request.
-func embySubtitleIndex(tail string) (fidStr, idxStr string, ok bool) {
-	parts := strings.Split(strings.Trim(tail, "/"), "/")
-	if len(parts) != 4 || !strings.EqualFold(parts[1], "Subtitles") || !strings.EqualFold(parts[3], "Stream.vtt") {
-		return "", "", false
-	}
-	return parts[0], parts[2], true
-}
 
 // embySimilarRows returns items of the same kind sharing genres with seed,
 // ranked by genre overlap then year proximity. The result never includes seed.
@@ -463,34 +455,6 @@ func (s *Server) embyRecommendations(w http.ResponseWriter, r *http.Request) {
 		"RecommendationType": "SimilarToRecentlyPlayed",
 		"Items":              items,
 	}})
-}
-
-func embyPersonID(name string) string {
-	return "person-" + base64.RawURLEncoding.EncodeToString([]byte(name))
-}
-
-func embyPersonName(id string) string {
-	if !strings.HasPrefix(id, "person-") {
-		return ""
-	}
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(id, "person-"))
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
-
-func embyPersonJunk(name string) bool {
-	name = strings.TrimSpace(name)
-	if name == "" || name == "未知演员" {
-		return true
-	}
-	for _, p := range []string{"▼", "▲", "※", "その他"} {
-		if strings.HasPrefix(name, p) {
-			return true
-		}
-	}
-	return false
 }
 
 // embyPersonAvatarMap returns canonical_name -> avatar_path from the MDC DB.

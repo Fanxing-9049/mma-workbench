@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"crypto/sha1"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -55,8 +54,6 @@ func normalizeEmbyPath(raw string) (string, bool) {
 	return p, was
 }
 
-const embyCookieName = "mma_emby_token"
-
 func embyPublicPath(p string) bool {
 	switch strings.ToLower(p) {
 	case "/", "/system/ping", "/system/info/public", "/system/configuration/public", "/users/public", "/users/authenticatebyname",
@@ -64,41 +61,6 @@ func embyPublicPath(p string) bool {
 		return true
 	}
 	return false
-}
-
-func embyTokenFromRequest(r *http.Request) string {
-	for _, h := range []string{"X-Emby-Token", "X-MediaBrowser-Token", "X-Emby-Api-Key"} {
-		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
-			return v
-		}
-	}
-	for _, h := range []string{"X-Emby-Authorization", "Authorization"} {
-		v := strings.TrimSpace(r.Header.Get(h))
-		if v == "" {
-			continue
-		}
-		low := strings.ToLower(v)
-		if i := strings.Index(low, "token="); i >= 0 {
-			rest := strings.TrimLeft(v[i+len("token="):], " \"")
-			if j := strings.IndexAny(rest, "\","); j >= 0 {
-				rest = rest[:j]
-			}
-			rest = strings.TrimSpace(rest)
-			if rest != "" {
-				return rest
-			}
-		}
-	}
-	q := r.URL.Query()
-	for _, k := range []string{"api_key", "X-Emby-Token", "x-emby-token"} {
-		if v := strings.TrimSpace(q.Get(k)); v != "" {
-			return v
-		}
-	}
-	if c, err := r.Cookie(embyCookieName); err == nil && c.Value != "" {
-		return c.Value
-	}
-	return ""
 }
 
 func setEmbyAuthCookie(w http.ResponseWriter, tok string) {
@@ -513,11 +475,6 @@ func (s *Server) embyViews(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0, "HasMore": false})
 }
 
-func embyLibID(name string) string {
-	sum := sha1.Sum([]byte("lib|" + name))
-	return hex.EncodeToString(sum[:8])
-}
-
 // embyLibCollectionType resolves a library's CollectionType ("tvshows"/"movies"/"").
 // The classification requires an aggregate over item+media_file, so it is
 // computed for all libraries in one grouped query and cached for 5 minutes;
@@ -866,25 +823,6 @@ func embySeriesNameOf(row map[string]any) string {
 	return catalogSeriesTitle(mapStr(row, "title"), mapStr(row, "rel_dir"))
 }
 
-func embySeriesID(lib, key string) string {
-	return "sr_" + base64.RawURLEncoding.EncodeToString([]byte(lib+"\x00"+key))
-}
-
-func embyParseSeriesID(id string) (lib, key string, ok bool) {
-	if !strings.HasPrefix(id, "sr_") {
-		return "", "", false
-	}
-	b, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(id, "sr_"))
-	if err != nil {
-		return "", "", false
-	}
-	parts := strings.SplitN(string(b), "\x00", 2)
-	if len(parts) != 2 {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
-}
-
 func embySeasonNo(row map[string]any) int {
 	return int(mapInt64Must(row, "season_no"))
 }
@@ -894,34 +832,6 @@ func embySeasonName(season int) string {
 		return "Specials"
 	}
 	return fmt.Sprintf("Season %d", season)
-}
-
-func embySeasonID(lib, key string, season int) string {
-	return "se_" + base64.RawURLEncoding.EncodeToString([]byte(lib+"\x00"+key)) + "." + strconv.Itoa(season)
-}
-
-func embyParseSeasonID(id string) (lib, key string, season int, ok bool) {
-	if !strings.HasPrefix(id, "se_") {
-		return "", "", 0, false
-	}
-	rest := strings.TrimPrefix(id, "se_")
-	i := strings.LastIndex(rest, ".")
-	if i <= 0 {
-		return "", "", 0, false
-	}
-	n, err := strconv.Atoi(rest[i+1:])
-	if err != nil || n < 0 {
-		return "", "", 0, false
-	}
-	b, err := base64.RawURLEncoding.DecodeString(rest[:i])
-	if err != nil {
-		return "", "", 0, false
-	}
-	parts := strings.SplitN(string(b), "\x00", 2)
-	if len(parts) != 2 {
-		return "", "", 0, false
-	}
-	return parts[0], parts[1], n, true
 }
 
 func (s *Server) embySeriesRows(r *http.Request, lib, key string) []map[string]any {
@@ -1544,19 +1454,6 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 		dto["MediaSources"] = s.embyMediaSources(r, "mv_"+pub, pub, 0)
 		writeJSON(w, 200, dto)
 	}
-}
-
-func embyParseEpisodeID(id string) (pub string, fid int64, ok bool) {
-	rest := strings.TrimPrefix(id, "ep_")
-	i := strings.LastIndex(rest, "_")
-	if i <= 0 {
-		return "", 0, false
-	}
-	fid, err := strconv.ParseInt(rest[i+1:], 10, 64)
-	if err != nil || fid <= 0 {
-		return "", 0, false
-	}
-	return rest[:i], fid, true
 }
 
 type embyEpisodeFile struct {

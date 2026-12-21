@@ -286,3 +286,12 @@ web/
 - `server`：`subtitle.go` 只剩 `subtitleToVTT` 一行转发；`media_probe.go` 的 `mediaProbeInfo` 改为 `= media.ProbeInfo` 别名，`probeMediaFile`/`probeMediaInput` 转发；`transcode.go` 的 `ffprobeBin`/`ffmpegBin` 转发；顺手删掉未被任何地方调用的 `listSubFiles`/`subFile`/`subVideoExt` 死代码。
 - 测试：`internal/media/media_test.go`（SRT/ASS 转 VTT、GBK 解码、缺失文件 ffprobe 返回 Error）。
 - 全量测试通过（server 61.4s），`go vet` 干净。
+
+
+## 20. 阶段 2 第十三批：抽出 `internal/emby`（不透明 ID 编解码 + 令牌提取）
+
+- 新包 `internal/emby`：
+  - `ids.go`：`CookieName`（`mma_emby_token`）、`PlaylistPrefixRe/HexIDRe/DigitIDRe`、`LibID`、`SeriesID/ParseSeriesID`、`SeasonID/ParseSeasonID`、`ParseEpisodeID`、`PersonID/PersonName/PersonJunk`、`SubtitleIndex`、`TokenFromRequest`（header / Authorization token= / query / cookie 顺序不变）。
+- `server`：新增 `emby_alias.go` 转发，`emby_compat.go`/`emby_extra.go`/`emby.go` 删掉对应常量、正则与函数，调用点与测试零改动。
+- 测试：`internal/emby/ids_test.go`（系列/季/集/演员 ID 往返与非法输入、SubtitleIndex、令牌四种来源提取）。
+- 全量测试通过（server 60.2s），`go vet` 干净。
