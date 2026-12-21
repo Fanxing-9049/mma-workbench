@@ -232,13 +232,9 @@ func (s *Server) imagesLocal(row map[string]any) map[string]string {
 
 // itemVersions mirrors item_versions(iid, row): same-dir videos/strm plus same-name copies elsewhere.
 func (s *Server) itemVersions(iid string, row map[string]any) []Version {
-	s.verMu.Lock()
-	if e, ok := s.verMap[iid]; ok && time.Since(e.at) < 300*time.Second {
-		cp := append([]Version(nil), e.versions...)
-		s.verMu.Unlock()
+	if cp, ok := s.verC.Get(iid); ok {
 		return cp
 	}
-	s.verMu.Unlock()
 	if row == nil {
 		row = s.itemRow(iid)
 	}
@@ -325,24 +321,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 	for i := range out {
 		out[i].Current = out[i].ID == iid && out[i].File == curFn
 	}
-	s.verMu.Lock()
-	s.verSeq++
-	s.verMap[iid] = &verCacheEntry{at: time.Now(), seq: s.verSeq, versions: out}
-	if len(s.verMap) > 2000 {
-		type kv struct {
-			k string
-			s int64
-		}
-		all := make([]kv, 0, len(s.verMap))
-		for k, e := range s.verMap {
-			all = append(all, kv{k, e.seq})
-		}
-		sort.Slice(all, func(i, j int) bool { return all[i].s < all[j].s })
-		for i := 0; i < len(all) && i < 500; i++ {
-			delete(s.verMap, all[i].k)
-		}
-	}
-	s.verMu.Unlock()
+	s.verC.Put(iid, out)
 	return append([]Version(nil), out...)
 }
 

@@ -124,12 +124,8 @@ type Server struct {
 
 	embySess embySessionStore
 
-	verMu  sync.Mutex
-	verMap map[string]*verCacheEntry
-	verSeq int64
-
-	libScanMu sync.Mutex
-	libScan   map[string]*scanEntry
+	verC  versionCache
+	scanC scanCache
 
 	mdcDirsMu  sync.Mutex
 	mdcDirsV   map[string][]any
@@ -146,8 +142,7 @@ type Server struct {
 	embyOVAt  time.Time
 	embyOVSet bool
 
-	cdnMu  sync.Mutex
-	cdnLoc map[string]*cdnEntry
+	cdnC cdnCache
 
 	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
 	strmIdxMu       sync.Mutex
@@ -208,9 +203,6 @@ func New(cfg Config) *Server {
 		prog:         &progressStore{path: cfg.ProgressFile},
 		feat:         Features{Source: "auto", Detected: map[string]bool{}},
 		dbs:          map[string]*sql.DB{},
-		verMap:       map[string]*verCacheEntry{},
-		libScan:      map[string]*scanEntry{},
-		cdnLoc:       map[string]*cdnEntry{},
 		authSessions: map[string]int64{},
 		events:       newEventHub(),
 	}

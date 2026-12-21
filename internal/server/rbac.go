@@ -1187,16 +1187,14 @@ func (s *Server) folderStrmURLAllowed(u string) bool {
 	s.folderStrmMu.Lock()
 	defer s.folderStrmMu.Unlock()
 	if s.folderStrmSet == nil || time.Since(s.folderStrmAt) > 60*time.Second {
-		s.libScanMu.Lock()
 		var paths []string
-		for _, e := range s.libScan {
+		s.scanC.ForEach(func(e *scanEntry) {
 			for _, it := range e.items {
 				if strings.HasSuffix(strings.ToLower(it.Path), ".strm") {
 					paths = append(paths, it.Path)
 				}
 			}
-		}
-		s.libScanMu.Unlock()
+		})
 		set := make(map[string]bool, len(paths))
 		for _, p := range paths {
 			if v := readStrm(p); v != "" {

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"sort"
 	"strings"
 	"time"
 )
@@ -63,35 +62,14 @@ func (s *Server) strm302LocationCachedCtx(ctx context.Context, rawURL string, fo
 			key = pc
 		}
 	}
-	now := time.Now()
 	if !force {
-		s.cdnMu.Lock()
-		if e, ok := s.cdnLoc[key]; ok && now.Sub(e.at) < 90*time.Second {
-			loc := e.loc
-			s.cdnMu.Unlock()
+		if loc, ok := s.cdnC.Get(key); ok {
 			return loc
 		}
-		s.cdnMu.Unlock()
 	}
 	loc := s.strm302LocationCtx(ctx, rawURL, timeout)
 	if loc != "" {
-		s.cdnMu.Lock()
-		s.cdnLoc[key] = &cdnEntry{loc: loc, at: time.Now()}
-		if len(s.cdnLoc) > 64 {
-			type kv struct {
-				k string
-				t time.Time
-			}
-			all := make([]kv, 0, len(s.cdnLoc))
-			for k, e := range s.cdnLoc {
-				all = append(all, kv{k, e.at})
-			}
-			sort.Slice(all, func(i, j int) bool { return all[i].t.Before(all[j].t) })
-			for i := 0; i < len(all) && i < 16; i++ {
-				delete(s.cdnLoc, all[i].k)
-			}
-		}
-		s.cdnMu.Unlock()
+		s.cdnC.Put(key, loc)
 	}
 	return loc
 }

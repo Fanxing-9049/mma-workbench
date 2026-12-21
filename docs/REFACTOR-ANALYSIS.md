@@ -393,3 +393,14 @@ web/
 - `Server` 两字段 → `itemsC itemsCache`，`New()` 不再预建 map；`embyItems` 的读取与写入/淘汰改调 `Get`/`Put`。
 - 新增 `items_cache_test.go`：零值 miss、Put/Get、超限淘汰后不超过上限。
 - 全量测试通过（server 62.0s），`go vet` 干净。
+
+
+## 31. 阶段 2 第二十四批：TTL 小缓存收进结构体（`versionCache`/`scanCache`/`cdnCache`）
+
+- 新增 `internal/server/ttl_caches.go`（均零值可用）：
+  - `versionCache`：原 `verMu`/`verMap`/`verSeq`；`Get` 返回拷贝（300s TTL），`Put` 超 2000 条按 seq 淘汰最旧 500 条。
+  - `scanCache`：原 `libScanMu`/`libScan`；`Get`/`Put`/`Clear`/`ForEach`（`folderStrmURLAllowed` 用 `ForEach` 在锁内遍历）。
+  - `cdnCache`：原 `cdnMu`/`cdnLoc`；`Get`（90s TTL）/`Put`（超 64 条淘汰最旧 16 条）。
+- `Server` 七字段 → `verC`/`scanC`/`cdnC`；`New()` 不再预建三个 map；`emby.go`/`folder.go`/`proxy.go`/`rbac.go` 调用点改方法；`proxy_test.go` 直接读缓存长度处改 `cdnC.m`。
+- 新增 `ttl_caches_test.go`：版本缓存拷贝隔离与淘汰、扫描缓存遍历/清空、CDN 缓存上限。
+- 全量测试通过（server 57.4s），`go vet` 干净。

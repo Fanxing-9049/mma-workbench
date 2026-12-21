@@ -46,9 +46,7 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 	if root == "" {
 		root = "/"
 	}
-	s.libScanMu.Lock()
-	hit := s.libScan[root]
-	s.libScanMu.Unlock()
+	hit := s.scanC.Get(root)
 	var items []FolderItem
 	if hit != nil && time.Since(hit.at) < 60*time.Second {
 		items = hit.items
@@ -126,9 +124,7 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 			return filepath.SkipDir
 		})
 		sort.SliceStable(items, func(i, j int) bool { return items[i].Mtime > items[j].Mtime })
-		s.libScanMu.Lock()
-		s.libScan[root] = &scanEntry{at: time.Now(), items: items}
-		s.libScanMu.Unlock()
+		s.scanC.Put(root, &scanEntry{at: time.Now(), items: items})
 	}
 	out := items
 	if len(out) > limit {
@@ -150,9 +146,7 @@ func (s *Server) folderLibByName(name string) (Library, bool) {
 }
 
 func (s *Server) clearLibScan() {
-	s.libScanMu.Lock()
-	s.libScan = map[string]*scanEntry{}
-	s.libScanMu.Unlock()
+	s.scanC.Clear()
 }
 
 // folderLibraryItems mirrors folder_library_items(libname, page, size).
@@ -170,9 +164,7 @@ func (s *Server) folderLibraryItems(libname string, page, size int) (map[string]
 	if root == "" {
 		root = "/"
 	}
-	s.libScanMu.Lock()
-	hit := s.libScan[root]
-	s.libScanMu.Unlock()
+	hit := s.scanC.Get(root)
 	var items []FolderItem
 	if hit != nil {
 		items = hit.items
@@ -208,9 +200,7 @@ func (s *Server) folderLibLookup(libname, rel string) (*Library, string, []Folde
 	if root == "" {
 		root = "/"
 	}
-	s.libScanMu.Lock()
-	hit := s.libScan[root]
-	s.libScanMu.Unlock()
+	hit := s.scanC.Get(root)
 	var items []FolderItem
 	if hit != nil {
 		items = hit.items

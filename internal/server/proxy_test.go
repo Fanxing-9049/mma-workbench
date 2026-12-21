@@ -111,9 +111,9 @@ func TestStrm302LocationCachedEviction(t *testing.T) {
 			t.Fatalf("loc %d: %q", i, loc)
 		}
 	}
-	e.srv.cdnMu.Lock()
-	n := len(e.srv.cdnLoc)
-	e.srv.cdnMu.Unlock()
+	e.srv.cdnC.mu.Lock()
+	n := len(e.srv.cdnC.m)
+	e.srv.cdnC.mu.Unlock()
 	if n > 64 {
 		t.Fatalf("cdn cache grew to %d", n)
 	}
