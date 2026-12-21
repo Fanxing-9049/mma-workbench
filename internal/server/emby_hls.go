@@ -137,6 +137,11 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 
 const hlsSessionIdle = 2 * time.Minute
 
+// hlsSessionMaxSeconds bounds one ffmpeg HLS run so a paused/closed player does
+// not keep transcoding the rest of a 4K file in the background. When the run
+// finishes, hlsGetSession restarts a new one at the requested segment.
+const hlsSessionMaxSeconds = 120
+
 type hlsSession struct {
 	dir      string
 	startIdx int
@@ -261,7 +266,7 @@ func (s *Server) hlsGetSession(hp, input string, isURL bool, idx int) *hlsSessio
 		hlsTime = embyHLSFirstSegmentSeconds
 		keyExpr = fmt.Sprintf("expr:gte(t,%g+%g*n_forced)", embyHLSFirstSegmentSeconds, embyHLSSegmentSeconds)
 	}
-	args = append(args, "-i", input,
+	args = append(args, "-i", input, "-t", strconv.Itoa(hlsSessionMaxSeconds),
 		"-map", "0:v:0", "-map", "0:a:0?",
 		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
 		"-g", "50",
@@ -333,6 +338,12 @@ func (s *Server) embyHLSSegment(w http.ResponseWriter, r *http.Request, id, sub 
 		writeErr(w, 400, "bad segment index")
 		return
 	}
+	s.hlsServeSegment(w, r, hp, idx)
+}
+
+// hlsServeSegment waits for a transcode session segment and streams it to the
+// client. Shared by the Emby-compatible HLS route and the web viewer route.
+func (s *Server) hlsServeSegment(w http.ResponseWriter, r *http.Request, hp string, idx int) {
 	input := hp
 	isURL := false
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {

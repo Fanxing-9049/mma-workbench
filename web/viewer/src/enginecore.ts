@@ -78,5 +78,10 @@ export function transcodeURL(meta, start){
   }
   const id = (meta && (meta.baseId || meta.id)) || "";
   const ver = (meta && meta.ver) || "";
+  // Catalog items with a known duration use segmented HLS (1s/2s TS) so start
+  // and seek don't restart a fragmented-MP4 pipe; fall back when duration is unknown.
+  if (meta && Number(meta.duration_ms) > 0){
+    return `/api/hls/master.m3u8?id=${encodeURIComponent(id)}&ver=${encodeURIComponent(ver)}&start=${st}`;
+  }
   return `/api/transcode?id=${encodeURIComponent(id)}&ver=${encodeURIComponent(ver)}&start=${st}`;
 }

@@ -116,17 +116,24 @@ func TestFolderLibraryEndpoints(t *testing.T) {
 	}
 	// version switch to strm
 	_, pl2 := e.getJSON("/api/lib/play?lib=FolderLib&rel=FolderB&ver=y.strm")
-	if pl2["file"] != "y.strm" || !strings.HasPrefix(pl2["src"].(string), "/api/emby/media?u=") {
+	if pl2["file"] != "y.strm" || !strings.HasPrefix(pl2["src"].(string), "/api/lib/stream?") {
 		t.Fatalf("play strm: %v", pl2)
+	}
+	if !strings.HasPrefix(pl2["proxy_src"].(string), "/api/emby/media?u=") {
+		t.Fatalf("play strm proxy_src: %v", pl2)
 	}
 	// play strm-only folder
 	code, plc := e.getJSON("/api/lib/play?lib=FolderLib&rel=FolderC")
 	if code != 200 || plc["file"] != "z.strm" || plc["container"] != "strm" {
 		t.Fatalf("play FolderC: %d %v", code, plc)
 	}
-	wantSrcC := "/api/emby/media?u=" + pyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
+	wantSrcC := "/api/lib/stream?lib=FolderLib&rel=FolderC"
 	if plc["src"] != wantSrcC {
 		t.Fatalf("playC src: %v want %v", plc["src"], wantSrcC)
+	}
+	wantProxyC := "/api/emby/media?u=" + pyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
+	if plc["proxy_src"] != wantProxyC {
+		t.Fatalf("playC proxy_src: %v want %v", plc["proxy_src"], wantProxyC)
 	}
 	if plc["versions"].([]any)[0].(map[string]any)["kind"] != "strm" {
 		t.Fatalf("playC versions: %v", plc["versions"])

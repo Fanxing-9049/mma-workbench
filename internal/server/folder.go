@@ -3,6 +3,7 @@ package server
 import (
 	"bufio"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -294,6 +295,14 @@ func (s *Server) folderPlay(libname, rel, verFile string) (map[string]any, error
 	if src == "" {
 		return nil, errStr("没有可播放的源")
 	}
+	proxySrc := ""
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		proxySrc = src
+		src = "/api/lib/stream?lib=" + pyQuote(libname, "") + "&rel=" + pyQuote(rel, "")
+		if verFile != "" {
+			src += "&ver=" + pyQuote(verFile, "")
+		}
+	}
 	key := "f:" + libname + ":" + rel
 	pos := s.prog.get(key, pyBasename(hp))
 	limit := len(items)
@@ -320,7 +329,7 @@ func (s *Server) folderPlay(libname, rel, verFile string) (map[string]any, error
 		"name": name, "src": src, "codec": "", "acodec": "", "width": 0, "height": 0,
 		"container": container, "duration_ticks": 0, "position_ticks": pos,
 		"file": pyBasename(hp), "versions": s.folderItemVersions(it), "offline": true,
-		"playlist": playlist, "index": idx,
+		"playlist": playlist, "index": idx, "proxy_src": proxySrc,
 	}, nil
 }
 
@@ -463,6 +472,56 @@ func (s *Server) srcForHostfile(hp string) string {
 		return ""
 	}
 	return "/api/local/stream?p=" + pyQuote(hp, "")
+}
+
+// directSrcForHostfile returns the raw upstream URL for .strm entries so the
+// browser can fetch it directly (ps2115 / strm302 handles UA/proxy itself).
+// Local files keep using the MMA stream endpoint.
+func (s *Server) directSrcForHostfile(hp string) string {
+	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
+		if u := readStrm(hp); u != "" {
+			return u
+		}
+		return ""
+	}
+	return s.srcForHostfile(hp)
+}
+
+// handleLibStream resolves a folder-library entry and redirects the browser to
+// the direct .strm URL (or the legacy proxy endpoint when proxy=1).
+func (s *Server) handleLibStream(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	libname, rel, verFile := q.Get("lib"), q.Get("rel"), q.Get("ver")
+	if s.denyLibraryAccess(w, r, libname, true) {
+		return
+	}
+	_, _, _, _, it, ok := s.folderLibLookup(libname, rel)
+	if !ok {
+		writeErr(w, 404, "not found")
+		return
+	}
+	hp := it.Path
+	if verFile != "" {
+		cand := filepath.Join(it.Folder, pyBasename(verFile))
+		if fileExists(cand) {
+			hp = cand
+		}
+	}
+	if hp == "" || !fileExists(hp) {
+		writeErr(w, 404, "file not found")
+		return
+	}
+	var loc string
+	if q.Get("proxy") == "1" || !directUAOK(r.UserAgent()) {
+		loc = s.srcForHostfile(hp)
+	} else {
+		loc = s.directSrcForHostfile(hp)
+	}
+	if loc == "" {
+		writeErr(w, 404, "no source")
+		return
+	}
+	http.Redirect(w, r, loc, http.StatusFound)
 }
 
 // readStrm returns the first http(s) URL line in a .strm file.

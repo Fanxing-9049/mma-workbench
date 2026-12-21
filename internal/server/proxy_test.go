@@ -28,7 +28,7 @@ func TestEmbyMediaProxy(t *testing.T) {
 	if resp.Header.Get("Content-Type") != "video/mp4" {
 		t.Fatalf("octet-stream should be replaced by mp4: %q", resp.Header.Get("Content-Type"))
 	}
-	if resp.Header.Get("Cache-Control") != "no-store" {
+	if resp.Header.Get("Cache-Control") != "private, max-age=300" {
 		t.Fatalf("cache-control: %q", resp.Header.Get("Cache-Control"))
 	}
 	// upstream saw the curl UA on both strm302 and CDN, and forwarded Range

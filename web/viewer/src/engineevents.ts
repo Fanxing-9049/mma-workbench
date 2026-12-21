@@ -49,20 +49,33 @@ export function bindEngineEvents(v, meta, transcoded, enginePos, deps, remount){
     const p = deps.getPLAYER();
     const reason = errText();
     if (!transcoded && p){
+      const code = v && v.error ? v.error.code : 0;
+      const decodeErr = code === 3 || code === 4;
+      // 1) direct strm failed (network/UA) → try the server proxy path once
+      if (!decodeErr && p.proxy_src && !p.__proxyTried && p.src !== p.proxy_src){
+        p.__proxyTried = true;
+        p.__recoverFrom = t;
+        toast(reason + "，切换服务端代理");
+        remount(deps.getENG(), p.proxy_src, t, p);
+        return;
+      }
+      // 2) transient error → retry same source once
       const tries = Number(p.__recover || 0);
-      if (tries < 1){
+      if (!decodeErr && tries < 1){
         p.__recover = tries + 1;
         p.__recoverFrom = t;
         toast(reason + "，正在从 " + fmtClock(t) + " 重试");
         remount(deps.getENG(), p.src, t, p);
         return;
       }
+      // 3) decode/unsupported → HLS transcode (or fragmented MP4 fallback)
       p.__recover = tries + 1;
       p.__recoverFrom = t;
       p.__transcoding = true;
-      toast(reason + "，切换 ffmpeg 转码");
-      const m2 = Object.assign({}, meta || {}, { __transcoding: true });
-      remount(deps.getENG(), transcodeURL(meta, t), t, m2);
+      const url = transcodeURL(meta, t);
+      const m2 = Object.assign({}, meta || {}, { __transcoding: true, __hls: url.includes("/api/hls/") });
+      toast(reason + (m2.__hls ? "，切换 HLS 转码" : "，切换 ffmpeg 转码"));
+      remount(deps.getENG(), url, t, m2);
       return;
     }
     $("pfoot").textContent = "播放出错：" + reason + "（编码 " + ((meta && meta.codec) || "未知") + "），可点「重试」、切换播放器或外部播放";

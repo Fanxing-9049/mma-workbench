@@ -568,7 +568,11 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 	if udb := s.userDB(); udb != nil {
 		_ = udb.QueryRow("select position_ms from play_progress where item_id=? and media_file_id=? and user_key=?", itemID, mapInt64Must(chosen, "id"), userKey).Scan(&pos)
 	}
-	pr := s.mediaProbeCached(mapInt64Must(chosen, "id"), hostFile)
+	fid := mapInt64Must(chosen, "id")
+	pr := s.mediaProbeCached(fid, hostFile)
+	if strings.HasSuffix(strings.ToLower(hostFile), ".strm") {
+		pr = s.mediaProbeStrmCachedTimeout(fid, hostFile, 2500*time.Millisecond)
+	}
 	vcodec, acodec, tag := pr.VCodec, pr.ACodec, pr.CodecTag
 	playW, playH := mapInt64Must(chosen, "width"), mapInt64Must(chosen, "height")
 	if playW == 0 && pr.Width > 0 {
@@ -578,14 +582,24 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		playH = pr.Height
 	}
 	playContainer := mapStr(chosen, "container")
-	if playContainer == "" {
+	if (playContainer == "" || playContainer == "strm") && pr.Container != "" {
 		playContainer = pr.Container
+	}
+	switch {
+	case strings.Contains(playContainer, "mp4"):
+		playContainer = "mp4"
+	case strings.Contains(playContainer, "matroska"):
+		playContainer = "mkv"
 	}
 	selNum := catalogVersionNum(chosen, itemNum)
 	selTag := catalogVersionTag(chosen)
 	selPoster, selScope := s.catalogVersionPoster(pub, mapInt64Must(chosen, "id"), itemPoster)
+	proxySrc := ""
+	if strings.HasPrefix(src, "/api/stream") {
+		proxySrc = src + "&proxy=1"
+	}
 	return map[string]any{
-		"ok": true, "id": pub, "name": mapStr(it, "title"), "lib": mapStr(it, "lib"), "src": src,
+		"ok": true, "id": pub, "name": mapStr(it, "title"), "lib": mapStr(it, "lib"), "src": src, "proxy_src": proxySrc,
 		"codec": vcodec, "acodec": acodec, "codec_tag": tag,
 		"width": playW, "height": playH,
 		"container": playContainer, "duration_ms": pr.DurationMs, "duration_ticks": pr.DurationMs * 10000, "position_ticks": pos * 10000,
@@ -1619,6 +1633,25 @@ func (s *Server) handleCatalogStream(w http.ResponseWriter, r *http.Request) {
 	if s.denyItemAccess(w, r, pub, true) {
 		return
 	}
+	hp := s.catalogStreamHostFile(pub, ver)
+	if hp == "" {
+		writeErr(w, 404, "item not found")
+		return
+	}
+	var loc string
+	if q.Get("proxy") == "1" || !directUAOK(r.UserAgent()) {
+		loc = s.srcForHostfile(hp)
+	} else {
+		loc = s.directSrcForHostfile(hp)
+	}
+	if loc == "" {
+		writeErr(w, 404, "no source")
+		return
+	}
+	http.Redirect(w, r, loc, http.StatusFound)
+}
+
+func (s *Server) catalogStreamHostFile(pub, ver string) string {
 	hp := ""
 	if s.catUsable() != nil {
 		hp = s.catHostFile(pub, ver)
@@ -1635,14 +1668,5 @@ func (s *Server) handleCatalogStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if hp == "" {
-		writeErr(w, 404, "item not found")
-		return
-	}
-	loc := s.srcForHostfile(hp)
-	if loc == "" {
-		writeErr(w, 404, "no source")
-		return
-	}
-	http.Redirect(w, r, loc, http.StatusFound)
+	return hp
 }

@@ -16,6 +16,13 @@ import (
 // cdnUA is the User-Agent bound to 115 CDN direct-link signatures.
 const cdnUA = "curl/7.88.1"
 
+// directUAOK reports whether the browser UA can fetch a strm302 URL directly.
+// 115 CDN only accepts a small set of UAs on signed links; other browsers get
+// an invalid-signature 403, so they are sent through the server proxy instead.
+func directUAOK(ua string) bool {
+	return strings.Contains(ua, "Chrome/130.") || strings.HasPrefix(ua, "curl/") || strings.HasPrefix(ua, "VLC/")
+}
+
 type cdnEntry struct {
 	loc string
 	at  time.Time
@@ -93,7 +100,11 @@ func (s *Server) cdnOpenCtx(ctx context.Context, rawURL, rng string) (*http.Resp
 	if rng != "" {
 		req.Header.Set("Range", rng)
 	}
-	return s.rawClient.Do(req)
+	cl := s.mediaClient
+	if cl == nil {
+		cl = s.rawClient
+	}
+	return cl.Do(req)
 }
 
 // mediaURLTrustKey marks requests created internally (embyStream) that already
@@ -147,7 +158,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	// catalog (or a folder library scan), or explicitly allow-listed hosts, may
 	// be proxied. Previously any admin-supplied URL was fetched as-is.
 	if s.authEnabled() && !trusted && !s.cfg.ProxyAllow[pu.Hostname()] {
-		if _, ok := s.strmURLIndex()[up]; ok {
+		if s.libraryOfStrmURL(up) != "" {
 			inStrm = true
 		} else if s.folderStrmURLAllowed(up) {
 			inStrm = true
@@ -224,7 +235,9 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(h, v)
 		}
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	// Private browser cache lets rewind/seek reuse already-fetched ranges without
+	// re-querying the 115 CDN; media files are immutable for a given strm URL.
+	w.Header().Set("Cache-Control", "private, max-age=300")
 	w.WriteHeader(resp.StatusCode)
 	if r.Method == http.MethodHead {
 		return

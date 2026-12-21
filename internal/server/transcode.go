@@ -138,10 +138,12 @@ func (s *Server) handleTranscode(w http.ResponseWriter, r *http.Request) {
 	}
 	args = append(args, "-i", input,
 		"-map", "0:v:0", "-map", "0:a:0?",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-		"-vf", "scale='min(1920,iw)':-2",
-		"-c:a", "aac", "-b:a", "128k", "-ac", "2",
+		"-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+		"-g", "48", "-keyint_min", "48", "-sc_threshold", "0", "-tune", "zerolatency",
+		"-vf", "setpts=PTS-STARTPTS,scale='min(1920,iw)':-2",
+		"-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
 		"-movflags", "frag_keyframe+empty_moov+default_base_moof",
+		"-flush_packets", "1",
 		"-f", "mp4", "pipe:1")
 	ctx := r.Context()
 	cmd := exec.CommandContext(ctx, ffmpegBin(), args...)

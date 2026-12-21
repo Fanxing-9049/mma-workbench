@@ -84,10 +84,13 @@ var apiRouteTable = []apiRoute{
 	// ---- library.play ----
 	{Method: http.MethodGet, Path: "/api/stream", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/transcode", Perm: permLibraryPlay},
+	{Method: http.MethodGet, Path: "/api/hls/master.m3u8", Perm: permLibraryPlay},
+	{Method: http.MethodGet, Path: "/api/hls/segment", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/local/stream", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/emby/media", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/emby/play", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/emby/stream", Perm: permLibraryPlay},
+	{Method: http.MethodGet, Path: "/api/lib/stream", Perm: permLibraryPlay},
 	{Method: http.MethodGet, Path: "/api/lib/play", Perm: permLibraryPlay},
 	{Method: http.MethodPost, Path: "/api/emby/progress", Perm: permLibraryPlay},
 

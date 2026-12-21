@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS media_file(
 );
 CREATE INDEX IF NOT EXISTS idx_cat_file_item ON media_file(item_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cat_file_path ON media_file(host_path);
+CREATE INDEX IF NOT EXISTS idx_cat_file_strm_url ON media_file(strm_url);
 CREATE TABLE IF NOT EXISTS subtitle(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   media_file_id INTEGER NOT NULL,
@@ -285,6 +286,7 @@ func EnsureV2Schema(db *sql.DB) error {
 	for _, q := range []string{
 		"CREATE INDEX IF NOT EXISTS idx_cat_item_series ON item(series_key, season_no)",
 		"CREATE INDEX IF NOT EXISTS idx_cat_file_episode ON media_file(item_id, season_no, episode_no)",
+		"CREATE INDEX IF NOT EXISTS idx_cat_file_strm_url ON media_file(strm_url)",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return err

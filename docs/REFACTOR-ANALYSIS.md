@@ -454,3 +454,21 @@ web/
 - 首页跳动根因：SSE `item` 事件每 3 秒左右触发 `renderOverview()` 整页重建，DOM 先塌成 loading 占位再恢复，文档高度反复 11377→6237→10917；且无节流。
 - 修复：`realtime.ts` 增加 15 秒刷新限流；`home.ts` 的 `__mmaRefreshHome` 改为调用 `window.__mmaReloadRails()` 原地刷新各轮播轨道（不重建整页、不出现占位塌陷），刷新后恢复 `scrollY`；`homerail.ts` 暴露 `__mmaReloadRails`；hero 容器初始即占位，无数据才隐藏。
 - 剧照横滑：`shotGalleryHtml` 外包 `.kb-shots-wrap` + 左右箭头 `.kb-snav`；`bindHScroll` 支持箭头翻页、鼠标拖拽（区分点击放大）、竖向滚轮转横向、触摸原生滑动；滚动条改细可见（原先 `scrollbar-width:none` 无任何提示）。
+
+
+## 37. 播放链路性能优化 P0/P1/P2（V1.02.9）
+
+- P0 直连与热路径：
+  - `libraryOfStrmURL` 由全表构建 `strmURLIndex`（204,621 行、0.57s）改为按 `media_file.strm_url` 索引单条 SQL（`idx_cat_file_strm_url`），并移除 `handleEmbyMedia` 对全表索引的依赖。
+  - folder 库 `.strm` 新增 `/api/lib/stream`：浏览器 UA 可直接取 115 CDN（Chrome/130、VLC、curl 等签名 UA）时 302 到原始 strm302；其他浏览器 UA（115 CDN 会因签名 UA 不匹配返回 403）自动改走 `/api/emby/media` 服务端代理，前端仍保留 `proxy_src` 兜底。
+  - `/api/stream` 同样按 UA 选择直连或代理；`/api/emby/media` 响应改为 `Cache-Control: private, max-age=300`，回看/拖动可复用已取 Range。
+  - `backfillStrmURLs` 启动时后台执行，不再阻塞启动。
+- P1 探测与转码：
+  - `.strm` 播放信息补做编码探测（`mediaProbeStrmCachedTimeout`），`codec/acodec/container` 返回真实值（如 `hevc/aac`、`mp4`/`mkv`），避免先直读失败再转码。
+  - Web 端转码新增 `/api/hls/master.m3u8` 与 `/api/hls/segment`（复用 `hlsSession`/`hlsServeSegment`，1s 首段 + 2s 后续 MPEG-TS 分片）；前端引入 `hls.js`，ArtPlayer/DPlayer/native 三种后端统一走 `attachHls`，拖动/续播用 `start` 参数从对应分片起播。
+  - HLS 每次 ffmpeg 运行限制 `-t 120`，播完自动按需重启，避免暂停/关闭播放器后 4K 文件在后台整片转码。
+- P2 启动/续播：
+  - 直读播放续播位置改用媒体片段 `#t=<秒>`，首个 Range 请求直接落在续播点。
+  - 视频代理使用独立 `mediaClient`（60s 响应头超时、独立连接池），与 strm302/控制面请求隔离。
+  - 修复 ArtPlayer `type: undefined` 导致 `option.type require string` 报错（非 HLS 不再传 `type` 字段）。
+- 实测：4K HEVC `一世独尊` 首段 `seg_0.ts` 0.73s（439KB），`seg_1.ts` 0.27s，ffprobe 为 h264 1920×1080 + aac；`牧神记` MKV 播放信息返回 `h264/aac/mkv`；`安多` HEVC+TrueHD 直读失败后自动切 HLS，hls.js 起播并成功拖动到 30s。

@@ -57,6 +57,12 @@ func (s *Server) mediaProbeCached(mediaFileID int64, hostFile string) mediaProbe
 // against the .strm file mtime. Emby needs the codec before deciding direct
 // play vs transcode, while the regular scanner intentionally skips .strm.
 func (s *Server) mediaProbeStrmCached(mediaFileID int64, hostFile string) mediaProbeInfo {
+	return s.mediaProbeStrmCachedTimeout(mediaFileID, hostFile, 12*time.Second)
+}
+
+// mediaProbeStrmCachedTimeout is the bounded variant used on the playback hot
+// path: a missing probe must not stall the player for the full 12s probe.
+func (s *Server) mediaProbeStrmCachedTimeout(mediaFileID int64, hostFile string, timeout time.Duration) mediaProbeInfo {
 	if mediaFileID <= 0 || hostFile == "" || !strings.HasSuffix(strings.ToLower(hostFile), ".strm") {
 		return mediaProbeInfo{}
 	}
@@ -88,7 +94,7 @@ func (s *Server) mediaProbeStrmCached(mediaFileID int64, hostFile string) mediaP
 			input = loc
 		}
 	}
-	info := probeMediaInput(input, cdnUA, 12*time.Second)
+	info := probeMediaInput(input, cdnUA, timeout)
 	probedAt = time.Now().Unix()
 	_, _ = c.db.Exec(`insert into media_probe(media_file_id,width,height,duration_ms,bitrate,video_codec,audio_codec,codec_tag,container,probed_mtime,probed_at,error)
 		values(?,?,?,?,?,?,?,?,?,?,?,?)

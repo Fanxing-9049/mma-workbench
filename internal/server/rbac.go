@@ -1060,7 +1060,18 @@ func (s *Server) libraryOfStrmURL(u string) string {
 	if u == "" {
 		return ""
 	}
-	return s.strmURLIndex()[u]
+	c := s.catUsable()
+	if c == nil {
+		return ""
+	}
+	// Indexed lookup on media_file.strm_url (idx_cat_file_strm_url). This runs on
+	// every proxied Range request, so it must never rebuild a full-table map.
+	rows := c.queryMaps(`select l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
+		where mf.strm_url=? and l.enabled=1 and i.deleted_at=0 limit 1`, u)
+	if len(rows) > 0 {
+		return mapStr(rows[0], "lib")
+	}
+	return ""
 }
 
 // strmURLIndex maps every .strm URL in enabled libraries to its library name.

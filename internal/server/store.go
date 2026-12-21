@@ -169,6 +169,7 @@ type Server struct {
 
 	apiClient     *http.Client
 	rawClient     *http.Client
+	mediaClient   *http.Client
 	webhookClient *http.Client
 
 	authMu       sync.Mutex
@@ -197,6 +198,9 @@ func New(cfg Config) *Server {
 	s.initHTTPClients()
 	s.ensureAuthStore()
 	s.startMdcTaskWatch()
+	// Legacy catalogs may still have media_file.strm_url empty; fill it once in
+	// the background so hot-path lookups stay index-only.
+	go s.backfillStrmURLs()
 	return s
 }
 

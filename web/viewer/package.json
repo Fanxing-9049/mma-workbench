@@ -5,5 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build"
+  },
+  "dependencies": {
+    "hls.js": "^1.7.5"
   }
 }

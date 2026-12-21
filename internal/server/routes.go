@@ -256,6 +256,14 @@ var getRoutesEarly = map[string]func(*Server, http.ResponseWriter, *http.Request
 		s.handleTranscode(w, r)
 		return
 	},
+	"/api/hls/master.m3u8": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleWebHLSPlaylist(w, r)
+		return
+	},
+	"/api/hls/segment": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleWebHLSSegment(w, r)
+		return
+	},
 	"/api/emby/shots": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogShots(w, r)
 		return
@@ -537,6 +545,10 @@ var getRoutesMain = map[string]func(*Server, http.ResponseWriter, *http.Request,
 	},
 	"/api/emby/overview": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, s.embyOverview(q.Get("force") == "1"))
+	},
+	"/api/lib/stream": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleLibStream(w, r)
+		return
 	},
 	"/api/lib/play": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.denyLibraryAccess(w, r, q.Get("lib"), true) {
