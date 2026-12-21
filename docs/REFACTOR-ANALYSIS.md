@@ -267,3 +267,12 @@ web/
 - 测试：`internal/catalog/overview_test.go` `TestReaderOverview`（停用库不计入、合计正确）。
 - 全量测试通过（server 48.4s），`go vet` 干净。
 - 阶段 2 剩余：单写队列替换 `writeMu`、`internal/media`/`internal/emby` 等剩余领域拆分。
+
+
+## 18. 阶段 2 第十一批：`store.WriteQueue` 替换 catalog `writeMu`
+
+- `internal/store/writequeue.go`：`WriteQueue`（零值可用；FIFO token 通道按到达顺序交接写权，避免长扫描事务饿死小写入；`Lock/Unlock/Do/Pending`）。
+- `Catalog.writeMu sync.Mutex` → `wq store.WriteQueue`，全仓 `c.writeMu.*` → `c.wq.*`（catalog.go / catalog_scan.go / media_probe.go / notify.go），调用点语义不变（仍是同步临界区，不改变事务边界）。
+- 测试：`internal/store/writequeue_test.go`（16 协程互斥最大并发=1、Do 错误透传、FIFO 获取顺序）。
+- 全量测试通过（server 67.9s），`go vet` 干净。
+- 阶段 2 剩余：继续领域拆分（media/emby/mdc/notify/userdata），把队列包进各领域服务对象。

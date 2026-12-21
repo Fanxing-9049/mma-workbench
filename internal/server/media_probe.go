@@ -55,9 +55,9 @@ func (s *Server) mediaProbeCached(mediaFileID int64, hostFile string) mediaProbe
 			probed_mtime=excluded.probed_mtime,probed_at=excluded.probed_at,error=excluded.error`,
 		mediaFileID, info.Width, info.Height, info.DurationMs, info.Bitrate, info.VCodec, info.ACodec, info.CodecTag, info.Container, mtime, probedAt, info.Error)
 	if info.Error == "" {
-		c.writeMu.Lock()
+		c.wq.Lock()
 		_, _ = c.db.Exec("update media_file set width=?,height=? where id=? and (width=0 or height=0)", info.Width, info.Height, mediaFileID)
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 	}
 	return info
 }

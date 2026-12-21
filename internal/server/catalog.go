@@ -33,8 +33,8 @@ type Catalog struct {
 	ready   chan struct{}
 	once    sync.Once
 
-	writeMu sync.Mutex // serializes catalog writes
-	scanMu  sync.Mutex // serializes library/folder scans
+	wq     store.WriteQueue // FIFO queue serializing catalog writes
+	scanMu sync.Mutex       // serializes library/folder scans
 
 	stopCh   chan struct{} // closed on Server.Close to stop in-flight scans
 	stopOnce sync.Once
@@ -246,8 +246,8 @@ func (c *Catalog) setMeta(k, v string) {
 	if c == nil || c.db == nil {
 		return
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	_, _ = c.db.Exec("insert into meta(k,v) values(?,?) on conflict(k) do update set v=excluded.v", k, v)
 }
 
@@ -263,8 +263,8 @@ func (c *Catalog) syncLibraries() error {
 		return nil
 	}
 	libs := c.s.getLibraries()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	c.libIDMu.Lock()
 	c.libIDs = map[string]int64{}
 	c.libIDMu.Unlock()
@@ -402,8 +402,8 @@ func (c *Catalog) recomputeStats() {
 		return
 	}
 	c.invalidateItemsCache()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	now := time.Now().Unix()
 	_, _ = c.db.Exec("delete from lib_stat")
 	_, _ = c.db.Exec(`insert into lib_stat(library_id,total,no_poster,no_overview,updated_at)
@@ -417,7 +417,7 @@ func (c *Catalog) updateLibStat(libID int64) {
 	if c == nil || c.db == nil || libID == 0 {
 		return
 	}
-	c.writeMu.Lock()
+	c.wq.Lock()
 	if _, err := c.db.Exec(`insert into lib_stat(library_id,total,no_poster,no_overview,updated_at)
 		select ?, count(*), sum(case when has_poster=0 then 1 else 0 end),
 			sum(case when has_overview=0 then 1 else 0 end), ?
@@ -426,7 +426,7 @@ func (c *Catalog) updateLibStat(libID int64) {
 		libID, time.Now().Unix(), libID); err != nil {
 		log.Printf("[catalog] updateLibStat %d: %v", libID, err)
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	// Clear again after the stat row lands: a concurrent list request between
 	// the item upsert and this update may have cached the old total.
 	c.invalidateItemsCache()
@@ -454,7 +454,7 @@ func (c *Catalog) ftsRebuildAll() {
 	if c == nil || c.db == nil {
 		return
 	}
-	c.writeMu.Lock()
+	c.wq.Lock()
 	tx, err := c.db.Begin()
 	if err == nil {
 		_, _ = tx.Exec("delete from item_fts")
@@ -463,7 +463,7 @@ func (c *Catalog) ftsRebuildAll() {
 			err = e
 		}
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	if err != nil {
 		log.Printf("[catalog] fts rebuild failed: %v", err)
 	}
@@ -473,7 +473,7 @@ func (c *Catalog) ftsRebuildLibrary(libID int64) {
 	if c == nil || c.db == nil || libID == 0 {
 		return
 	}
-	c.writeMu.Lock()
+	c.wq.Lock()
 	tx, err := c.db.Begin()
 	if err == nil {
 		_, _ = tx.Exec("delete from item_fts where rowid in (select id from item where library_id=?)", libID)
@@ -482,7 +482,7 @@ func (c *Catalog) ftsRebuildLibrary(libID int64) {
 			err = e
 		}
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	if err != nil {
 		log.Printf("[catalog] fts rebuild lib %d failed: %v", libID, err)
 	}
@@ -492,8 +492,8 @@ func (c *Catalog) cleanupDeletedMedia() {
 	if c == nil || c.db == nil {
 		return
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	tx, err := c.db.Begin()
 	if err != nil {
 		return

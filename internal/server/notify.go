@@ -151,8 +151,8 @@ func (s *Server) notifyLog(itemID int64, pubID, event, title string, ok bool, er
 	if ok {
 		okInt = 1
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	_, _ = c.db.Exec(`insert into notify_log(item_id,public_id,event,title,ok,error,created_at) values(?,?,?,?,?,?,?)`,
 		itemID, pubID, event, title, okInt, errText, time.Now().Unix())
 	if !ok {
@@ -213,8 +213,8 @@ func (s *Server) catalogInsertNotification(itemID int64, pubID, title, lib, num,
 	if c == nil {
 		return
 	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	_, _ = c.db.Exec(`insert into notification(item_id,public_id,title,lib,num,poster,created_at,read) values(?,?,?,?,?,?,?,0)`,
 		itemID, pubID, title, lib, num, poster, time.Now().Unix())
 }
@@ -324,9 +324,9 @@ func (s *Server) handleNotifications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		c.writeMu.Lock()
+		c.wq.Lock()
 		_, _ = c.db.Exec("update notification set read=1 where read=0")
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}

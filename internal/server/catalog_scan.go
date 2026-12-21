@@ -514,8 +514,8 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	}
 	seriesKey := catalogSeriesKeyForItem(title, relDir)
 
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	c.wq.Lock()
+	defer c.wq.Unlock()
 	tx, err := c.db.Begin()
 	if err != nil {
 		return false, err
@@ -728,10 +728,10 @@ func (c *Catalog) reconcileMissing(libID int64, seen map[string]bool) int {
 		return 0
 	}
 	now := time.Now().Unix()
-	c.writeMu.Lock()
+	c.wq.Lock()
 	tx, err := c.db.Begin()
 	if err != nil {
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return 0
 	}
 	var userFileIDs []int64
@@ -742,10 +742,10 @@ func (c *Catalog) reconcileMissing(libID int64, seen map[string]bool) int {
 	}
 	if e := tx.Commit(); e != nil {
 		log.Printf("[catalog] reconcile commit library %d: %v", libID, e)
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return 0
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	if c.s != nil && len(userFileIDs) > 0 {
 		c.s.deleteUserDataForFiles(userFileIDs)
 	}
@@ -778,10 +778,10 @@ func (c *Catalog) reconcileMissingPrefix(libID int64, relPrefix string, seen map
 		return 0
 	}
 	now := time.Now().Unix()
-	c.writeMu.Lock()
+	c.wq.Lock()
 	tx, err := c.db.Begin()
 	if err != nil {
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return 0
 	}
 	var userFileIDs []int64
@@ -791,10 +791,10 @@ func (c *Catalog) reconcileMissingPrefix(libID int64, relPrefix string, seen map
 		_, _ = tx.Exec("delete from item_fts where rowid=?", it.id)
 	}
 	if e := tx.Commit(); e != nil {
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return 0
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	if c.s != nil && len(userFileIDs) > 0 {
 		c.s.deleteUserDataForFiles(userFileIDs)
 	}
@@ -820,10 +820,10 @@ func (c *Catalog) softDeleteFolder(lib Library, libID int64, root, folder string
 		return
 	}
 	now := time.Now().Unix()
-	c.writeMu.Lock()
+	c.wq.Lock()
 	tx, err := c.db.Begin()
 	if err != nil {
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return
 	}
 	for _, r := range rows {
@@ -833,10 +833,10 @@ func (c *Catalog) softDeleteFolder(lib Library, libID int64, root, folder string
 		_, _ = tx.Exec("delete from item_fts where rowid=?", id)
 	}
 	if e := tx.Commit(); e != nil {
-		c.writeMu.Unlock()
+		c.wq.Unlock()
 		return
 	}
-	c.writeMu.Unlock()
+	c.wq.Unlock()
 	c.invalidateItemsCache()
 	for _, r := range rows {
 		c.s.sseBroadcast("item", map[string]any{
