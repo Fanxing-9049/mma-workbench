@@ -54,7 +54,7 @@ export async function openDetail(id){
         box.className = "dshots";
         $("dvers").parentNode.insertBefore(box, $("dvers").nextSibling);
       }
-      box.innerHTML = shots.length ? `<h4>剧照 · ${shots.length}</h4><div class="kb-shots">${shotGalleryHtml(shots)}</div>` : "";
+      box.innerHTML = shots.length ? `<h4>剧照 · ${shots.length}</h4>${shotGalleryHtml(shots)}` : "";
       bindShotLightbox(box);
     } catch(e){}
 

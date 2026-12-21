@@ -57,7 +57,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
         <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + " 集未看" : "共 " + vs.length + " 集"}</small></h2>
         <div class="se-row">${row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>'}</div>
       </div>
-      ${shotGalleryHtml(shots) ? `<div class="se-section"><h2>剧照 <small>${shots.length} 张</small></h2><div class="kb-shots">${shotGalleryHtml(shots)}</div></div>` : ""}
+      ${shotGalleryHtml(shots) ? `<div class="se-section"><h2>剧照 <small>${shots.length} 张</small></h2>${shotGalleryHtml(shots)}</div>` : ""}
       <div class="se-section">
         <h2>全部剧季 <small>共 ${groups.length} 季</small></h2>
         <div class="se-row">${groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">

@@ -44,7 +44,7 @@ export async function renderOverview(){
     </div>`;
   } else {
     const railHtml = (title, sub, id, trackId, more) => `<div class="heroRail" id="${id}"><div class="railhead">${esc(title)} <span>${esc(sub)}</span>${more || ""}</div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="${trackId}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`;
-    hr.innerHTML = `<section class="kkb-hero" id="kkbHero" style="display:none"></section>`
+    hr.innerHTML = `<section class="kkb-hero" id="kkbHero"></section>`
       + railHtml("继续播放", "接着上次进度", "railContinue", "continueTrack", `<a class="rmore" id="continueMore" href="#/continue" style="display:none"></a>`)
       + railHtml("最新入库", "全库最近入库", "railLatest", "latestTrack")
       + rails.map(lib => `<div class="heroRail" data-lib="${esc(lib)}"><div class="railhead">${esc(lib)} <span>最近入库</span><a class="rmore" href="#/lib/${encodeURIComponent(lib)}">更多 ›</a></div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" data-track="${esc(lib)}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`).join("");
@@ -54,7 +54,11 @@ export async function renderOverview(){
   window.__mmaRefreshHome = async () => {
     if (deps.currentPage() !== "overview") return;
     const sy = window.scrollY;
-    await renderOverview();
-    window.scrollTo(0, sy);
+    if (typeof window.__mmaReloadRails === "function"){
+      await window.__mmaReloadRails();
+    } else {
+      await renderOverview();
+    }
+    if (window.scrollY !== sy) window.scrollTo(0, sy);
   };
 }

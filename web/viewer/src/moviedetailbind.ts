@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { $, esc, api, toast } from "../../shared/src/index";
 import { movieResText } from "./moviedetailview";
+import { bindShotLightbox } from "./detailmedia";
 
 export interface MovieBindDeps {
   getState: () => any;
@@ -62,5 +63,5 @@ export function bindMovieDetail(d, id){
   };
   const poster = $("kbPoster");
   if (poster) poster.onclick = () => light(poster.src);
-  document.querySelectorAll(".kb-shot").forEach(x => x.onclick = () => light(x.dataset.src));
+  bindShotLightbox(document);
 }

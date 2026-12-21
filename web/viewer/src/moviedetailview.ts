@@ -64,7 +64,7 @@ export function renderMovieView(d, id, shots, selIdx){
           <h3>${epMode ? "剧集" : "版本"} · ${vs.length} ${epMode ? "集" : "个"}</h3>
           <div id="kbVers" class="kb-vers">${verHtml}</div>
           ${actorHtml ? `<h3>演员</h3><div class="kb-actors">${actorHtml}</div>` : ""}
-          ${shotHtml ? `<h3>剧照 · ${shots.length}</h3><div class="kb-shots">${shotHtml}</div>` : ""}
+          ${shotHtml ? `<h3>剧照 · ${shots.length}</h3>${shotHtml}` : ""}
           ${genres.length ? `<h3>类型</h3><div class="kb-chips">${genres.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
           ${seriesChips.length ? `<h3>系列与厂牌</h3><div class="kb-chips">${seriesChips.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         </div>

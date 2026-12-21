@@ -44,8 +44,7 @@ export function startHomeRails(c, hr): void {
         }
         return r;
       };
-      const pContinue = window.__mmaRefreshContinue();
-      const pLatest = loadRail($("railLatest"), "/api/home/latest?limit=20", "").then(latestRes => {
+      const loadLatest = () => loadRail($("railLatest"), "/api/home/latest?limit=20", "").then(latestRes => {
         const latestWrap = $("railLatest");
         if (latestWrap){
           const sub = latestWrap.querySelector(".railhead span");
@@ -55,9 +54,21 @@ export function startHomeRails(c, hr): void {
         }
         return latestRes;
       });
+      const pContinue = window.__mmaRefreshContinue();
+      const pLatest = loadLatest();
       // 首页所有库轮播直接并发加载，不再依赖 IntersectionObserver；避免快速滚动/回到首页时卡在“加载中…”
       const railEls = [...c.querySelectorAll(".heroRail[data-lib]")];
       const pLibs = Promise.all(railEls.map(w => loadRail(w, `/api/home/lib_latest?lib=${encodeURIComponent(w.dataset.lib)}&limit=20`, w.dataset.lib)));
+      // 实时刷新：只原地替换各轮播轨道内容，不重建整页，避免页面高度塌陷造成上下跳动
+      window.__mmaReloadRails = async () => {
+        const jobs = [];
+        if ($("railContinue") && window.__mmaRefreshContinue) jobs.push(window.__mmaRefreshContinue());
+        if ($("railLatest")) jobs.push(loadLatest());
+        [...document.querySelectorAll(".heroRail[data-lib]")].forEach(w => {
+          jobs.push(loadRail(w, `/api/home/lib_latest?lib=${encodeURIComponent(w.dataset.lib)}&limit=20`, w.dataset.lib));
+        });
+        await Promise.all(jobs);
+      };
       await Promise.all([pContinue, pLatest, pLibs]);
       setTimeout(() => {
         if (deps.currentPage() !== "overview") return;

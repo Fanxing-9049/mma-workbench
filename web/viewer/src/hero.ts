@@ -16,7 +16,7 @@ export function initHero(d: HeroDeps): void {
 
 export async function renderKkbHero(rails){
   const el = document.getElementById("kkbHero");
-  if (!el || !rails || !rails.length) return;
+  if (!el || !rails || !rails.length){ if (el) el.style.display = "none"; return; }
   const slides = [];
   let srcLib = "", its = [];
   try {
@@ -31,7 +31,7 @@ export async function renderKkbHero(rails){
       } catch(e){}
     }
   }
-  if (!its.length) return;
+  if (!its.length){ el.style.display = "none"; return; }
   its.forEach((it) => {
     const isFolder = !it.id && it.rel !== undefined;
     slides.push({
@@ -44,7 +44,7 @@ export async function renderKkbHero(rails){
       tags: Array.isArray(it.tags) ? it.tags : []
     });
   });
-  if (!slides.length) return;
+  if (!slides.length){ el.style.display = "none"; return; }
   el.style.display = "";
   let cur = 0, timer = null;
   const render = () => {

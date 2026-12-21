@@ -53,10 +53,58 @@ export function adaptPoster(img){
   if (img.complete) check();
 }
 
+// 横向滚动：箭头 + 鼠标拖拽 + 竖向滚轮转横向（触摸用原生滑动）
+export function bindHScroll(wrap){
+  const box = wrap.querySelector(".kb-shots");
+  const prev = wrap.querySelector(".kb-snav.prev");
+  const next = wrap.querySelector(".kb-snav.next");
+  if (!box) return;
+  const max = () => Math.max(0, box.scrollWidth - box.clientWidth);
+  const update = () => {
+    if (prev) prev.disabled = box.scrollLeft <= 2;
+    if (next) next.disabled = box.scrollLeft >= max() - 2;
+  };
+  const page = dir => box.scrollBy({ left: dir * Math.max(180, box.clientWidth * 0.8), behavior: "smooth" });
+  if (prev) prev.onclick = () => page(-1);
+  if (next) next.onclick = () => page(1);
+  box.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  box.addEventListener("wheel", e => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && max() > 0){
+      box.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
+  let down = false, startX = 0, startLeft = 0, moved = 0;
+  box.addEventListener("pointerdown", e => {
+    if (e.pointerType === "touch") return;
+    down = true; moved = 0; startX = e.clientX; startLeft = box.scrollLeft;
+    box.classList.add("dragging");
+  });
+  window.addEventListener("pointermove", e => {
+    if (!down) return;
+    const dx = e.clientX - startX;
+    moved = Math.max(moved, Math.abs(dx));
+    box.scrollLeft = startLeft - dx;
+  });
+  window.addEventListener("pointerup", () => {
+    if (!down) return;
+    down = false;
+    box.classList.remove("dragging");
+    if (moved > 5){
+      box.dataset.justDragged = "1";
+      setTimeout(() => { delete box.dataset.justDragged; }, 80);
+    }
+  });
+  requestAnimationFrame(update);
+}
+
 // 剧照点击放大（详情页 / 剧集页共用）
 export function bindShotLightbox(root){
+  (root || document).querySelectorAll(".kb-shots-wrap").forEach(bindHScroll);
   (root || document).querySelectorAll(".kb-shot").forEach(x => {
     x.onclick = () => {
+      if (x.closest(".kb-shots") && x.closest(".kb-shots").dataset.justDragged) return;
       const el = document.createElement("div");
       el.className = "kb-light";
       el.innerHTML = `<img src="${esc(x.dataset.src)}" alt="">`;
@@ -68,7 +116,8 @@ export function bindShotLightbox(root){
 
 export function shotGalleryHtml(shots){
   if (!shots || !shots.length) return "";
-  return shots.map((x, i) =>
+  const inner = shots.map((x, i) =>
     `<div class="kb-shot" data-src="${esc(x.url)}"><img alt="剧照 ${i + 1}" loading="lazy" src="${esc(x.url)}" onerror="this.closest('.kb-shot').remove()"></div>`
   ).join("");
+  return `<div class="kb-shots-wrap"><button class="kb-snav prev" type="button" aria-label="向左">‹</button><div class="kb-shots">${inner}</div><button class="kb-snav next" type="button" aria-label="向右">›</button></div>`;
 }

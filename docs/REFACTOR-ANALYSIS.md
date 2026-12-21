@@ -447,3 +447,10 @@ web/
 - 剧集详情页（home/season/episode）：保留并传递 shots；`se-hero` 挂轮播；`se-poster` 横向适配；剧集首页新增剧照画廊。
 - 详情弹窗 `detail.ts`：海报横向适配 + 异步加载剧照画廊。
 - 实测：DorcelClub 条目 shots=5（1 本地 + 4 抽帧），横向海报 1546x1030 自动加 `landscape`；国漫剧集 shots=1（根目录 fanart），hero 轮播 1 张、海报保持竖版。
+
+
+## 36. 首页跳动与剧照横滑修复（V1.02.8）
+
+- 首页跳动根因：SSE `item` 事件每 3 秒左右触发 `renderOverview()` 整页重建，DOM 先塌成 loading 占位再恢复，文档高度反复 11377→6237→10917；且无节流。
+- 修复：`realtime.ts` 增加 15 秒刷新限流；`home.ts` 的 `__mmaRefreshHome` 改为调用 `window.__mmaReloadRails()` 原地刷新各轮播轨道（不重建整页、不出现占位塌陷），刷新后恢复 `scrollY`；`homerail.ts` 暴露 `__mmaReloadRails`；hero 容器初始即占位，无数据才隐藏。
+- 剧照横滑：`shotGalleryHtml` 外包 `.kb-shots-wrap` + 左右箭头 `.kb-snav`；`bindHScroll` 支持箭头翻页、鼠标拖拽（区分点击放大）、竖向滚轮转横向、触摸原生滑动；滚动条改细可见（原先 `scrollbar-width:none` 无任何提示）。
