@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mma/internal/mdc"
 	"net/http"
 	"strings"
 	"sync"
@@ -120,27 +121,7 @@ func (s *Server) gapCacheClear() {
 }
 
 // gapRelFromTarget 从 MDC target_path 推出 catalog 的 rel_dir。
-func gapRelFromTarget(tp string) string {
-	tp = strings.TrimSpace(tp)
-	if tp == "" {
-		return ""
-	}
-	for _, mark := range []string{"/待整理/刮削中/刮削目录/", "/R+18/JAV/"} {
-		i := strings.Index(tp, mark)
-		if i < 0 {
-			continue
-		}
-		rest := strings.Trim(tp[i+len(mark):], "/")
-		if rest == "" {
-			return ""
-		}
-		if j := strings.LastIndex(rest, "/"); j > 0 {
-			return rest[:j]
-		}
-		return ""
-	}
-	return ""
-}
+func gapRelFromTarget(tp string) string { return mdc.RelFromTarget(tp) }
 
 func (s *Server) gapBuildMdcIndex() *gapMdcIndex {
 	idx := &gapMdcIndex{rel: map[string]gapTaskInfo{}, num: map[string]gapTaskInfo{}}

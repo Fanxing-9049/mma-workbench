@@ -459,7 +459,7 @@ func TestMdcUnlinkedItemState(t *testing.T) {
 	}
 	// Linked item exposes the MDC task fields.
 	out3 := map[string]any{}
-	applyMdcState(out3, true, mdcItemInfo{id: 42, number: "ABC-002", status: 1, stage: 3}, true)
+	applyMdcState(out3, true, mdcItemInfo{ID: 42, Number: "ABC-002", Status: 1, Stage: 3}, true)
 	if out3["mdc_state"] != "linked" || out3["mdc_id"] != int64(42) || out3["mdc_number"] != "ABC-002" || out3["mdc_stage"] != 3 {
 		t.Fatalf("linked state = %#v", out3)
 	}

@@ -295,3 +295,16 @@ web/
 - `server`：新增 `emby_alias.go` 转发，`emby_compat.go`/`emby_extra.go`/`emby.go` 删掉对应常量、正则与函数，调用点与测试零改动。
 - 测试：`internal/emby/ids_test.go`（系列/季/集/演员 ID 往返与非法输入、SubtitleIndex、令牌四种来源提取）。
 - 全量测试通过（server 60.2s），`go vet` 干净。
+
+
+## 21. 阶段 2 第十四批：抽出 `internal/mdc`（库资格、任务索引、状态装饰）
+
+- 新包 `internal/mdc`：
+  - `EligibleLibrary(name, rootPath)`（JAV / 洋马 / 黄果三族判定）
+  - `ItemInfo{ID,Status,Stage,Number,ErrMsg}`、`ItemIndex{Rel,Num}`、`EmptyItemIndex()`
+  - `RelFromTarget`（从 target_path 推 catalog rel_dir）
+  - `BuildItemIndex(db)`（读 mdc_ng.db task 表，同键取最大 id）
+  - `ApplyState(out, eligible, info, linked)`（写 mdc_* 字段）
+- `server`：`mdcItemInfo`/`mdcItemIndex` 变类型别名；`mdcEligibleLibrary`/`emptyMdcItemIndex`/`gapRelFromTarget`/`applyMdcState` 转发；`buildMdcItemIndex` 只做 enabled/db 检查后调 `mdc.BuildItemIndex`；字段引用 `idx.Rel/idx.Num` 更新；`catalog_test.go` 用导出字段构造。
+- 测试：`internal/mdc/mdc_test.go`（资格判定、rel 推导、索引最大 id 胜出、ApplyState 三态）。
+- 全量测试通过（server 63.3s），`go vet` 干净。
