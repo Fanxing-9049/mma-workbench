@@ -724,21 +724,10 @@ func (c *Catalog) items(lib, filter, term string, page, size int, allowed map[st
 }
 
 func (c *Catalog) overview() map[string]any {
-	rows := c.queryMaps(`select l.name, coalesce(s.total,0) as total, coalesce(s.no_poster,0) as np, coalesce(s.no_overview,0) as no
-		from library l left join lib_stat s on s.library_id=l.id where l.enabled=1 order by l.id`)
-	libsOut := []map[string]any{}
-	var total, np, no int64
-	for _, r := range rows {
-		n := mapInt64Must(r, "total")
-		libsOut = append(libsOut, map[string]any{
-			"name": mapStr(r, "name"), "total": n,
-			"no_poster": mapInt64Must(r, "np"), "no_overview": mapInt64Must(r, "no"),
-		})
-		total += n
-		np += mapInt64Must(r, "np")
-		no += mapInt64Must(r, "no")
+	if c == nil || c.q == nil {
+		return map[string]any{"total": int64(0), "no_poster": int64(0), "no_overview": int64(0), "libs": []map[string]any{}, "ts": float64(time.Now().Unix())}
 	}
-	return map[string]any{"total": total, "no_poster": np, "no_overview": no, "libs": libsOut, "ts": float64(time.Now().Unix())}
+	return c.q.Overview()
 }
 
 // ---- HTTP handlers ----

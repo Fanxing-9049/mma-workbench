@@ -257,3 +257,13 @@ web/
 - `server`：`Catalog` 去掉 `itemsCacheMu/itemsCache/itemsGen/catalogItemsCacheEntry`，换成 `q *catalog.Reader`；`ensureCatalog` 打开库后创建 Reader，decorate 传 `c.catalogItemMap`（MDC 状态合并在 server 侧不变）；`items()` 与 `invalidateItemsCache()` 变转发。
 - 测试：`internal/catalog/items_test.go` `TestReaderItemsCachesAndInvalidates`（缓存命中返回旧 total，Invalidate 后看到新行）。
 - 全量测试通过（server 54.5s），`go vet` 干净。
+
+
+## 17. 阶段 2 第十批：Emby/webhook 全局状态归位 + overview 下沉
+
+- 核对 Emby 列表缓存：`embyCache`/`libTypes`/`embyInflight`/`embyToken` 早已是 `Server` 字段（非包级），本批无需搬迁。
+- 最后一个可变包级全局 `webhookClient` → `Server.webhookClient`（`initHTTPClients` 里用 `newWebhookClient()` 初始化；`webhookPost` 对零值 Server 仍有兜底构造，重定向禁用与 8s 超时语义不变）。
+- `Catalog.overview()` 下沉为 `catalog.Reader.Overview()`（`internal/catalog/overview.go`），server 保留薄转发；nil/未就绪时返回零值结构。
+- 测试：`internal/catalog/overview_test.go` `TestReaderOverview`（停用库不计入、合计正确）。
+- 全量测试通过（server 48.4s），`go vet` 干净。
+- 阶段 2 剩余：单写队列替换 `writeMu`、`internal/media`/`internal/emby` 等剩余领域拆分。

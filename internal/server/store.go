@@ -197,8 +197,9 @@ type Server struct {
 	hlsMu       sync.Mutex
 	hlsSessions map[string]*hlsSession
 
-	apiClient *http.Client
-	rawClient *http.Client
+	apiClient     *http.Client
+	rawClient     *http.Client
+	webhookClient *http.Client
 
 	authMu       sync.Mutex
 	authSessions map[string]int64

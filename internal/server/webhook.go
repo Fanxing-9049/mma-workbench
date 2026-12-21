@@ -58,13 +58,16 @@ type webhookResult struct {
 
 var webhookRetryDelays = []time.Duration{2 * time.Second, 15 * time.Second, 60 * time.Second}
 
-var webhookClient = &http.Client{
-	Timeout: 8 * time.Second,
-	// Never follow redirects: a redirect could point at a private address and
-	// bypass the URL validation done before the request.
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
+// newWebhookClient builds the per-server webhook HTTP client.
+func newWebhookClient() *http.Client {
+	return &http.Client{
+		Timeout: 8 * time.Second,
+		// Never follow redirects: a redirect could point at a private address and
+		// bypass the URL validation done before the request.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 }
 
 func webhookLevelRank(level string) int {
@@ -451,7 +454,11 @@ func (s *Server) webhookPost(ep webhookEndpoint, ev webhookEvent, body []byte) (
 		req.Header.Set("X-MMA-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	start := time.Now()
-	resp, err := webhookClient.Do(req)
+	client := s.webhookClient
+	if client == nil {
+		client = newWebhookClient()
+	}
+	resp, err := client.Do(req)
 	durMs = time.Since(start).Milliseconds()
 	if err != nil {
 		return false, 0, err.Error(), durMs

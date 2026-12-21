@@ -44,6 +44,7 @@ func newHTTPClient(followRedirects bool, headerTimeout time.Duration) *http.Clie
 func (s *Server) initHTTPClients() {
 	s.apiClient = newHTTPClient(true, 60*time.Second)
 	s.rawClient = newHTTPClient(false, 30*time.Second)
+	s.webhookClient = newWebhookClient()
 }
 
 // fetch performs a request and reads the whole body, bounded by timeout (0 = no timeout).
