@@ -2,6 +2,26 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.9 — 2026-12-22
+
+播放链路性能优化（P0/P1/P2）。
+
+### P0 直连与热路径
+- `libraryOfStrmURL` 改为 `media_file.strm_url` 索引单条 SQL，播放 Range 热路径不再重建 20 万行全表索引（原 0.57s）
+- folder 库 `.strm` 新增 `/api/lib/stream`：UA 可直接取 115 CDN 时 302 直连，否则自动走服务端代理；`/api/stream` 同样按 UA 选择直连/代理
+- `/api/emby/media` 响应改 `Cache-Control: private, max-age=300`，回看/拖动复用已取 Range
+- `strm_url` 回填改启动后台执行，不阻塞服务启动
+
+### P1 探测与转码
+- `.strm` 播放信息补编码探测，返回真实 `codec/acodec/container`（`mp4`/`mkv`）
+- Web 端转码改 HLS 分片：新增 `/api/hls/master.m3u8`、`/api/hls/segment`（1s 首段 + 2s MPEG-TS），前端接入 `hls.js`，支持拖动/续播
+- HLS 单次 ffmpeg 限 `-t 120`，播放器暂停/关闭后不会在后台整片转码 4K
+- 修复 ArtPlayer 非 HLS 场景 `option.type` 为 `undefined` 导致无法起播
+
+### P2 启动与续播
+- 直读续播改用媒体片段 `#t=`，首个 Range 请求直接落在续播位置
+- 视频代理拆出独立 `mediaClient`，与控制面请求隔离
+
 ## V1.02.8 — 2026-12-22
 
 详情页多剧照 + 横向海报适配。
