@@ -1068,13 +1068,9 @@ func (s *Server) libraryOfStrmURL(u string) string {
 // built from SQL instead of reading thousands of .strm files from disk.
 func (s *Server) strmURLIndex() map[string]string {
 	now := time.Now()
-	s.strmIdxMu.Lock()
-	if s.strmIdx != nil && now.Sub(s.strmIdxAt) < 60*time.Second {
-		m := s.strmIdx
-		s.strmIdxMu.Unlock()
+	if m, ok := s.strmIdxC.Get(now); ok {
 		return m
 	}
-	s.strmIdxMu.Unlock()
 	c := s.catUsable()
 	if c == nil {
 		return nil
@@ -1109,28 +1105,17 @@ func (s *Server) strmURLIndex() map[string]string {
 			go s.backfillStrmURLs()
 		}
 	}
-	s.strmIdxMu.Lock()
-	s.strmIdx = m
-	s.strmIdxAt = now
-	s.strmIdxMu.Unlock()
+	s.strmIdxC.Set(m, now)
 	return m
 }
 
 // backfillStrmURLs fills media_file.strm_url for rows created before the
 // column existed. Runs at most once per process.
 func (s *Server) backfillStrmURLs() {
-	s.strmIdxMu.Lock()
-	if s.strmBackfilling {
-		s.strmIdxMu.Unlock()
+	if !s.strmIdxC.BeginBackfill() {
 		return
 	}
-	s.strmBackfilling = true
-	s.strmIdxMu.Unlock()
-	defer func() {
-		s.strmIdxMu.Lock()
-		s.strmBackfilling = false
-		s.strmIdxMu.Unlock()
-	}()
+	defer s.strmIdxC.EndBackfill()
 	c := s.catUsable()
 	if c == nil || c.db == nil {
 		return
@@ -1175,18 +1160,14 @@ func (s *Server) backfillStrmURLs() {
 			return
 		}
 	}
-	s.strmIdxMu.Lock()
-	s.strmIdxAt = time.Time{}
-	s.strmIdxMu.Unlock()
+	s.strmIdxC.Invalidate()
 	log.Printf("[catalog] strm backfill: %d filled, %d skipped in %s", filled, failed, time.Since(start).Round(time.Millisecond))
 }
 
 // folderStrmURLAllowed checks cached folder-library scan entries for a .strm
 // file whose URL equals u. The URL set is cached so requests never read files.
 func (s *Server) folderStrmURLAllowed(u string) bool {
-	s.folderStrmMu.Lock()
-	defer s.folderStrmMu.Unlock()
-	if s.folderStrmSet == nil || time.Since(s.folderStrmAt) > 60*time.Second {
+	return s.folderStrmC.Allowed(u, func() map[string]bool {
 		var paths []string
 		s.scanC.ForEach(func(e *scanEntry) {
 			for _, it := range e.items {
@@ -1201,10 +1182,8 @@ func (s *Server) folderStrmURLAllowed(u string) bool {
 				set[v] = true
 			}
 		}
-		s.folderStrmSet = set
-		s.folderStrmAt = time.Now()
-	}
-	return s.folderStrmSet[u]
+		return set
+	})
 }
 
 func (s *Server) denyLibraryAccess(w http.ResponseWriter, r *http.Request, lib string, play bool) bool {

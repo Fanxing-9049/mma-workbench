@@ -33,13 +33,9 @@ func (s *Server) embyOverview(force bool) map[string]any {
 	if c := s.ensureCatalog(); c.usableNow() {
 		return c.overview()
 	}
-	s.embyOVMu.Lock()
-	if !force && s.embyOVSet && time.Since(s.embyOVAt) < 120*time.Second {
-		v := s.embyOVV.data
-		s.embyOVMu.Unlock()
+	if v, ok := s.embyOV.Get(force); ok {
 		return v
 	}
-	s.embyOVMu.Unlock()
 	elibs := []Library{}
 	if s.embyDBOk() {
 		elibs = s.embyPageLibraries()
@@ -90,11 +86,7 @@ func (s *Server) embyOverview(force bool) map[string]any {
 		}
 	}
 	out := map[string]any{"total": total, "no_poster": np, "no_overview": no, "libs": libs, "ts": unixFloat(time.Now())}
-	s.embyOVMu.Lock()
-	s.embyOVV = &embyOverviewCache{data: out}
-	s.embyOVAt = time.Now()
-	s.embyOVSet = true
-	s.embyOVMu.Unlock()
+	s.embyOV.Set(out)
 	return out
 }
 
@@ -204,10 +196,8 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 // ---- mdc_dir_map / mdc task ----
 
 func (s *Server) mdcDirMap() map[string][]any {
-	s.mdcDirsMu.Lock()
-	defer s.mdcDirsMu.Unlock()
-	if s.mdcDirsSet && time.Since(s.mdcDirsAt) < 120*time.Second {
-		return s.mdcDirsV
+	if v, ok := s.mdcDirs.Get(); ok {
+		return v
 	}
 	mp := map[string][]any{}
 	const P = "/av/115open/R+18/待整理/刮削中/刮削目录/"
@@ -220,14 +210,12 @@ func (s *Server) mdcDirMap() map[string][]any {
 			}
 		}
 	}
-	s.mdcDirsV, s.mdcDirsAt, s.mdcDirsSet = mp, time.Now(), true
+	s.mdcDirs.Set(mp)
 	return mp
 }
 
 func (s *Server) invalidateMdcDirs() {
-	s.mdcDirsMu.Lock()
-	s.mdcDirsAt = time.Time{}
-	s.mdcDirsMu.Unlock()
+	s.mdcDirs.Invalidate()
 }
 
 func (s *Server) mdcTask(tid string) (any, error) {

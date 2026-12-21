@@ -415,3 +415,16 @@ web/
   - `emby_home.go`：`homeLibLatest`/`homeLatest`/`homeMdcLatest`。
 - 函数集合与拆分前逐一比对一致（diff 为空）；各文件 import 按实际使用重算。
 - 全量测试通过（server 53.9s），`go vet` 干净。
+
+
+## 33. 阶段 2 第二十六批：剩余缓存收进结构体（overview / mdcDirs / mdcItem / strmIdx / folderStrm）
+
+- 新增 `internal/server/server_caches.go`（均零值可用）：
+  - `overviewCache`：原 `embyOVMu/embyOVV/embyOVAt/embyOVSet`；`Get(force)`（120s）、`Set`、`Invalidate`。
+  - `mdcDirsCache`：原 `mdcDirs*`；`Get`（120s）/`Set`/`Invalidate`。
+  - `mdcItemCache`：原 `mdcItemMu/V/At/Building`；`Get(ttl, build)` 保留 stale-while-revalidate 语义（首建同步、过期异步重建、构建中并发返回空索引），`Set`。
+  - `strmIndexCache`：原 `strmIdxMu/strmIdx/strmIdxAt/strmBackfilling`；`Get(now)`（60s）/`Set`/`BeginBackfill`/`EndBackfill`/`Invalidate`。
+  - `folderStrmCache`：原 `folderStrmMu/Set/At`；`Allowed(u, build)` 在锁内按 60s 重建集合（与原实现一致）。
+- `Server` 字段改为 `embyOV`、`mdcDirs`、`mdcItemC`、`strmIdxC`、`folderStrmC`；`emby_api.go`/`mdc_item.go`/`routes_post.go`/`rbac.go` 调用点改方法。
+- 新增 `server_caches_test.go`：overview 强制/失效、mdcDirs 失效、mdcItem 首建与过期异步重建、strm 索引与 backfill 标志、folderStrm 成员判定只构建一次。
+- 全量测试通过（server 73.9s），`go vet` 干净。

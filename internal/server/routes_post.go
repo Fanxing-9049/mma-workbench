@@ -65,9 +65,7 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "write config failed")
 		return
 	}
-	s.embyOVMu.Lock()
-	s.embyOVSet = false
-	s.embyOVMu.Unlock()
+	s.embyOV.Invalidate()
 	s.homeC.Clear()
 	s.clearLibScan()
 	if c := s.cat; c != nil && c.enabled && c.db != nil {

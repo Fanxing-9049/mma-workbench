@@ -127,31 +127,15 @@ type Server struct {
 	verC  versionCache
 	scanC scanCache
 
-	mdcDirsMu  sync.Mutex
-	mdcDirsV   map[string][]any
-	mdcDirsAt  time.Time
-	mdcDirsSet bool
-
-	mdcItemMu       sync.Mutex
-	mdcItemV        *mdcItemIndex
-	mdcItemAt       time.Time
-	mdcItemBuilding bool
-
-	embyOVMu  sync.Mutex
-	embyOVV   *embyOverviewCache
-	embyOVAt  time.Time
-	embyOVSet bool
+	mdcDirs  mdcDirsCache
+	mdcItemC mdcItemCache
+	embyOV   overviewCache
 
 	cdnC cdnCache
 
 	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
-	strmIdxMu       sync.Mutex
-	strmIdx         map[string]string
-	strmIdxAt       time.Time
-	strmBackfilling bool
-	folderStrmMu    sync.Mutex
-	folderStrmSet   map[string]bool
-	folderStrmAt    time.Time
+	strmIdxC    strmIndexCache
+	folderStrmC folderStrmCache
 
 	// transcodeSem bounds concurrent ffmpeg processes (transcode + HLS).
 	transcodeMu  sync.Mutex

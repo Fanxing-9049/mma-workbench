@@ -56,34 +56,11 @@ const mdcItemIndexTTL = 60 * time.Second
 // prewarmed in the background at startup; later refreshes are stale-while-
 // revalidate so a JAV library page never waits on mdc_ng.db.
 func (s *Server) mdcItemIndexCached() *mdcItemIndex {
-	s.mdcItemMu.Lock()
-	if s.mdcItemV != nil {
-		if time.Since(s.mdcItemAt) >= mdcItemIndexTTL && !s.mdcItemBuilding {
-			s.mdcItemBuilding = true
-			go s.refreshMdcItemIndex()
-		}
-		v := s.mdcItemV
-		s.mdcItemMu.Unlock()
-		return v
-	}
-	if s.mdcItemBuilding {
-		s.mdcItemMu.Unlock()
-		return emptyMdcItemIndex()
-	}
-	s.mdcItemBuilding = true
-	s.mdcItemMu.Unlock()
-	idx := s.buildMdcItemIndex()
-	s.mdcItemMu.Lock()
-	s.mdcItemV, s.mdcItemAt, s.mdcItemBuilding = idx, time.Now(), false
-	s.mdcItemMu.Unlock()
-	return idx
+	return s.mdcItemC.Get(mdcItemIndexTTL, s.buildMdcItemIndex)
 }
 
 func (s *Server) refreshMdcItemIndex() {
-	idx := s.buildMdcItemIndex()
-	s.mdcItemMu.Lock()
-	s.mdcItemV, s.mdcItemAt, s.mdcItemBuilding = idx, time.Now(), false
-	s.mdcItemMu.Unlock()
+	s.mdcItemC.Set(s.buildMdcItemIndex())
 }
 
 func (s *Server) prewarmMdcItemIndex() {
