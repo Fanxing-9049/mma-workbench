@@ -233,8 +233,8 @@ func TestCatalogWatcherAndToggle(t *testing.T) {
 
 func TestEventHubBroadcast(t *testing.T) {
 	h := newEventHub()
-	ch := h.subscribe()
-	h.broadcast("item", map[string]any{"action": "added", "id": "abc"})
+	ch := h.Subscribe()
+	h.Broadcast("item", map[string]any{"action": "added", "id": "abc"})
 	select {
 	case msg := <-ch:
 		if !strings.Contains(msg, "event: item") || !strings.Contains(msg, `"id":"abc"`) {
@@ -243,7 +243,7 @@ func TestEventHubBroadcast(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("no event received")
 	}
-	h.unsubscribe(ch)
+	h.Unsubscribe(ch)
 }
 
 func TestAddLibraryWithWatcherScansOnlyNewLibrary(t *testing.T) {

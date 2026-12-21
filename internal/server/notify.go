@@ -1,18 +1,14 @@
 package server
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
-	"io"
 	"log"
-	"mime/multipart"
 	"net/http"
-	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
+
+	"mma/internal/notify"
 )
 
 // ---- 入库通知（后端设置 + Telegram） ----
@@ -31,100 +27,16 @@ func (s *Server) notifyConfig() (enabled bool, token, chat, proxy, apiBase strin
 	return
 }
 
-func notifyHTTPClient(proxy string) *http.Client {
-	tr := &http.Transport{Proxy: nil}
-	if proxy != "" {
-		if pu, err := url.Parse(proxy); err == nil {
-			tr.Proxy = http.ProxyURL(pu)
-		}
-	}
-	return &http.Client{Transport: tr, Timeout: 25 * time.Second}
-}
+func notifyHTTPClient(proxy string) *http.Client { return notify.HTTPClient(proxy) }
 
-func notifySanitize(s, token string) string {
-	if token != "" {
-		s = strings.ReplaceAll(s, token, "***")
-	}
-	return s
-}
+func notifySanitize(s, token string) string { return notify.Sanitize(s, token) }
 
 func sendTGText(token, chat, proxy, apiBase, text string) error {
-	form := url.Values{}
-	form.Set("chat_id", chat)
-	form.Set("text", text)
-	form.Set("parse_mode", "HTML")
-	form.Set("disable_web_page_preview", "true")
-	endpoint := apiBase + "/bot" + token + "/sendMessage"
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(form.Encode()))
-	if err != nil {
-		return fmt.Errorf("build request: %s", notifySanitize(err.Error(), token))
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := notifyHTTPClient(proxy).Do(req)
-	if err != nil {
-		return fmt.Errorf("telegram request: %s", notifySanitize(err.Error(), token))
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("telegram http %d: %s", resp.StatusCode, notifySanitize(string(body), token))
-	}
-	var out struct {
-		OK          bool   `json:"ok"`
-		Description string `json:"description"`
-	}
-	if json.Unmarshal(body, &out) == nil && !out.OK {
-		return fmt.Errorf("telegram: %s", out.Description)
-	}
-	return nil
+	return notify.SendText(token, chat, proxy, apiBase, text)
 }
 
 func sendTGPhoto(token, chat, proxy, apiBase, photoPath, caption string) error {
-	st, err := os.Stat(photoPath)
-	if err != nil || st.Size() < 1024 {
-		return sendTGText(token, chat, proxy, apiBase, caption)
-	}
-	var buf bytes.Buffer
-	mw := multipart.NewWriter(&buf)
-	_ = mw.WriteField("chat_id", chat)
-	_ = mw.WriteField("caption", caption)
-	_ = mw.WriteField("parse_mode", "HTML")
-	part, err := mw.CreateFormFile("photo", filepath.Base(photoPath))
-	if err != nil {
-		return err
-	}
-	f, err := os.Open(photoPath)
-	if err != nil {
-		return sendTGText(token, chat, proxy, apiBase, caption)
-	}
-	_, copyErr := io.Copy(part, f)
-	f.Close()
-	if copyErr != nil {
-		return sendTGText(token, chat, proxy, apiBase, caption)
-	}
-	mw.Close()
-	endpoint := apiBase + "/bot" + token + "/sendPhoto"
-	req, err := http.NewRequest(http.MethodPost, endpoint, &buf)
-	if err != nil {
-		return fmt.Errorf("build request: %s", notifySanitize(err.Error(), token))
-	}
-	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := notifyHTTPClient(proxy).Do(req)
-	if err != nil {
-		if e2 := sendTGText(token, chat, proxy, apiBase, caption); e2 == nil {
-			return nil
-		}
-		return fmt.Errorf("telegram photo request: %s", notifySanitize(err.Error(), token))
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		if e2 := sendTGText(token, chat, proxy, apiBase, caption); e2 == nil {
-			return nil
-		}
-		return fmt.Errorf("telegram photo http %d: %s", resp.StatusCode, notifySanitize(string(body), token))
-	}
-	return nil
+	return notify.SendPhoto(token, chat, proxy, apiBase, photoPath, caption)
 }
 
 func (s *Server) notifyEventEnabled(event string) bool {

@@ -271,7 +271,7 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 		}
 		s.whMu.Unlock()
 		if s.events != nil {
-			s.events.broadcast("event", ev)
+			s.events.Broadcast("event", ev)
 		}
 	}
 	if !matched {

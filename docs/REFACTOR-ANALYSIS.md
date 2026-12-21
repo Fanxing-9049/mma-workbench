@@ -308,3 +308,13 @@ web/
 - `server`：`mdcItemInfo`/`mdcItemIndex` 变类型别名；`mdcEligibleLibrary`/`emptyMdcItemIndex`/`gapRelFromTarget`/`applyMdcState` 转发；`buildMdcItemIndex` 只做 enabled/db 检查后调 `mdc.BuildItemIndex`；字段引用 `idx.Rel/idx.Num` 更新；`catalog_test.go` 用导出字段构造。
 - 测试：`internal/mdc/mdc_test.go`（资格判定、rel 推导、索引最大 id 胜出、ApplyState 三态）。
 - 全量测试通过（server 63.3s），`go vet` 干净。
+
+
+## 22. 阶段 2 第十五批：抽出 `internal/notify`（SSE Hub + Telegram 发送）
+
+- 新包 `internal/notify`：
+  - `hub.go`：`Hub`（`NewHub`/`Subscribe`/`Unsubscribe`/`Broadcast`，慢客户端丢消息、nil Hub 安全）。
+  - `telegram.go`：`HTTPClient(proxy)`（25s 超时、可选代理）、`Sanitize(s, token)`、`SendText`、`SendPhoto`（<1KB 或失败回退文本，token 脱敏）。
+- `server`：`eventHub` 改为 `notify.Hub` 类型别名，`events.go` 只保留 `handleEvents` SSE 处理器；`notify.go` 的 `notifyHTTPClient`/`notifySanitize`/`sendTGText`/`sendTGPhoto` 变一行转发；`webhook.go` 与 `catalog_test.go` 改调导出方法 `Broadcast`/`Subscribe`/`Unsubscribe`。
+- 测试：`internal/notify/hub_test.go`、`telegram_test.go`（Broadcast 消息格式与 nil 安全；SendText 路径/表单、Telegram 错误透传与脱敏）。
+- 全量测试通过（server 48.0s），`go vet` 干净。
