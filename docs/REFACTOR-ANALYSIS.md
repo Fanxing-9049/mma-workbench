@@ -318,3 +318,12 @@ web/
 - `server`：`eventHub` 改为 `notify.Hub` 类型别名，`events.go` 只保留 `handleEvents` SSE 处理器；`notify.go` 的 `notifyHTTPClient`/`notifySanitize`/`sendTGText`/`sendTGPhoto` 变一行转发；`webhook.go` 与 `catalog_test.go` 改调导出方法 `Broadcast`/`Subscribe`/`Unsubscribe`。
 - 测试：`internal/notify/hub_test.go`、`telegram_test.go`（Broadcast 消息格式与 nil 安全；SendText 路径/表单、Telegram 错误透传与脱敏）。
 - 全量测试通过（server 48.0s），`go vet` 干净。
+
+
+## 23. 阶段 2 第十六批：抽出 `internal/userdata`（用户数据 schema、旧库迁移、级联删除）
+
+- 新包 `internal/userdata`：
+  - `schema.go`：`Schema`（play_progress/play_history/item_user/media_user + 索引）、`Tables`、`MigrateLegacy(db, legacyPath)`（legacy 表非空即跳过；attach ro 拷贝共有列；日志原样）、`DeleteForFiles(db, ids)`（400 分块删三表）。
+  - `userdata_test.go`：迁移、重复运行幂等、按 file id 删除、nil db 安全。
+- `server/userdata.go`：`userDataSchema` 保留为 `userdata.Schema` 别名（rbac.go 与测试零改动）；`migrateLegacyUserData` 只做路径判定后调 `userdata.MigrateLegacy`；`deleteUserDataForFiles` 保留 `userWriteMu` 后调 `userdata.DeleteForFiles`。
+- 全量测试通过（server 59.8s），`go vet` 干净。
