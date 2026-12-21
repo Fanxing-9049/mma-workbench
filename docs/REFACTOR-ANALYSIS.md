@@ -404,3 +404,14 @@ web/
 - `Server` 七字段 → `verC`/`scanC`/`cdnC`；`New()` 不再预建三个 map；`emby.go`/`folder.go`/`proxy.go`/`rbac.go` 调用点改方法；`proxy_test.go` 直接读缓存长度处改 `cdnC.m`。
 - 新增 `ttl_caches_test.go`：版本缓存拷贝隔离与淘汰、扫描缓存遍历/清空、CDN 缓存上限。
 - 全量测试通过（server 57.4s），`go vet` 干净。
+
+
+## 32. 阶段 2 第二十五批：`emby.go` 按职责拆文件
+
+- `emby.go`（1329 行，37 个顶层块）纯移动拆为四个文件：
+  - `emby.go`：共享类型（`Version`/home 缓存类型/`verCacheEntry`/`embyOverviewCache`）、数字/时间辅助、Emby 身份与令牌（`embyToken`/`embyUp`/`embyServerID`/`embyUserID`/`embyUserToken`）、`itemRow`/`mediaHostFile`/`imagesLocal`/`itemVersions`。
+  - `emby_media.go`：`embyDetail`/`isDigits`/`embyPlay`/`embyPlaylist`。
+  - `emby_api.go`：`embyLibCounts`/`embyOverview`/`embyItems`/`mdcDirMap`/`invalidateMdcDirs`/`mdcTask`/`embyPosterBytes`/`embyImageBytes`/`truncateRunes`/`embyAction`/`pathExists`/`embyProgress`。
+  - `emby_home.go`：`homeLibLatest`/`homeLatest`/`homeMdcLatest`。
+- 函数集合与拆分前逐一比对一致（diff 为空）；各文件 import 按实际使用重算。
+- 全量测试通过（server 53.9s），`go vet` 干净。
