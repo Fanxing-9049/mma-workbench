@@ -4,6 +4,7 @@ import { api } from "../../shared/src/index";
 import { openPlayer, openFolderDetail, openFolderPlayer, bindPlayer, initPlayer } from "./player";
 import { initOverview } from "./overview";
 import { initSeries } from "./series";
+import { initPosterOrient } from "./posterorient";
 import { initLibrary } from "./library";
 import {
   currentPage, currentLib, currentMovieId, currentMovieRoute, currentSearchTerm,
@@ -21,6 +22,7 @@ initSeries({
 });
 initPlayer({});
 bindPlayer();
+initPosterOrient();
 
 /* ================= boot ================= */
 (async () => {

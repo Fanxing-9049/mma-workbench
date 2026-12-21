@@ -198,6 +198,10 @@
   .watchedcard .watchedbtn{opacity:1}
   .lcard .rimg .rprog{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(238,231,218,.2);z-index:3}
   .lcard .rimg .rprog i{display:block;height:100%;background:var(--accent)}
+  /* 横向海报自动识别（posterorient.ts）：卡片跨两列、封面切 16/9 */
+  .lgrid .lcard.landscape{grid-column:span 2}
+  .lcard.landscape .rimg,.lcard-home.landscape .rimg,.lcard-emby.landscape .rimg{aspect-ratio:16/9}
+  .lcard.landscape .rimg img,.lcard-home.landscape .rimg img,.lcard-emby.landscape .rimg img{object-position:center 22%}
   /* 库详情页卡片样式 A：复刻首页 rpost 封面（底部渐变 + 番号 + 标题） */
   .lgrid.style-home{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:18px 14px}
   .lcard.lcard-home{background:none;border:0;border-radius:4px;overflow:visible;padding:0}

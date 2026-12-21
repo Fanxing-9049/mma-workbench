@@ -428,3 +428,11 @@ web/
 - `Server` 字段改为 `embyOV`、`mdcDirs`、`mdcItemC`、`strmIdxC`、`folderStrmC`；`emby_api.go`/`mdc_item.go`/`routes_post.go`/`rbac.go` 调用点改方法。
 - 新增 `server_caches_test.go`：overview 强制/失效、mdcDirs 失效、mdcItem 首建与过期异步重建、strm 索引与 backfill 标志、folderStrm 成员判定只构建一次。
 - 全量测试通过（server 73.9s），`go vet` 干净。
+
+
+## 34. 前端：横向海报自动识别（landscape 卡片）
+
+- 新增 `web/viewer/src/posterorient.ts`：`initPosterOrient()` 在 document 捕获阶段监听所有 `img` 的 `load`（含懒加载与 innerHTML 重渲染），`naturalWidth/naturalHeight >= 1.15` 时给所在卡片（`.lcard`/`.rpost`/`.favcard`/`.watchedcard`）加 `landscape` 类；同时补扫已 `complete` 的图片（缓存命中）。
+- `web/viewer/src/main.ts` 启动时调用 `initPosterOrient()`。
+- `web/viewer/src/styles.css`：`.lgrid .lcard.landscape{grid-column:span 2}`，`.lcard/.lcard-home/.lcard-emby` 的 `.rimg` 切 `aspect-ratio:16/9`、`object-position:center 22%`（`.rpost.landscape` 原有规则复用）。
+- `cd web && npm run build` 通过（tsc + vite，viewer/admin dist 已更新）。
