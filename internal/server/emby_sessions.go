@@ -160,62 +160,59 @@ func (s *Server) embyTrackSession(r *http.Request, itemID, pub, ms string, ticks
 	if u != nil {
 		uid, uname = u.ID, u.Username
 	}
-	s.embySessMu.Lock()
-	defer s.embySessMu.Unlock()
-	if s.embySess == nil {
-		s.embySess = map[string]*embyClientSession{}
-	}
-	if stopped {
-		delete(s.embySess, key)
-		return
-	}
-	sess := s.embySess[key]
-	if sess == nil {
-		sess = &embyClientSession{ID: "mma-" + key, DeviceID: devID}
-		s.embySess[key] = sess
-	}
-	sess.UserID, sess.UserName = uid, uname
-	sess.DeviceName = catFirst(hq("X-Emby-Device-Name", "X-Emby-Device"), sess.DeviceName)
-	sess.Client = catFirst(hq("X-Emby-Client"), sess.Client, "Emby")
-	sess.ClientVersion = catFirst(hq("X-Emby-Client-Version"), sess.ClientVersion)
-	if v, ok := body["PlaySessionId"].(string); ok && v != "" {
-		sess.PlaySessionID = v
-	}
-	if v, ok := body["IsPaused"].(bool); ok {
-		sess.IsPaused = v
-	}
-	sess.PositionTicks = ticks
-	sess.UpdatedAt = time.Now()
-	if itemID == itemIDPrev(sess) && sess.ItemName != "" {
-		return
-	}
-	// Resolve item metadata for NowPlayingItem.
-	if strings.HasPrefix(itemID, "ep_") {
-		if _, fid, ok := embyParseEpisodeID(itemID); ok {
-			if row := s.embyRowByPublic(pub); row != nil {
-				sess.ItemID = itemID
-				sess.ItemType = "Episode"
-				sess.SeriesName = embySeriesNameOf(row)
-				sess.ItemName = sess.SeriesName
-				files := s.catQueryMaps("select * from media_file where id=? limit 1", fid)
-				if len(files) > 0 {
-					if name := catalogFileLabel(files[0], true); name != "" && name != "默认" {
-						sess.ItemName = name
+	s.embySess.WithLock(func(sessMap map[string]*embyClientSession) {
+		if stopped {
+			delete(sessMap, key)
+			return
+		}
+		sess := sessMap[key]
+		if sess == nil {
+			sess = &embyClientSession{ID: "mma-" + key, DeviceID: devID}
+			sessMap[key] = sess
+		}
+		sess.UserID, sess.UserName = uid, uname
+		sess.DeviceName = catFirst(hq("X-Emby-Device-Name", "X-Emby-Device"), sess.DeviceName)
+		sess.Client = catFirst(hq("X-Emby-Client"), sess.Client, "Emby")
+		sess.ClientVersion = catFirst(hq("X-Emby-Client-Version"), sess.ClientVersion)
+		if v, ok := body["PlaySessionId"].(string); ok && v != "" {
+			sess.PlaySessionID = v
+		}
+		if v, ok := body["IsPaused"].(bool); ok {
+			sess.IsPaused = v
+		}
+		sess.PositionTicks = ticks
+		sess.UpdatedAt = time.Now()
+		if itemID == itemIDPrev(sess) && sess.ItemName != "" {
+			return
+		}
+		// Resolve item metadata for NowPlayingItem.
+		if strings.HasPrefix(itemID, "ep_") {
+			if _, fid, ok := embyParseEpisodeID(itemID); ok {
+				if row := s.embyRowByPublic(pub); row != nil {
+					sess.ItemID = itemID
+					sess.ItemType = "Episode"
+					sess.SeriesName = embySeriesNameOf(row)
+					sess.ItemName = sess.SeriesName
+					files := s.catQueryMaps("select * from media_file where id=? limit 1", fid)
+					if len(files) > 0 {
+						if name := catalogFileLabel(files[0], true); name != "" && name != "默认" {
+							sess.ItemName = name
+						}
+						sess.IndexNumber = int(mapInt64Must(files[0], "episode_no"))
+						sess.ParentIndexNumber = int(embyFileSeason(row, files[0]))
 					}
-					sess.IndexNumber = int(mapInt64Must(files[0], "episode_no"))
-					sess.ParentIndexNumber = int(embyFileSeason(row, files[0]))
 				}
 			}
+		} else if strings.HasPrefix(itemID, "mv_") {
+			if row := s.embyRowByPublic(pub); row != nil {
+				sess.ItemID = itemID
+				sess.ItemType = "Movie"
+				sess.ItemName = mapStr(row, "title")
+				sess.SeriesName = ""
+				sess.IndexNumber, sess.ParentIndexNumber = 0, 0
+			}
 		}
-	} else if strings.HasPrefix(itemID, "mv_") {
-		if row := s.embyRowByPublic(pub); row != nil {
-			sess.ItemID = itemID
-			sess.ItemType = "Movie"
-			sess.ItemName = mapStr(row, "title")
-			sess.SeriesName = ""
-			sess.IndexNumber, sess.ParentIndexNumber = 0, 0
-		}
-	}
+	})
 }
 
 func itemIDPrev(sess *embyClientSession) string {
@@ -234,33 +231,33 @@ func (s *Server) embySessionsList(w http.ResponseWriter, r *http.Request) {
 	isAdmin := u == nil || u.IsOwner || u.IsAdmin
 	now := time.Now()
 	out := []map[string]any{}
-	s.embySessMu.Lock()
-	for k, sess := range s.embySess {
-		if now.Sub(sess.UpdatedAt) > time.Duration(active)*time.Second {
-			delete(s.embySess, k)
-			continue
+	s.embySess.WithLock(func(sessMap map[string]*embyClientSession) {
+		for k, sess := range sessMap {
+			if now.Sub(sess.UpdatedAt) > time.Duration(active)*time.Second {
+				delete(sessMap, k)
+				continue
+			}
+			if !isAdmin && u != nil && sess.UserID != u.ID {
+				continue
+			}
+			np := map[string]any{
+				"Id": sess.ItemID, "Name": sess.ItemName, "Type": sess.ItemType,
+				"MediaType": "Video", "ServerId": s.embyCompatServerID(),
+				"SeriesName": sess.SeriesName, "IndexNumber": sess.IndexNumber, "ParentIndexNumber": sess.ParentIndexNumber,
+			}
+			out = append(out, map[string]any{
+				"Id": sess.ID, "UserId": sess.UserID, "UserName": sess.UserName,
+				"DeviceId": sess.DeviceID, "DeviceName": sess.DeviceName, "Client": sess.Client,
+				"ApplicationVersion": sess.ClientVersion, "LastActivityDate": embyDate(sess.UpdatedAt.Unix()),
+				"PlayableMediaTypes": []string{"Video"}, "SupportedCommands": []string{"Play", "Pause", "Stop", "Seek"},
+				"NowPlayingItem": np,
+				"PlayState": map[string]any{
+					"PositionTicks": sess.PositionTicks, "IsPaused": sess.IsPaused,
+					"PlayMethod": "DirectPlay", "CanSeek": true, "PlaySessionId": sess.PlaySessionID,
+				},
+			})
 		}
-		if !isAdmin && u != nil && sess.UserID != u.ID {
-			continue
-		}
-		np := map[string]any{
-			"Id": sess.ItemID, "Name": sess.ItemName, "Type": sess.ItemType,
-			"MediaType": "Video", "ServerId": s.embyCompatServerID(),
-			"SeriesName": sess.SeriesName, "IndexNumber": sess.IndexNumber, "ParentIndexNumber": sess.ParentIndexNumber,
-		}
-		out = append(out, map[string]any{
-			"Id": sess.ID, "UserId": sess.UserID, "UserName": sess.UserName,
-			"DeviceId": sess.DeviceID, "DeviceName": sess.DeviceName, "Client": sess.Client,
-			"ApplicationVersion": sess.ClientVersion, "LastActivityDate": embyDate(sess.UpdatedAt.Unix()),
-			"PlayableMediaTypes": []string{"Video"}, "SupportedCommands": []string{"Play", "Pause", "Stop", "Seek"},
-			"NowPlayingItem": np,
-			"PlayState": map[string]any{
-				"PositionTicks": sess.PositionTicks, "IsPaused": sess.IsPaused,
-				"PlayMethod": "DirectPlay", "CanSeek": true, "PlaySessionId": sess.PlaySessionID,
-			},
-		})
-	}
-	s.embySessMu.Unlock()
+	})
 	writeJSON(w, 200, out)
 }
 

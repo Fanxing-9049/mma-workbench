@@ -377,3 +377,11 @@ web/
 - `Server` 六个字段 → 一个值字段 `homeC`；`emby.go` 的 `homeLib`/`homeLatest`/`homeMdcLatest`、`catalog_media.go` 的 `homeCachesClear`、`routes_post.go` 的库更新后清缓存全部改用方法；`New()` 不再预建 `homeLib` map（`SetLib` 懒初始化）。
 - 新增 `home_cache_test.go`：零值读取、存取、Clear 语义（清 latest/lib 保留 mdc）、Clear 后写入。
 - 全量测试通过（server 73.7s），`go vet` 干净。
+
+
+## 29. 阶段 2 第二十二批：Emby 客户端会话收进 `embySessionStore`
+
+- 新增 `internal/server/emby_session_store.go`：`embySessionStore`（零值可用）持有原 `embySessMu`/`embySess`，`WithLock(fn)` 在锁内懒初始化 map 并执行回调，`Len()` 返回会话数。
+- `Server` 两字段 → 一个值字段 `embySess embySessionStore`；`embyTrackSession` 与 `embySessionsList` 的整段加锁临界区原样包进 `WithLock` 回调（锁范围、`return`/`delete` 语义不变）。
+- 新增 `emby_session_store_test.go`：零值、写入计数、删除。
+- 全量测试通过（server 64.4s），`go vet` 干净。

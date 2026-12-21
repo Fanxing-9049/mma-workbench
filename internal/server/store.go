@@ -123,8 +123,7 @@ type Server struct {
 
 	embyCache embyListCache
 
-	embySessMu sync.Mutex
-	embySess   map[string]*embyClientSession
+	embySess embySessionStore
 
 	verMu  sync.Mutex
 	verMap map[string]*verCacheEntry
