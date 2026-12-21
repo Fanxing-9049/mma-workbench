@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mma/internal/media"
 	"net/http"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -33,19 +33,9 @@ func (s *Server) acquireFFmpegSlot() (func(), bool) {
 	}
 }
 
-func ffprobeBin() string {
-	if v := strings.TrimSpace(os.Getenv("MMA_FFPROBE")); v != "" {
-		return v
-	}
-	return "ffprobe"
-}
+func ffprobeBin() string { return media.FFprobeBin() }
 
-func ffmpegBin() string {
-	if v := strings.TrimSpace(os.Getenv("MMA_FFMPEG")); v != "" {
-		return v
-	}
-	return "ffmpeg"
-}
+func ffmpegBin() string { return media.FFmpegBin() }
 
 func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err error) {
 	q := r.URL.Query()

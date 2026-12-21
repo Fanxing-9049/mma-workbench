@@ -276,3 +276,13 @@ web/
 - 测试：`internal/store/writequeue_test.go`（16 协程互斥最大并发=1、Do 错误透传、FIFO 获取顺序）。
 - 全量测试通过（server 67.9s），`go vet` 干净。
 - 阶段 2 剩余：继续领域拆分（media/emby/mdc/notify/userdata），把队列包进各领域服务对象。
+
+
+## 19. 阶段 2 第十二批：抽出 `internal/media`（字幕转换 + ffprobe 封装）
+
+- 新包 `internal/media`：
+  - `subtitle.go`：`SubtitleToVTT`（.srt/.ass/.ssa/.vtt）、`DecodeSubtitleText`（BOM + GB18030 回退）、`SrtToVTT`、`AssToVTT` 及时间戳/ASS 标签正则。
+  - `probe.go`：`ProbeInfo`、`FFprobeBin`/`FFmpegBin`（`MMA_FFPROBE`/`MMA_FFMPEG`）、`ProbeFile`、`ProbeInput`（ffprobe JSON 解析，4s 默认超时）。
+- `server`：`subtitle.go` 只剩 `subtitleToVTT` 一行转发；`media_probe.go` 的 `mediaProbeInfo` 改为 `= media.ProbeInfo` 别名，`probeMediaFile`/`probeMediaInput` 转发；`transcode.go` 的 `ffprobeBin`/`ffmpegBin` 转发；顺手删掉未被任何地方调用的 `listSubFiles`/`subFile`/`subVideoExt` 死代码。
+- 测试：`internal/media/media_test.go`（SRT/ASS 转 VTT、GBK 解码、缺失文件 ffprobe 返回 Error）。
+- 全量测试通过（server 61.4s），`go vet` 干净。

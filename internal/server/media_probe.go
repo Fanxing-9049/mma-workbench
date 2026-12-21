@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"mma/internal/media"
 	"os"
 	"os/exec"
 	"strconv"
@@ -10,17 +11,7 @@ import (
 	"time"
 )
 
-type mediaProbeInfo struct {
-	Width      int64
-	Height     int64
-	DurationMs int64
-	Bitrate    int64
-	VCodec     string
-	ACodec     string
-	CodecTag   string
-	Container  string
-	Error      string
-}
+type mediaProbeInfo = media.ProbeInfo
 
 // mediaProbeCached returns cached ffprobe metadata for a media_file row and
 // refreshes it when the file mtime changed. Remote .strm sources are skipped.
