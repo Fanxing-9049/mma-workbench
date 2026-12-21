@@ -327,3 +327,14 @@ web/
   - `userdata_test.go`：迁移、重复运行幂等、按 file id 删除、nil db 安全。
 - `server/userdata.go`：`userDataSchema` 保留为 `userdata.Schema` 别名（rbac.go 与测试零改动）；`migrateLegacyUserData` 只做路径判定后调 `userdata.MigrateLegacy`；`deleteUserDataForFiles` 保留 `userWriteMu` 后调 `userdata.DeleteForFiles`。
 - 全量测试通过（server 59.8s），`go vet` 干净。
+
+
+## 24. 阶段 2 第十七批：`routes.go` 按领域拆文件
+
+- `routes.go`（1471 行）纯移动拆为四个文件，无任何逻辑改动：
+  - `routes.go`：`Handler`、响应辅助别名、`firstOr`/`parseLimit`/`readBody`/`parseJSONBody`、`handleGet`/`handlePost` 分发、`errBadMdc`/`taskCols`。
+  - `routes_tasks.go`：`taskWhere`/`handleTasks`/`handleIDs`/`handleOverview`/`handleActresses`/`handleLogs`/`handleConfig`。
+  - `routes_assets.go`：`serveAsset`/`serveViewer`/`serveAdmin`/`serveDist`/`embyPublicBase`/`handleAvatar`/`handleImg`/`imgExtAllow`/`serveFile`/`handleLocalStream`。
+  - `routes_post.go`：`handleLibsPost`/`handleFeaturesPost`/`parseIDList`/`handleAction`/`handleEmbyAction`/`handleEmbyProgress`。
+- 函数集合与拆分前逐一比对一致（`git show HEAD:... | grep '^func '` diff 为空）。
+- 全量测试通过（server 76.4s），`go vet` 干净。
