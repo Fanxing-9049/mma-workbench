@@ -385,3 +385,11 @@ web/
 - `Server` 两字段 → 一个值字段 `embySess embySessionStore`；`embyTrackSession` 与 `embySessionsList` 的整段加锁临界区原样包进 `WithLock` 回调（锁范围、`return`/`delete` 语义不变）。
 - 新增 `emby_session_store_test.go`：零值、写入计数、删除。
 - 全量测试通过（server 64.4s），`go vet` 干净。
+
+
+## 30. 阶段 2 第二十三批：Emby items 响应缓存收进 `itemsCache`
+
+- 新增 `internal/server/items_cache.go`：`itemsCache`（零值可用）持有原 `itemsMu`/`items` 与 `itemsCacheEntry`；`Get`（120s TTL）、`Put`（超过 300 条按时间淘汰最旧 100 条，与原逻辑一致）。
+- `Server` 两字段 → `itemsC itemsCache`，`New()` 不再预建 map；`embyItems` 的读取与写入/淘汰改调 `Get`/`Put`。
+- 新增 `items_cache_test.go`：零值 miss、Put/Get、超限淘汰后不超过上限。
+- 全量测试通过（server 62.0s），`go vet` 干净。

@@ -43,11 +43,6 @@ type homeMdcCache struct {
 	items []map[string]any
 }
 
-type itemsCacheEntry struct {
-	t       time.Time
-	payload []byte
-}
-
 type verCacheEntry struct {
 	at       time.Time
 	seq      int64
@@ -721,14 +716,9 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 		return 200, c.items(lib, f, term, page, size, allowed)
 	}
 	ck := fmt.Sprintf("%s\x00%s\x00%s\x00%d\x00%d", lib, f, term, page, size)
-	now := time.Now()
-	s.itemsMu.Lock()
-	if hit, ok := s.items[ck]; ok && now.Sub(hit.t) < 120*time.Second {
-		payload := hit.payload
-		s.itemsMu.Unlock()
+	if payload, ok := s.itemsC.Get(ck); ok {
 		return 200, rawJSON(payload)
 	}
-	s.itemsMu.Unlock()
 	if !s.embyDBOk() {
 		return 200, map[string]any{"total": 0, "page": page, "size": size, "items": []any{}, "sid": "",
 			"error": "未配置 Emby 数据库（library.db）"}
@@ -807,23 +797,7 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 		})
 	}
 	payload := jsonBytes(map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": s.embyServerID()})
-	s.itemsMu.Lock()
-	s.items[ck] = &itemsCacheEntry{t: time.Now(), payload: payload}
-	if len(s.items) > 300 {
-		type kv struct {
-			k string
-			t time.Time
-		}
-		all := make([]kv, 0, len(s.items))
-		for k, e := range s.items {
-			all = append(all, kv{k, e.t})
-		}
-		sort.Slice(all, func(i, j int) bool { return all[i].t.Before(all[j].t) })
-		for i := 0; i < len(all) && i < 100; i++ {
-			delete(s.items, all[i].k)
-		}
-	}
-	s.itemsMu.Unlock()
+	s.itemsC.Put(ck, payload)
 	return 200, rawJSON(payload)
 }
 

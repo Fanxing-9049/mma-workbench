@@ -118,8 +118,7 @@ type Server struct {
 
 	homeC homeCache
 
-	itemsMu sync.Mutex
-	items   map[string]*itemsCacheEntry
+	itemsC itemsCache
 
 	embyCache embyListCache
 
@@ -209,7 +208,6 @@ func New(cfg Config) *Server {
 		prog:         &progressStore{path: cfg.ProgressFile},
 		feat:         Features{Source: "auto", Detected: map[string]bool{}},
 		dbs:          map[string]*sql.DB{},
-		items:        map[string]*itemsCacheEntry{},
 		verMap:       map[string]*verCacheEntry{},
 		libScan:      map[string]*scanEntry{},
 		cdnLoc:       map[string]*cdnEntry{},
