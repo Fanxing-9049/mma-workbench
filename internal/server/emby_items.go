@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 )
 
 func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent string) {
@@ -160,31 +159,17 @@ func (s *Server) embyQueryRowsN(r *http.Request, libName, term, only, order stri
 	}
 	cacheKey := fmt.Sprintf("%s|%s|%s|%s|%s|%d", s.reqUserKey(r), libName, term, only, order, sqlLimit)
 	for {
-		s.embyCacheMu.Lock()
-		if e, ok := s.embyCache[cacheKey]; ok && time.Since(e.at) < 60*time.Second {
-			rows := e.rows
-			s.embyCacheMu.Unlock()
+		if rows, ok := s.embyCache.Get(cacheKey); ok {
 			return rows
 		}
 		// Single-flight: if another request is already running this exact
 		// query, wait for it instead of launching a duplicate full scan.
-		if ch, ok := s.embyInflight[cacheKey]; ok {
-			s.embyCacheMu.Unlock()
+		if ch, ok := s.embyCache.WaitInflight(cacheKey); ok {
 			<-ch
 			continue
 		}
-		if s.embyInflight == nil {
-			s.embyInflight = map[string]chan struct{}{}
-		}
-		done := make(chan struct{})
-		s.embyInflight[cacheKey] = done
-		s.embyCacheMu.Unlock()
-		defer func() {
-			s.embyCacheMu.Lock()
-			delete(s.embyInflight, cacheKey)
-			s.embyCacheMu.Unlock()
-			close(done)
-		}()
+		done := s.embyCache.StartInflight(cacheKey)
+		defer s.embyCache.EndInflight(cacheKey, done)
 		break
 	}
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
@@ -223,15 +208,7 @@ func (s *Server) embyQueryRowsN(r *http.Request, libName, term, only, order stri
 		args = append(args, sqlLimit)
 	}
 	rows := c.queryMaps(q, args...)
-	s.embyCacheMu.Lock()
-	if s.embyCache == nil {
-		s.embyCache = map[string]*embyListCacheEntry{}
-	}
-	if len(s.embyCache) > 20 {
-		s.embyCache = map[string]*embyListCacheEntry{}
-	}
-	s.embyCache[cacheKey] = &embyListCacheEntry{at: time.Now(), rows: rows}
-	s.embyCacheMu.Unlock()
+	s.embyCache.Put(cacheKey, rows)
 	return rows
 }
 

@@ -361,3 +361,11 @@ web/
   - `emby_sessions.go`：Session 进度上报、TrackSession、Sessions/最新/续播/NextUp、用户条目动作、收藏。
 - 函数集合与拆分前逐一比对一致（diff 为空）；各文件 import 按实际使用重算。
 - 全量测试通过（server 78.4s），`go vet` 干净。
+
+
+## 27. 阶段 2 第二十批：Emby 列表缓存收进 `embyListCache`
+
+- 新增 `internal/server/emby_cache.go`：`embyListCache`（零值可用）持有原 `Server` 上的 `embyCacheMu`/`embyCache`/`libTypes`/`libTypesAt`/`embyInflight`，方法 `Get`/`Put`（60s TTL，超 20 条清空）/`WaitInflight`/`StartInflight`/`EndInflight`/`CachedLibTypes`/`SetLibTypes`（5 分钟）；`embyListCacheEntry` 一并移入。
+- `Server` 五个字段 → 一个值字段 `embyCache embyListCache`；`embyQueryRowsN` 单飞去重逻辑改用方法（`defer EndInflight` 时机不变）；`embyLibCollectionType` 用 `CachedLibTypes`/`SetLibTypes`。
+- 新增 `emby_cache_test.go`：Put/Get/容量清空、单飞通道关闭与清理、libTypes 新鲜/过期。
+- 全量测试通过（server 93.3s），`go vet` 干净。

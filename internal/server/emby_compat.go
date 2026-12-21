@@ -14,11 +14,6 @@ import (
 
 const embyCompatVersion = "4.8.11.0"
 
-type embyListCacheEntry struct {
-	at   time.Time
-	rows []map[string]any
-}
-
 // normalizeEmbyPath strips /emby prefixes and reports whether the request is
 // an Emby compatibility path (either /emby/... or a root-level Emby route).
 
@@ -472,16 +467,12 @@ func (s *Server) embyViews(w http.ResponseWriter, r *http.Request) {
 // previously every /Views call ran one heavy aggregate per library.
 
 func (s *Server) embyLibCollectionType(name string) string {
-	s.embyCacheMu.Lock()
-	if s.libTypes != nil && time.Since(s.libTypesAt) < 5*time.Minute {
-		m := s.libTypes
-		s.embyCacheMu.Unlock()
+	if m, ok := s.embyCache.CachedLibTypes(); ok {
 		if t, ok := m[name]; ok {
 			return t
 		}
 		return "movies"
 	}
-	s.embyCacheMu.Unlock()
 	m := map[string]string{}
 	rows := s.catQueryMaps(`select l.name as name,
 		coalesce(sum(case when coalesce(m.ec,0)>0 then 1 else 0 end),0) as sc,
@@ -499,10 +490,7 @@ func (s *Server) embyLibCollectionType(name string) string {
 		}
 		m[mapStr(row, "name")] = t
 	}
-	s.embyCacheMu.Lock()
-	s.libTypes = m
-	s.libTypesAt = time.Now()
-	s.embyCacheMu.Unlock()
+	s.embyCache.SetLibTypes(m)
 	if t, ok := m[name]; ok {
 		return t
 	}
