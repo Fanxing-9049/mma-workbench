@@ -2,6 +2,20 @@
 
 版本号规则：`V<主>.<次>.<补>`，补位只允许 1–9 一位数字；补位满 9 后进位（如 `V1.02.9` → `V1.03.0`）。
 
+## V1.02.6 — 2026-12-22
+
+前端横向海报自动识别 + 重构阶段 2 收口。
+
+### 前端
+- 海报卡片自动识别横向封面：图片加载后按 `naturalWidth / naturalHeight >= 1.15` 给卡片加 `landscape` 类（`web/viewer/src/posterorient.ts`，捕获阶段监听 `load`，覆盖懒加载与重渲染）
+- 横向卡片在网格里跨两列、封面切 16:9 并居中偏上裁切（`.lgrid .lcard.landscape`、`.rimg` 规则），洋马库这类横向海报不再被裁成竖卡
+- 首页横滑 rail 的 `.rpost.landscape` 沿用原 352px 宽规则
+
+### 重构阶段 2（内部结构，对外 API 不变）
+- 拆出 `internal/mdc`、`internal/notify`、`internal/userdata` 包；server 侧保留薄转发/别名
+- 路由改分发表（GET 两段 + POST 表），`routes.go` 与 `emby_compat.go` 按领域拆分文件
+- 缓存/锁收拢为结构体：`embyListCache`、`homeCache`、`embySessionStore`、`itemsC`、`versionCache`/`scanCache`/`cdnCache`、`overviewCache`/`mdcDirsCache`/`mdcItemCache`/`strmIndexCache`/`folderStrmCache`（零值可用、方法封装锁）
+
 ## V1.02.5 — 2026-12-21
 
 阶段 4：大库扫描 / watcher / 播放器体验。
