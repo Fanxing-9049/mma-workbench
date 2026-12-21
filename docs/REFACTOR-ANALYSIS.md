@@ -338,3 +338,13 @@ web/
   - `routes_post.go`：`handleLibsPost`/`handleFeaturesPost`/`parseIDList`/`handleAction`/`handleEmbyAction`/`handleEmbyProgress`。
 - 函数集合与拆分前逐一比对一致（`git show HEAD:... | grep '^func '` diff 为空）。
 - 全量测试通过（server 76.4s），`go vet` 干净。
+
+
+## 25. 阶段 2 第十八批：GET/POST 路由改分发表
+
+- `handleGet`：两个 `switch u` 改为包级分发表
+  - `getRoutesEarly`（42 组键 / 75 路径，含别名）与 `getRoutesMain`（29 组，`default` 404 保留在函数尾部）。
+  - 前缀路由（`/assets/`、`/admin/assets/`、`/api/admin/`）、`mdcOnlyRoutes` 门禁与 `default: 404` 位置语义不变；每个 case 体原样包进 `func(*Server, http.ResponseWriter, *http.Request, url.Values)` 闭包。
+- `handlePost`：改为 `postRoutes` 表（19 条，方法表达式 `(*Server).handleX`）；`/api/admin/` 前缀与 `/api/action` 的 mdc 409 门禁保留在查表前。
+- 路由键与原 `case` 逐一比对一致（GET 75/75、POST 19/19，无增减）。
+- 全量测试通过（server 51.1s），`go vet` 干净。

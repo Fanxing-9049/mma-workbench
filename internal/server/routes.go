@@ -129,76 +129,92 @@ func parseJSONBody(b []byte) (map[string]any, bool) {
 	return m, true
 }
 
-// ---- GET routes ----
-
-func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
-	u := r.URL.Path
-	q := r.URL.Query()
-	if strings.HasPrefix(u, "/assets/") {
-		s.serveDist(w, r, "viewer", strings.TrimPrefix(u, "/"))
-		return
-	}
-	if strings.HasPrefix(u, "/admin/assets/") {
-		s.serveDist(w, r, "admin", strings.TrimPrefix(u, "/admin/"))
-		return
-	}
-	if strings.HasPrefix(u, "/api/admin/") {
-		s.handleAdmin(w, r)
-		return
-	}
-	switch u {
-	case "/", "/index.html":
+var getRoutesEarly = map[string]func(*Server, http.ResponseWriter, *http.Request, url.Values){
+	"/": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveViewer(w, r)
 		return
-	case "/admin", "/admin.html", "/admin/":
+	},
+	"/index.html": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.serveViewer(w, r)
+		return
+	},
+	"/admin": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAdmin(w, r)
 		return
-	case "/healthz":
+	},
+	"/admin.html": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.serveAdmin(w, r)
+		return
+	},
+	"/admin/": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.serveAdmin(w, r)
+		return
+	},
+	"/healthz": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		return
-	case "/sw.js":
+	},
+	"/sw.js": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "sw.js")
 		return
-	case "/manifest.webmanifest":
+	},
+	"/manifest.webmanifest": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "manifest.webmanifest")
 		return
-	case "/icon-192.png":
+	},
+	"/icon-192.png": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "icon-192.png")
 		return
-	case "/icon-512.png":
+	},
+	"/icon-512.png": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "icon-512.png")
 		return
-	case "/apple-touch-icon.png":
+	},
+	"/apple-touch-icon.png": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "apple-touch-icon.png")
 		return
-	case "/api/me":
+	},
+	"/api/me": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleMe(w, r)
 		return
-	case "/api/logout":
+	},
+	"/api/logout": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleLogout(w, r)
 		return
-	case "/api/events":
+	},
+	"/api/events": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleEvents(w, r)
 		return
-	case "/api/catalog/status":
+	},
+	"/api/catalog/status": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogStatus(w, r)
 		return
-	case "/api/catalog/watch/status":
+	},
+	"/api/catalog/watch/status": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogWatchStatus(w, r)
 		return
-	case "/api/catalog/watch":
+	},
+	"/api/catalog/watch": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogWatch(w, r)
 		return
-	case "/api/catalog/rescan":
+	},
+	"/api/catalog/rescan": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogRescan(w, r)
 		return
-	case "/api/catalog/items":
+	},
+	"/api/catalog/items": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogItems(w, r)
 		return
-	case "/api/catalog/subtitle", "/api/subtitle":
+	},
+	"/api/catalog/subtitle": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogSubtitle(w, r)
 		return
-	case "/api/favorites":
+	},
+	"/api/subtitle": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleCatalogSubtitle(w, r)
+		return
+	},
+	"/api/favorites": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"total": 0, "page": 1, "size": 60, "items": []any{}, "sid": ""})
 			return
@@ -207,85 +223,112 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		size := parseLimit(q.Get("size"), 60)
 		writeJSON(w, 200, s.catalogFavorites(page, size, strings.TrimSpace(q.Get("q")), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
-	case "/api/play/history":
+	},
+	"/api/play/history": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "total": 0, "today": 0})
 			return
 		}
 		writeJSON(w, 200, s.catalogPlayHistory(parseLimit(q.Get("limit"), 50), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
-	case "/api/home/continue":
+	},
+	"/api/home/continue": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
 			return
 		}
 		writeJSON(w, 200, s.catalogHomeContinue(parseLimit(q.Get("limit"), 20), s.reqUserKey(r), s.allowedLibraries(r)))
 		return
-	case "/api/home/hero":
+	},
+	"/api/home/hero": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() == nil {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "sid": ""})
 			return
 		}
 		writeJSON(w, 200, s.catalogHomeHero(parseLimit(q.Get("limit"), 8), s.allowedLibraries(r)))
 		return
-	case "/api/stream":
+	},
+	"/api/stream": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogStream(w, r)
 		return
-	case "/api/transcode":
+	},
+	"/api/transcode": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleTranscode(w, r)
 		return
-	case "/api/emby/shots":
+	},
+	"/api/emby/shots": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogShots(w, r)
 		return
-	case "/api/emby/shot":
+	},
+	"/api/emby/shot": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogShot(w, r)
 		return
-	case "/api/emby/actor":
+	},
+	"/api/emby/actor": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogActor(w, r)
 		return
-	case "/api/system-config":
+	},
+	"/api/system-config": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleSystemConfig(w, r)
 		return
-	case "/api/notifications":
+	},
+	"/api/notifications": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleNotifications(w, r)
 		return
-	case "/api/notify/log":
+	},
+	"/api/notify/log": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleNotifyLog(w, r)
 		return
-	case "/api/webhook/events":
+	},
+	"/api/webhook/events": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleWebhookEvents(w, r)
 		return
-	case "/api/webhook/log":
+	},
+	"/api/webhook/log": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleWebhookLog(w, r)
 		return
-	case "/api/webhook/inbound":
+	},
+	"/api/webhook/inbound": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleWebhookInbound(w, r)
 		return
-	case "/api/disks":
+	},
+	"/api/disks": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, map[string]any{"disks": s.disksInfo()})
 		return
-	case "/api/gaps/stats":
+	},
+	"/api/gaps/stats": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleGapStats(w, r)
 		return
-	case "/api/gaps/items":
+	},
+	"/api/gaps/items": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleGapItems(w, r)
 		return
-	case "/api/gaps/batch/status":
+	},
+	"/api/gaps/batch/status": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleGapBatchStatus(w, r)
 		return
-	case "/api/mdc/job":
+	},
+	"/api/mdc/job": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleMdcJob(w, r)
 		return
-	case "/api/capabilities", "/api/features":
+	},
+	"/api/capabilities": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, s.featuresInfo())
 		return
-	case "/api/libs":
+	},
+	"/api/features": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		writeJSON(w, 200, s.featuresInfo())
+		return
+	},
+	"/api/libs": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, map[string]any{"libraries": s.filteredLibraries(r)})
 		return
-	case "/api/fs/list":
+	},
+	"/api/fs/list": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, s.fsBrowse(firstOr(q, "root", "/")))
 		return
-	case "/api/lib/poster":
+	},
+	"/api/lib/poster": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
 			return
 		}
@@ -296,50 +339,60 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 		writeBytes(w, 200, b, "image/jpeg")
 		return
-	case "/api/home/lib_latest":
+	},
+	"/api/home/lib_latest": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() != nil {
 			writeJSON(w, 200, s.catalogHomeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18), s.allowedLibraries(r)))
 			return
 		}
 		writeJSON(w, 200, s.homeLibLatest(q.Get("lib"), parseLimit(q.Get("limit"), 18)))
 		return
-	}
-	if !s.mdcEnabled() && mdcOnlyRoutes[u] {
-		writeJSON(w, 404, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
-		return
-	}
-	switch u {
-	case "/api/stats":
+	},
+}
+
+var getRoutesMain = map[string]func(*Server, http.ResponseWriter, *http.Request, url.Values){
+	"/api/stats": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, s.getStats())
-	case "/api/tasks":
+	},
+	"/api/tasks": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleTasks(w, r)
-	case "/api/ids":
+	},
+	"/api/ids": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleIDs(w, r)
-	case "/api/overview":
+	},
+	"/api/overview": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleOverview(w, r)
-	case "/api/actresses":
+	},
+	"/api/actresses": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleActresses(w, r)
-	case "/api/logs":
+	},
+	"/api/logs": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleLogs(w, r)
-	case "/api/config":
+	},
+	"/api/config": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleConfig(w, r)
-	case "/api/avatar":
+	},
+	"/api/avatar": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleAvatar(w, r)
-	case "/img":
+	},
+	"/img": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleImg(w, r)
-	case "/api/home/mdc_latest":
+	},
+	"/api/home/mdc_latest": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if !s.mdcEnabled() {
 			writeJSON(w, 200, map[string]any{"items": []any{}, "ts": unixFloat(time.Now()), "disabled": true})
 			return
 		}
 		writeJSON(w, 200, s.homeMdcLatest(parseLimit(q.Get("limit"), 18)))
-	case "/api/home/latest":
+	},
+	"/api/home/latest": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.catUsable() != nil {
 			writeJSON(w, 200, s.catalogHomeLatest(parseLimit(q.Get("limit"), 24), s.allowedLibraries(r)))
 			return
 		}
 		writeJSON(w, 200, s.homeLatest(parseLimit(q.Get("limit"), 24)))
-	case "/api/mdc/task":
+	},
+	"/api/mdc/task": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		tid := q.Get("id")
 		if !digitIDRe.MatchString(tid) {
 			writeErr(w, 400, "bad id")
@@ -355,11 +408,14 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, v)
-	case "/static/artplayer.js":
+	},
+	"/static/artplayer.js": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "artplayer.js")
-	case "/static/dplayer.js":
+	},
+	"/static/dplayer.js": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.serveAsset(w, r, "dplayer.js")
-	case "/api/emby/playlist":
+	},
+	"/api/emby/playlist": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -377,7 +433,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, s.embyPlaylist(iid))
-	case "/api/emby/play":
+	},
+	"/api/emby/play": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -405,7 +462,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, d)
-	case "/api/emby/detail":
+	},
+	"/api/emby/detail": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -426,7 +484,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, d)
-	case "/api/emby/image":
+	},
+	"/api/emby/image": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -453,11 +512,14 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeBytes(w, 200, b, "image/jpeg")
-	case "/api/local/stream":
+	},
+	"/api/local/stream": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleLocalStream(w, r)
-	case "/api/emby/media":
+	},
+	"/api/emby/media": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleEmbyMedia(w, r)
-	case "/api/emby/stream":
+	},
+	"/api/emby/stream": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -472,9 +534,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Location", loc)
 		w.Header().Set("Content-Length", "0")
 		w.WriteHeader(302)
-	case "/api/emby/overview":
+	},
+	"/api/emby/overview": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		writeJSON(w, 200, s.embyOverview(q.Get("force") == "1"))
-	case "/api/lib/play":
+	},
+	"/api/lib/play": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.denyLibraryAccess(w, r, q.Get("lib"), true) {
 			return
 		}
@@ -484,7 +548,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, d)
-	case "/api/lib/detail":
+	},
+	"/api/lib/detail": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
 			return
 		}
@@ -494,7 +559,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, d)
-	case "/api/lib/file":
+	},
+	"/api/lib/file": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		if s.denyLibraryAccess(w, r, q.Get("lib"), false) {
 			return
 		}
@@ -508,7 +574,8 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			ct = "image/jpeg"
 		}
 		writeBytes(w, 200, b, ct)
-	case "/api/lib/items":
+	},
+	"/api/lib/items": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		lib := strings.TrimSpace(q.Get("lib"))
 		if s.denyLibraryAccess(w, r, lib, false) {
 			return
@@ -521,10 +588,12 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, 200, d)
-	case "/api/emby/items":
+	},
+	"/api/emby/items": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		status, payload := s.embyItems(q, s.allowedLibraries(r))
 		writeAny(w, status, payload)
-	case "/api/emby/poster":
+	},
+	"/api/emby/poster": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		iid := q.Get("id")
 		if !hexIDRe.MatchString(iid) {
 			writeErr(w, 400, "bad id")
@@ -547,9 +616,63 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeBytes(w, 200, b, "image/jpeg")
-	default:
-		writeErr(w, 404, "not found")
+	},
+}
+
+// ---- GET routes ----
+
+func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
+	u := r.URL.Path
+	q := r.URL.Query()
+	if strings.HasPrefix(u, "/assets/") {
+		s.serveDist(w, r, "viewer", strings.TrimPrefix(u, "/"))
+		return
 	}
+	if strings.HasPrefix(u, "/admin/assets/") {
+		s.serveDist(w, r, "admin", strings.TrimPrefix(u, "/admin/"))
+		return
+	}
+	if strings.HasPrefix(u, "/api/admin/") {
+		s.handleAdmin(w, r)
+		return
+	}
+	if h, ok := getRoutesEarly[u]; ok {
+		h(s, w, r, q)
+		return
+	}
+
+	if !s.mdcEnabled() && mdcOnlyRoutes[u] {
+		writeJSON(w, 404, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
+		return
+	}
+	if h, ok := getRoutesMain[u]; ok {
+		h(s, w, r, q)
+		return
+	}
+	writeErr(w, 404, "not found")
+
+}
+
+var postRoutes = map[string]func(*Server, http.ResponseWriter, *http.Request){
+	"/api/login":              (*Server).handleLogin,
+	"/api/logout":             (*Server).handleLogout,
+	"/api/me/password":        (*Server).handleChangePW,
+	"/api/libs":               (*Server).handleLibsPost,
+	"/api/features":           (*Server).handleFeaturesPost,
+	"/api/action":             (*Server).handleAction,
+	"/api/emby/action":        (*Server).handleEmbyAction,
+	"/api/emby/progress":      (*Server).handleEmbyProgress,
+	"/api/catalog/rescan":     (*Server).handleCatalogRescan,
+	"/api/catalog/watch":      (*Server).handleCatalogWatch,
+	"/api/system-config":      (*Server).handleSystemConfig,
+	"/api/libs/reorder":       (*Server).handleLibsReorder,
+	"/api/notify/test":        (*Server).handleNotifyTest,
+	"/api/webhook/test":       (*Server).handleWebhookTest,
+	"/api/webhook/retry":      (*Server).handleWebhookRetry,
+	"/api/webhook/inbound":    (*Server).handleWebhookInbound,
+	"/api/notify/import-emby": (*Server).handleNotifyImportEmby,
+	"/api/notifications":      (*Server).handleNotifications,
+	"/api/gaps/batch/restart": (*Server).handleGapBatchRestart,
 }
 
 func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
@@ -557,50 +680,13 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		s.handleAdmin(w, r)
 		return
 	}
-	switch r.URL.Path {
-	case "/api/login":
-		s.handleLogin(w, r)
-	case "/api/logout":
-		s.handleLogout(w, r)
-	case "/api/me/password":
-		s.handleChangePW(w, r)
-	case "/api/libs":
-		s.handleLibsPost(w, r)
-	case "/api/features":
-		s.handleFeaturesPost(w, r)
-	case "/api/action":
-		if !s.mdcEnabled() {
-			writeJSON(w, 409, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
-			return
-		}
-		s.handleAction(w, r)
-	case "/api/emby/action":
-		s.handleEmbyAction(w, r)
-	case "/api/emby/progress":
-		s.handleEmbyProgress(w, r)
-	case "/api/catalog/rescan":
-		s.handleCatalogRescan(w, r)
-	case "/api/catalog/watch":
-		s.handleCatalogWatch(w, r)
-	case "/api/system-config":
-		s.handleSystemConfig(w, r)
-	case "/api/libs/reorder":
-		s.handleLibsReorder(w, r)
-	case "/api/notify/test":
-		s.handleNotifyTest(w, r)
-	case "/api/webhook/test":
-		s.handleWebhookTest(w, r)
-	case "/api/webhook/retry":
-		s.handleWebhookRetry(w, r)
-	case "/api/webhook/inbound":
-		s.handleWebhookInbound(w, r)
-	case "/api/notify/import-emby":
-		s.handleNotifyImportEmby(w, r)
-	case "/api/notifications":
-		s.handleNotifications(w, r)
-	case "/api/gaps/batch/restart":
-		s.handleGapBatchRestart(w, r)
-	default:
-		writeErr(w, 404, "not found")
+	if r.URL.Path == "/api/action" && !s.mdcEnabled() {
+		writeJSON(w, 409, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
+		return
 	}
+	if h, ok := postRoutes[r.URL.Path]; ok {
+		h(s, w, r)
+		return
+	}
+	writeErr(w, 404, "not found")
 }
