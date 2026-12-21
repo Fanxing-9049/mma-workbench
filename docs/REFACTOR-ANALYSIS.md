@@ -348,3 +348,16 @@ web/
 - `handlePost`：改为 `postRoutes` 表（19 条，方法表达式 `(*Server).handleX`）；`/api/admin/` 前缀与 `/api/action` 的 mdc 409 门禁保留在查表前。
 - 路由键与原 `case` 逐一比对一致（GET 75/75、POST 19/19，无增减）。
 - 全量测试通过（server 51.1s），`go vet` 干净。
+
+
+## 26. 阶段 2 第十九批：`emby_compat.go` 按职责拆文件
+
+- `emby_compat.go`（2948 行，100 个顶层块）纯移动拆为六个文件：
+  - `emby_compat.go`：常量、缓存项类型、路径规范化、CORS、`handleEmbyCompat` 分发、鉴权、users、views、库名映射。
+  - `emby_dto.go`：分页/类型判定、系列分组、日期、imageTag、Series/Season/Movie/Episode DTO、用户数据合并。
+  - `emby_items.go`：列表/查询/系列/季/集/详情/图片/集文件枚举。
+  - `emby_playback.go`：DeviceProfile 解析、PlaybackInfo、MediaSources、stream/transcode。
+  - `emby_hls.go`：HLS 分片计算、会话管理、播放列表与分片输出。
+  - `emby_sessions.go`：Session 进度上报、TrackSession、Sessions/最新/续播/NextUp、用户条目动作、收藏。
+- 函数集合与拆分前逐一比对一致（diff 为空）；各文件 import 按实际使用重算。
+- 全量测试通过（server 78.4s），`go vet` 干净。
