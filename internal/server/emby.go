@@ -1143,9 +1143,7 @@ func (s *Server) homeLibLatest(libname string, limit int) map[string]any {
 	if lib.Source != "emby" {
 		return s.scanFolderLibrary(*lib, limit)
 	}
-	s.homeLibMu.Lock()
-	hit := s.homeLib[libname]
-	s.homeLibMu.Unlock()
+	hit := s.homeC.Lib(libname)
 	if hit != nil && time.Since(hit.t) < 60*time.Second {
 		items := hit.items
 		if len(items) > limit {
@@ -1185,9 +1183,7 @@ func (s *Server) homeLibLatest(libname string, limit int) map[string]any {
 		}
 	}
 	now := time.Now()
-	s.homeLibMu.Lock()
-	s.homeLib[libname] = &homeLibCache{t: now, items: items}
-	s.homeLibMu.Unlock()
+	s.homeC.SetLib(libname, &homeLibCache{t: now, items: items})
 	out := items
 	if len(out) > limit {
 		out = out[:limit]
@@ -1201,9 +1197,7 @@ func (s *Server) homeLatest(limit int) map[string]any {
 		limit = 24
 	}
 	limit = clampInt(limit, 4, 40)
-	s.homeLatestMu.Lock()
-	v := s.homeLatestV
-	s.homeLatestMu.Unlock()
+	v := s.homeC.Latest()
 	if v != nil && time.Since(v.at) < 60*time.Second {
 		items := v.items
 		if len(items) > limit {
@@ -1251,9 +1245,7 @@ func (s *Server) homeLatest(limit int) map[string]any {
 	now := time.Now()
 	sid := s.embyServerID()
 	full := &homeLatestCache{at: now, ts: unixFloat(now), sid: sid, items: items}
-	s.homeLatestMu.Lock()
-	s.homeLatestV = full
-	s.homeLatestMu.Unlock()
+	s.homeC.SetLatest(full)
 	out := items
 	if len(out) > limit {
 		out = out[:limit]
@@ -1267,9 +1259,7 @@ func (s *Server) homeMdcLatest(limit int) map[string]any {
 		limit = 18
 	}
 	limit = clampInt(limit, 4, 30)
-	s.homeMdcMu.Lock()
-	v := s.homeMdcV
-	s.homeMdcMu.Unlock()
+	v := s.homeC.Mdc()
 	if v != nil && time.Since(v.at) < 60*time.Second {
 		items := v.items
 		if len(items) > limit {
@@ -1318,9 +1308,7 @@ func (s *Server) homeMdcLatest(limit int) map[string]any {
 	}
 	now := time.Now()
 	full := &homeMdcCache{at: now, ts: unixFloat(now), items: items}
-	s.homeMdcMu.Lock()
-	s.homeMdcV = full
-	s.homeMdcMu.Unlock()
+	s.homeC.SetMdc(full)
 	out := items
 	if len(out) > limit {
 		out = out[:limit]

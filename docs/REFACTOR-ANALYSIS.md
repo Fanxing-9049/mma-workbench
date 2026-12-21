@@ -369,3 +369,11 @@ web/
 - `Server` 五个字段 → 一个值字段 `embyCache embyListCache`；`embyQueryRowsN` 单飞去重逻辑改用方法（`defer EndInflight` 时机不变）；`embyLibCollectionType` 用 `CachedLibTypes`/`SetLibTypes`。
 - 新增 `emby_cache_test.go`：Put/Get/容量清空、单飞通道关闭与清理、libTypes 新鲜/过期。
 - 全量测试通过（server 93.3s），`go vet` 干净。
+
+
+## 28. 阶段 2 第二十一批：首页缓存收进 `homeCache`
+
+- 新增 `internal/server/home_cache.go`：`homeCache`（零值可用）持有原 `Server` 上的 `homeLatestMu/homeLatestV`、`homeLibMu/homeLib`、`homeMdcMu/homeMdcV`，方法 `Latest`/`SetLatest`/`Lib`/`SetLib`/`Mdc`/`SetMdc`/`Clear`（`Clear` 只清 latest 与 lib，保留 mdc 缓存，与原 `homeCachesClear` 一致）。
+- `Server` 六个字段 → 一个值字段 `homeC`；`emby.go` 的 `homeLib`/`homeLatest`/`homeMdcLatest`、`catalog_media.go` 的 `homeCachesClear`、`routes_post.go` 的库更新后清缓存全部改用方法；`New()` 不再预建 `homeLib` map（`SetLib` 懒初始化）。
+- 新增 `home_cache_test.go`：零值读取、存取、Clear 语义（清 latest/lib 保留 mdc）、Clear 后写入。
+- 全量测试通过（server 73.7s），`go vet` 干净。

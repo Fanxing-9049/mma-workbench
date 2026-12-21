@@ -116,14 +116,7 @@ type Server struct {
 	embyUTokAt  time.Time
 	embyUTokSet bool
 
-	homeLatestMu sync.Mutex
-	homeLatestV  *homeLatestCache
-
-	homeLibMu sync.Mutex
-	homeLib   map[string]*homeLibCache
-
-	homeMdcMu sync.Mutex
-	homeMdcV  *homeMdcCache
+	homeC homeCache
 
 	itemsMu sync.Mutex
 	items   map[string]*itemsCacheEntry
@@ -217,7 +210,6 @@ func New(cfg Config) *Server {
 		prog:         &progressStore{path: cfg.ProgressFile},
 		feat:         Features{Source: "auto", Detected: map[string]bool{}},
 		dbs:          map[string]*sql.DB{},
-		homeLib:      map[string]*homeLibCache{},
 		items:        map[string]*itemsCacheEntry{},
 		verMap:       map[string]*verCacheEntry{},
 		libScan:      map[string]*scanEntry{},

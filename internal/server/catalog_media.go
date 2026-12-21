@@ -918,12 +918,7 @@ func (s *Server) catalogAction(pub, act string, fileID int64, userKey string) bo
 }
 
 func (s *Server) homeCachesClear() {
-	s.homeLatestMu.Lock()
-	s.homeLatestV = nil
-	s.homeLatestMu.Unlock()
-	s.homeLibMu.Lock()
-	s.homeLib = map[string]*homeLibCache{}
-	s.homeLibMu.Unlock()
+	s.homeC.Clear()
 }
 
 // ---- home / history / favorites ----

@@ -68,12 +68,7 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 	s.embyOVMu.Lock()
 	s.embyOVSet = false
 	s.embyOVMu.Unlock()
-	s.homeLatestMu.Lock()
-	s.homeLatestV = nil
-	s.homeLatestMu.Unlock()
-	s.homeLibMu.Lock()
-	s.homeLib = map[string]*homeLibCache{}
-	s.homeLibMu.Unlock()
+	s.homeC.Clear()
 	s.clearLibScan()
 	if c := s.cat; c != nil && c.enabled && c.db != nil {
 		oldBy := map[string]Library{}
