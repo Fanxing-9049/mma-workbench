@@ -4,6 +4,7 @@ import {
   seriesSeasonLabel, seriesBaseName, seriesThumb, seriesPct, seriesEpisodeCard,
 } from "./serieshelpers";
 import { seriesBindNav } from "./seriesnav";
+import { mountHero } from "./detailmedia";
 
 export function renderSeriesEpisode(d, groups, r, shots, rerender){
   const c = $("content");
@@ -18,7 +19,7 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
   const epPct = seriesPct(v);
   const epPlayLabel = (!v.played && epPct > 0) ? "▶ 继续播放 " + epPct + "%" : "▶ 播放";
   c.innerHTML = `<div class="se-wrap">
-    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+    <div class="se-hero"><div class="se-hero-imgs" id="seHero"></div>
       <div class="se-top"><button class="se-back" type="button" data-se-back-season="${Number(g.season)}" aria-label="返回季页">‹</button><span class="se-crumb">${esc(d.name || "")} / ${esc(seasonName)} / ${esc(v.label || "")}</span></div>
     </div>
     <div class="se-inner">
@@ -56,4 +57,5 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
     </div>
   </div>`;
   seriesBindNav(d, c, r, rerender);
+  mountHero(c.querySelector("#seHero"), d, shots, hero);
 }

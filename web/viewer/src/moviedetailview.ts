@@ -1,5 +1,6 @@
 // @ts-nocheck
 import { esc, fmtBytes } from "../../shared/src/index";
+import { shotGalleryHtml } from "./detailmedia";
 
   export function movieResText(v, epMode){
     if (!v) return "";
@@ -42,10 +43,10 @@ export function renderMovieView(d, id, shots, selIdx){
   const genres = uniq((d.genres || []).concat(d.tags || [])).filter(t => !skipTag.test(t) && t !== d.num && !(d.actors || []).includes(t) && !/^[A-Z]{2,6}$/.test(t)).slice(0, 16);
   const seriesChips = uniq([d.series, d.label || d.publisher || d.studio]).filter(Boolean);
   const actorHtml = (d.actors || []).map(n => `<button class="kb-actor" type="button" title="${esc(n)}"><span class="av">${esc((n || "?").slice(0, 1))}<img src="/api/emby/actor?name=${encodeURIComponent(n)}" alt="" loading="lazy" onerror="this.remove()"></span><span>${esc(n)}</span></button>`).join("");
-  const shotHtml = shots.map((x, i) => `<div class="kb-shot" data-src="${esc(x.url)}"><img alt="剧照 ${i + 1}" loading="lazy" src="${esc(x.url)}"></div>`).join("");
+  const shotHtml = shotGalleryHtml(shots);
   const html = `
     <div class="kb-wrap">
-      <div class="kb-art">${d.backdrop ? `<img src="${esc(d.backdrop)}" alt="">` : ""}</div>
+      <div class="kb-art" id="kbArt"></div>
       <button class="kb-back" id="kbBack" aria-label="返回">‹</button>
       <div class="kb-body">
         <img class="kb-poster" id="kbPoster" src="${esc(d.poster || "")}" alt="" title="点开看大图" onerror="this.style.visibility='hidden'">
@@ -63,7 +64,7 @@ export function renderMovieView(d, id, shots, selIdx){
           <h3>${epMode ? "剧集" : "版本"} · ${vs.length} ${epMode ? "集" : "个"}</h3>
           <div id="kbVers" class="kb-vers">${verHtml}</div>
           ${actorHtml ? `<h3>演员</h3><div class="kb-actors">${actorHtml}</div>` : ""}
-          ${shotHtml ? `<h3>剧照</h3><div class="kb-shots">${shotHtml}</div>` : ""}
+          ${shotHtml ? `<h3>剧照 · ${shots.length}</h3><div class="kb-shots">${shotHtml}</div>` : ""}
           ${genres.length ? `<h3>类型</h3><div class="kb-chips">${genres.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
           ${seriesChips.length ? `<h3>系列与厂牌</h3><div class="kb-chips">${seriesChips.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         </div>

@@ -6,6 +6,7 @@ import {
 } from "./serieshelpers";
 import { seriesBindActions } from "./seriesactions";
 import { seriesBindNav } from "./seriesnav";
+import { mountHero, adaptPoster, bindShotLightbox, shotGalleryHtml } from "./detailmedia";
 
 export function renderSeriesHome(d, groups, r, shots, rerender){
   const c = $("content");
@@ -32,7 +33,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
     </div>
   </div>` : "";
   c.innerHTML = `<div class="se-wrap">
-    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+    <div class="se-hero"><div class="se-hero-imgs" id="seHero"></div>
       <div class="se-top"><button class="se-back" type="button" data-se-back aria-label="返回">‹</button><span class="se-crumb">${esc(d.lib || "媒体库")} / ${esc(d.name || "")}</span></div>
     </div>
     <div class="se-inner">
@@ -56,6 +57,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
         <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + " 集未看" : "共 " + vs.length + " 集"}</small></h2>
         <div class="se-row">${row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>'}</div>
       </div>
+      ${shotGalleryHtml(shots) ? `<div class="se-section"><h2>剧照 <small>${shots.length} 张</small></h2><div class="kb-shots">${shotGalleryHtml(shots)}</div></div>` : ""}
       <div class="se-section">
         <h2>全部剧季 <small>共 ${groups.length} 季</small></h2>
         <div class="se-row">${groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">
@@ -68,4 +70,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
   </div>`;
   seriesBindActions(d, c, rerender);
   seriesBindNav(d, c, r, rerender);
+  mountHero(c.querySelector("#seHero"), d, shots, hero);
+  adaptPoster(c.querySelector(".se-poster"));
+  bindShotLightbox(c);
 }

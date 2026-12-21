@@ -382,6 +382,10 @@
   .dbody{display:flex;gap:18px;padding:16px}
   .dposterWrap{flex:none;width:180px}
   .dposterWrap img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:10px;display:block;background:var(--thumbbg)}
+  .dposterWrap.has-landscape-poster{width:320px}
+  .dposterWrap.has-landscape-poster img{aspect-ratio:16/10;object-position:center 25%}
+  .dshots{margin-top:14px}
+  .dshots h4{margin:14px 0 8px}
   .dacts{display:flex;flex-direction:column;gap:8px;margin-top:10px}
   .dacts .btn{text-align:center;text-decoration:none}
   .dinfo{flex:1;min-width:0}
@@ -398,7 +402,7 @@
   .dvfile{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
   .dvsize{color:var(--dim2);flex:none}
   .dpath{font-size:11.5px;color:var(--dim2);word-break:break-all;margin-top:10px}
-  @media(max-width:760px){ .dbody{flex-direction:column} .dposterWrap{width:120px} .dmeta{grid-template-columns:1fr} }
+  @media(max-width:760px){ .dbody{flex-direction:column} .dposterWrap{width:120px} .dposterWrap.has-landscape-poster{width:100%} .dmeta{grid-template-columns:1fr} }
   @media(max-width:860px){ .side{width:64px;padding:12px 6px} .brand>div:last-child,.sgroup,.sitem span{display:none} .sitem{justify-content:center} }
 
 
@@ -746,13 +750,20 @@
   @media(min-width:761px){
     body.pg-movie .side{position:fixed;top:0;left:0;right:0;padding:0 56px;background:linear-gradient(180deg,rgba(15,14,12,.82) 0%,rgba(15,14,12,.35) 55%,rgba(15,14,12,0) 100%);backdrop-filter:none;border-bottom:0;z-index:60}
   }
+  .bd-slide{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:60% 30%;opacity:0;transition:opacity .8s ease}
+  .bd-slide.on{opacity:1}
+  .bd-dots{position:absolute;right:18px;bottom:16px;z-index:3;display:flex;gap:6px}
+  .bd-dots span{width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.35);transition:background .3s}
+  .bd-dots span.on{background:#fff}
   .kb-wrap{position:relative;padding-bottom:80px}
   .kb-art{position:relative;height:56vh;min-height:300px;overflow:hidden;background:#1c1a17}
   .kb-art img{display:block;width:100%;height:100%;object-fit:cover;object-position:60% 30%}
-  .kb-art:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0f0e0c 4%,rgba(15,14,12,.35) 60%,rgba(15,14,12,.6))}
+  .kb-art:after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(0deg,#0f0e0c 4%,rgba(15,14,12,.35) 60%,rgba(15,14,12,.6));pointer-events:none}
   .kb-back{position:fixed;top:84px;left:56px;z-index:10;width:36px;height:36px;border-radius:18px;background:rgba(15,14,12,.6);color:#eee7da;font-size:22px;line-height:1;border:0;cursor:pointer;padding:0;font-family:inherit}
   .kb-body{position:relative;z-index:2;margin-top:-200px;padding:0 56px;display:grid;grid-template-columns:240px minmax(0,760px);gap:40px}
   .kb-poster{width:240px;aspect-ratio:2/3;object-fit:cover;border-radius:6px;box-shadow:0 20px 40px rgba(0,0,0,.5);background:#24211d;cursor:zoom-in;display:block}
+  .kb-body.has-landscape-poster{grid-template-columns:minmax(0,440px) minmax(0,760px)}
+  .kb-poster.landscape{width:100%;aspect-ratio:16/10;object-position:center 25%}
   .kb-main{min-width:0}
   .kb-tag{display:inline-flex;align-items:stretch;background:#4c8dff;color:#fff;border-radius:2px;font-family:var(--tag,"DIN Condensed","Avenir Next Condensed","Arial Narrow","Roboto Condensed",sans-serif);font-weight:700;letter-spacing:.04em;line-height:1;font-size:28px;box-shadow:0 1px 0 rgba(0,0,0,.4);white-space:nowrap}
   .kb-tag b{display:flex;align-items:center;padding:calc(.34em - 1px) .45em calc(.34em + 1px);font-weight:700;line-height:1;text-box:trim-both cap alphabetic;position:relative;top:-1px}
@@ -817,8 +828,10 @@
   /* ---------- 剧集详情 / 季 / 单集（Emby 风格三层） ---------- */
   .se-wrap{position:relative;min-height:100vh;padding-bottom:80px}
   .se-hero{position:relative;height:60vh;min-height:340px;overflow:hidden;background:#141312}
-  .se-hero>img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 30%;filter:saturate(.9)}
-  .se-hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#0f0e0c 6%,rgba(15,14,12,.45) 55%,rgba(15,14,12,.7))}
+  .se-hero-imgs{position:absolute;inset:0;z-index:0}
+  .se-hero .bd-slide{object-position:50% 30%;filter:saturate(.9)}
+  .se-hero .bd-dots{top:84px;bottom:auto}
+  .se-hero:after{content:"";position:absolute;inset:0;z-index:1;background:linear-gradient(0deg,#0f0e0c 6%,rgba(15,14,12,.45) 55%,rgba(15,14,12,.7));pointer-events:none}
   .se-top{position:absolute;z-index:4;left:0;right:0;top:0;padding:84px 56px 0;display:flex;align-items:center;gap:12px}
   .se-back{width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(15,14,12,.55);color:#eee7da;font-size:24px;line-height:1;cursor:pointer;font-family:inherit;padding:0;flex:none}
   .se-back:hover{background:rgba(76,141,255,.8);border-color:transparent}
@@ -826,6 +839,8 @@
   .se-inner{position:relative;z-index:2;margin-top:-230px;padding:0 56px}
   .se-main{display:grid;grid-template-columns:230px minmax(0,1fr);gap:34px;align-items:end}
   .se-poster{width:230px;aspect-ratio:2/3;object-fit:cover;border-radius:8px;box-shadow:0 18px 44px rgba(0,0,0,.6);background:#24211d;display:block}
+  .se-main.has-landscape-poster{grid-template-columns:minmax(0,440px) minmax(0,1fr)}
+  .se-poster.landscape{width:100%;aspect-ratio:16/10;object-position:center 25%}
   .se-info{min-width:0;padding-bottom:8px}
   .se-kicker{display:inline-block;font-size:11px;letter-spacing:1.6px;color:#7fb0ff;font-weight:700;text-transform:uppercase;margin-bottom:8px}
   .se-info h1{font-family:var(--title,Georgia,"Songti SC","Noto Serif SC",serif);font-size:clamp(26px,3.4vw,46px);line-height:1.2;margin:0 0 10px;color:#f3eee5;font-weight:700;overflow-wrap:anywhere}

@@ -141,6 +141,10 @@ type Server struct {
 	transcodeMu  sync.Mutex
 	transcodeSem chan struct{}
 
+	// shotGenSem bounds background still-frame extraction for detail shots.
+	shotGenMu  sync.Mutex
+	shotGenSem chan struct{}
+
 	// webhook worker state (see webhook.go).
 	webhookOnce sync.Once
 	webhookQ    chan webhookEvent

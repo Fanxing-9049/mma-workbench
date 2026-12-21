@@ -1,6 +1,7 @@
 // @ts-nocheck
 import { $, esc, fmtBytes, api } from "../../shared/src/index";
 import { fillDetailCommon } from "./detailcommon";
+import { adaptPoster, bindShotLightbox, shotGalleryHtml } from "./detailmedia";
 
 /* ---------- 详情页（Emby 风格，多版本） ---------- */
 let DETAIL = null;
@@ -30,6 +31,7 @@ export async function openDetail(id){
   $("dtitle").textContent = "加载中…"; $("dsub").textContent = "";
   $("dmeta").innerHTML = ""; $("dtags").innerHTML = ""; $("dplot").textContent = "";
   $("dvers").innerHTML = ""; $("dpath").textContent = "";
+  const dsh = $("dshots"); if (dsh) dsh.innerHTML = "";
   $("dposter").removeAttribute("src"); $("dback").style.display = "none"; $("dback").removeAttribute("src");
   $("dplay").disabled = true;
   $("demby").style.display = "";
@@ -41,6 +43,21 @@ export async function openDetail(id){
     $("dsub").textContent = [d.lib, d.year, d.premiere].filter(Boolean).join(" · ");
     if (d.backdrop){ $("dback").src = d.backdrop; $("dback").style.display = ""; }
     $("dposter").src = d.poster;
+    adaptPoster($("dposter"));
+    try {
+      const sh = await api("/api/emby/shots?id=" + encodeURIComponent(id));
+      const shots = (sh && sh.items) || [];
+      let box = $("dshots");
+      if (!box){
+        box = document.createElement("div");
+        box.id = "dshots";
+        box.className = "dshots";
+        $("dvers").parentNode.insertBefore(box, $("dvers").nextSibling);
+      }
+      box.innerHTML = shots.length ? `<h4>剧照 · ${shots.length}</h4><div class="kb-shots">${shotGalleryHtml(shots)}</div>` : "";
+      bindShotLightbox(box);
+    } catch(e){}
+
     const meta = [];
     if (d.num) meta.push(["番号", d.num]);
     if (d.studio) meta.push(["片商", d.studio]);
@@ -77,6 +94,7 @@ export async function openFolderDetail(lib, rel){
   $("dtitle").textContent = "加载中…"; $("dsub").textContent = "";
   $("dmeta").innerHTML = ""; $("dtags").innerHTML = ""; $("dplot").textContent = "";
   $("dvers").innerHTML = ""; $("dpath").textContent = "";
+  const dsh = $("dshots"); if (dsh) dsh.innerHTML = "";
   $("dposter").removeAttribute("src"); $("dback").style.display = "none"; $("dback").removeAttribute("src");
   $("dplay").disabled = true;
   $("demby").style.display = "none";

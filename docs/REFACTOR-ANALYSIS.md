@@ -436,3 +436,14 @@ web/
 - `web/viewer/src/main.ts` 启动时调用 `initPosterOrient()`。
 - `web/viewer/src/styles.css`：`.lgrid .lcard.landscape{grid-column:span 2}`，`.lcard/.lcard-home/.lcard-emby` 的 `.rimg` 切 `aspect-ratio:16/9`、`object-position:center 22%`（`.rpost.landscape` 原有规则复用）。
 - `cd web && npm run build` 通过（tsc + vite，viewer/admin dist 已更新）。
+
+
+## 35. 详情页：多剧照轮播 + 横向海报适配（V1.02.7）
+
+- 后端 `catalogShotFiles`：剧集条目只取剧集根目录剧照（不再把每集 thumb 当剧照）；支持 `extrafanart/backdrops/stills/screenshots/extrathumbs/thumbs` 子目录；按内容 SHA1 去重（poster/fanart/thumb 同图只留一张）；最多 24 张。
+- 后端 `handleCatalogShots`/`handleCatalogShot`：非剧集条目若本地剧照 < 4 张，追加 4 个视频抽帧剧照（`frame-1..4`），首次请求时用 ffmpeg 在 20/40/60/80% 位置抽帧缓存到 `<data_dir>/shots/<pub>_<k>.jpg`，并发上限 2。
+- 前端 `detailmedia.ts`：`mountHero`（Emby 风格背景轮播 6s 淡入淡出 + 圆点）、`adaptPoster`（按真实宽高比 >=1.15 切横向海报布局）、`shotGalleryHtml`/`bindShotLightbox`。
+- 电影详情页 `moviedetail`：`kb-art` 挂轮播；`kb-poster` 横向时 `.kb-body.has-landscape-poster` 切宽列 16/10；剧照标题带数量。
+- 剧集详情页（home/season/episode）：保留并传递 shots；`se-hero` 挂轮播；`se-poster` 横向适配；剧集首页新增剧照画廊。
+- 详情弹窗 `detail.ts`：海报横向适配 + 异步加载剧照画廊。
+- 实测：DorcelClub 条目 shots=5（1 本地 + 4 抽帧），横向海报 1546x1030 自动加 `landscape`；国漫剧集 shots=1（根目录 fanart），hero 轮播 1 张、海报保持竖版。

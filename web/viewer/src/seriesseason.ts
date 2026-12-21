@@ -5,6 +5,7 @@ import {
   seriesEpisodeRoute, seriesPct, seriesEpActs,
 } from "./serieshelpers";
 import { seriesBindNav } from "./seriesnav";
+import { mountHero, adaptPoster } from "./detailmedia";
 
 export function renderSeriesSeason(d, groups, r, shots, rerender){
   const c = $("content");
@@ -14,7 +15,7 @@ export function renderSeriesSeason(d, groups, r, shots, rerender){
   const first = g.versions[0] || {};
   const hero = d.backdrop || d.poster || "";
   c.innerHTML = `<div class="se-wrap">
-    <div class="se-hero">${hero ? `<img src="${esc(hero)}" alt="">` : ""}
+    <div class="se-hero"><div class="se-hero-imgs" id="seHero"></div>
       <div class="se-top"><button class="se-back" type="button" data-se-back aria-label="返回">‹</button><span class="se-crumb">${esc(d.name || "")} / ${esc(seasonName)}</span></div>
     </div>
     <div class="se-inner">
@@ -50,4 +51,6 @@ export function renderSeriesSeason(d, groups, r, shots, rerender){
     </div>
   </div>`;
   seriesBindNav(d, c, r, rerender);
+  mountHero(c.querySelector("#seHero"), d, shots, hero);
+  adaptPoster(c.querySelector(".se-poster"));
 }
