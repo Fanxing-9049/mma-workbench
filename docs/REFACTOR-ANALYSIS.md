@@ -519,3 +519,10 @@ web/
 - 验证：`gofmt -l` 空，`go build`/`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 68.6s）。
 - 仍未拆（依赖 `*Server` 状态，需 service 结构体）：`notify.go` 编排、`events.go` handler、`userdata.go` 的 `userDB`/`catItemRowsByIDs`、`systemconfig.go`/`features*.go`、`gaps`/`folder`/`webhook`/`catalog`/`emby`/`auth`/admin/路由。
 
+## 41. 阶段 2 收尾：薄层拆包（第 3 组，`refactor/v2`）
+
+- `internal/catalog/rows.go`：`LibRef`、`LibraryRefs(db, withItems)`、`ItemRowsByIDs(db, ids)`；server 的 `library_ref.go` 改为 `type catalogLibRef = catalog.LibRef` + 薄包装，`userdata.go` 的 `catItemRowsByIDs` 改调 `catalog.ItemRowsByIDs`。
+- `internal/catalog/gaps.go`：查缺补漏的 SQL 条件常量（`GapJavCond`/`GapRelExpr`/`GapLinkedCond`/`GapFailedCond`）、`GapInt`/`GapStr`、`GapTaskInfo`/`GapMdcIndex`（字段导出）、`BuildGapIndex(db)`、`ItemFolderRel`、`ComputeGapStats(db, idx)`；server 的 `gaps.go`/`gaps_stats.go` 只保留缓存、快照刷新、批量任务编排和 HTTP handler。
+- 验证：`gofmt -l` 空，`go build`/`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./internal/catalog ./internal/server` 绿（catalog 2.4s、server 101s）。
+- 运行影响：无。所有改动只在本地 `refactor/v2` 分支，未 push、未发版；线上 9216 运行的是 `/vol1/hermes/tools/mma-go-standalone`（V1.02.9，PID 4120457，`/healthz` 返回 `{"ok":true}`），不读取该仓库。
+
