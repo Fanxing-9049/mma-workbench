@@ -4,7 +4,6 @@ import (
 	"mma/internal/emby"
 	"net/http"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -31,10 +30,7 @@ func (s *Server) embyCounts(w http.ResponseWriter, r *http.Request) {
 		where mf.episode_no>0 and `+strings.Join(where, " and "), args...); len(rs) > 0 {
 		episodes = int(mapInt64Must(rs[0], "n"))
 	}
-	writeJSON(w, 200, map[string]any{
-		"MovieCount": movies, "SeriesCount": series, "EpisodeCount": episodes,
-		"ArtistCount": 0, "AlbumCount": 0, "SongCount": 0, "BoxSetCount": 0, "BookCount": 0, "ItemCount": movies + series + episodes,
-	})
+	writeJSON(w, 200, emby.CountsPayload(movies, series, episodes))
 }
 
 func (s *Server) embyFilterLibName(r *http.Request) string {
@@ -48,27 +44,7 @@ func (s *Server) embyFilterLibName(r *http.Request) string {
 // embyGenres implements GET /emby/Genres.
 func (s *Server) embyGenres(w http.ResponseWriter, r *http.Request) {
 	rows := s.embyQueryRows(r, s.embyFilterLibName(r), "", "", "i.sort_title, i.id")
-	seen := map[string]bool{}
-	for _, row := range rows {
-		for _, g := range jsonStrArr(mapStr(row, "genres")) {
-			g = strings.TrimSpace(g)
-			if g != "" {
-				seen[g] = true
-			}
-		}
-	}
-	names := make([]string, 0, len(seen))
-	for g := range seen {
-		names = append(names, g)
-	}
-	sort.Strings(names)
-	items := make([]map[string]any, 0, len(names))
-	for _, g := range names {
-		items = append(items, map[string]any{
-			"Name": g, "Id": g, "Type": "Genre", "IsFolder": true,
-			"ServerId": s.embyCompatServerID(),
-		})
-	}
+	items := emby.GenreItems(emby.GenreNames(rows), s.embyCompatServerID())
 	start := parseLimit(r.URL.Query().Get("StartIndex"), 0)
 	if start < 0 {
 		start = 0
@@ -83,28 +59,7 @@ func (s *Server) embyGenres(w http.ResponseWriter, r *http.Request) {
 // embyFilters implements GET /emby/Items/Filters and /emby/Items/Filters2.
 func (s *Server) embyFilters(w http.ResponseWriter, r *http.Request, filters2 bool) {
 	rows := s.embyQueryRows(r, s.embyFilterLibName(r), "", "", "i.sort_title, i.id")
-	genres := map[string]bool{}
-	years := map[string]bool{}
-	for _, row := range rows {
-		for _, g := range jsonStrArr(mapStr(row, "genres")) {
-			if g = strings.TrimSpace(g); g != "" {
-				genres[g] = true
-			}
-		}
-		if y := mapInt64Must(row, "year"); y > 0 {
-			years[strconv.FormatInt(y, 10)] = true
-		}
-	}
-	genreNames := make([]string, 0, len(genres))
-	for g := range genres {
-		genreNames = append(genreNames, g)
-	}
-	sort.Strings(genreNames)
-	yearNames := make([]string, 0, len(years))
-	for y := range years {
-		yearNames = append(yearNames, y)
-	}
-	sort.Sort(sort.Reverse(sort.StringSlice(yearNames)))
+	genreNames, yearNames := emby.FilterFacets(rows)
 	out := map[string]any{
 		"Genres": genreNames, "Tags": []string{}, "OfficialRatings": []string{},
 		"Years": yearNames, "StudioIds": []string{}, "Artists": []string{},
