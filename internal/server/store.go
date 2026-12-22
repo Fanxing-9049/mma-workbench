@@ -10,6 +10,7 @@ import (
 	"mma/internal/auth"
 	"mma/internal/gaps"
 	"mma/internal/store"
+	"mma/internal/webhook"
 
 	"mma/internal/config"
 	_ "modernc.org/sqlite"
@@ -141,15 +142,11 @@ type Server struct {
 	shotGenMu  sync.Mutex
 	shotGenSem chan struct{}
 
-	// webhook worker state (see webhook.go).
-	webhookOnce sync.Once
-	webhookQ    chan webhookEvent
-	whSem       chan struct{}
-	whStop      chan struct{}
-	whMu        sync.Mutex
-	whRecent    []webhookEvent
-	whDedupe    map[string]int64
-	whSeen      map[string]int64
+	// webhook ring state (delivery engine lives in internal/webhook).
+	whMu     sync.Mutex
+	whRecent []webhookEvent
+	whSeen   map[string]int64
+	wh       *webhook.Service
 
 	diskC diskCache
 
@@ -189,6 +186,12 @@ func New(cfg Config) *Server {
 		events:       newEventHub(),
 	}
 	s.initHTTPClients()
+	s.wh = webhook.NewService(webhook.Deps{
+		Config:       s.webhookConfig,
+		AllowPrivate: func(host string) bool { return s.cfg.ProxyAllow[host] },
+		Client:       s.webhookClient,
+		Record:       s.webhookRecord,
+	})
 	s.gaps = gaps.NewService(gaps.Deps{
 		CatDB: func() *sql.DB {
 			c := s.catUsable()

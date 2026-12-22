@@ -1,24 +1,15 @@
 package server
 
 import (
-	"bytes"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"fmt"
-	"io"
-	"log"
-	"mma/internal/media"
-	"mma/internal/store"
-	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
+
+	"mma/internal/store"
 )
 
-// skipped or deduplicated).
+// emit records an event for the recent-events ring, SSE clients and webhooks.
 func (s *Server) emit(level, category, action, message string, data map[string]any) string {
 	if s == nil {
 		return ""
@@ -39,7 +30,7 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 	}
 	// Suppress repeated identical events in the in-memory ring / SSE stream so
 	// a noisy source (e.g. a client polling a 404 endpoint) cannot flush the
-	// recent-events history. Delivery has its own dedupe below.
+	// recent-events history. Delivery has its own dedupe.
 	if !s.webhookRingSuppressed(ev) {
 		s.whMu.Lock()
 		s.whRecent = append(s.whRecent, ev)
@@ -54,15 +45,7 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 	if !matched {
 		return ev.ID
 	}
-	if s.webhookDuplicate(ev) {
-		return ""
-	}
-	s.ensureWebhookWorker()
-	select {
-	case s.webhookQ <- ev:
-	default:
-		s.webhookRecord(ev, "-", "", false, 0, "queue full, event dropped", 0, 0)
-	}
+	s.wh.Deliver(ev)
 	return ev.ID
 }
 
@@ -113,139 +96,8 @@ func (s *Server) webhookRingSuppressed(ev webhookEvent) bool {
 	return false
 }
 
-func (s *Server) webhookDuplicate(ev webhookEvent) bool {
-	key := ev.Category + "|" + ev.Action + "|" + ev.Message
-	now := time.Now().Unix()
-	s.whMu.Lock()
-	defer s.whMu.Unlock()
-	if s.whDedupe == nil {
-		s.whDedupe = map[string]int64{}
-	}
-	if len(s.whDedupe) > 512 {
-		for k, t := range s.whDedupe {
-			if now-t > 120 {
-				delete(s.whDedupe, k)
-			}
-		}
-	}
-	if t, ok := s.whDedupe[key]; ok && now-t < 60 {
-		return true
-	}
-	s.whDedupe[key] = now
-	return false
-}
-
-func (s *Server) ensureWebhookWorker() {
-	s.webhookOnce.Do(func() {
-		q := make(chan webhookEvent, 512)
-		sem := make(chan struct{}, 8)
-		stop := make(chan struct{})
-		s.whMu.Lock()
-		s.webhookQ, s.whSem, s.whStop = q, sem, stop
-		s.whMu.Unlock()
-		go s.webhookLoop(q, sem, stop)
-	})
-}
-
-func (s *Server) webhookLoop(q chan webhookEvent, sem chan struct{}, stop chan struct{}) {
-	for {
-		select {
-		case <-stop:
-			return
-		case ev := <-q:
-			enabled, _, eps := s.webhookConfig()
-			if !enabled {
-				continue
-			}
-			for _, ep := range eps {
-				if !webhookEndpointMatches(ep, ev.Level, ev.Category, ev.Action) {
-					continue
-				}
-				ep := ep
-				select {
-				case sem <- struct{}{}:
-					go func() {
-						defer func() { <-sem }()
-						s.webhookDeliverWithRetry(ep, ev, stop)
-					}()
-				default:
-					s.webhookRecord(ev, ep.Name, ep.URL, false, 0, "too many concurrent deliveries, dropped", 0, 0)
-				}
-			}
-		}
-	}
-}
-
-func (s *Server) webhookDeliverWithRetry(ep webhookEndpoint, ev webhookEvent, stop chan struct{}) {
-	body, err := json.Marshal(ev)
-	if err != nil {
-		return
-	}
-	attempts := 0
-	for {
-		attempts++
-		ok, status, errText, dur := s.webhookPost(ep, ev, body)
-		if ok {
-			s.webhookRecord(ev, ep.Name, ep.URL, true, status, "", attempts, dur)
-			return
-		}
-		if attempts > len(webhookRetryDelays) {
-			s.webhookRecord(ev, ep.Name, ep.URL, false, status, errText, attempts, dur)
-			log.Printf("[webhook] %s -> %s failed after %d attempts: %s", ev.Action, ep.Name, attempts, errText)
-			return
-		}
-		select {
-		case <-time.After(webhookRetryDelays[attempts-1]):
-		case <-stop:
-			s.webhookRecord(ev, ep.Name, ep.URL, false, status, "stopped: "+errText, attempts, dur)
-			return
-		}
-	}
-}
-
-// webhookPost sends one signed delivery. It validates the target URL (scheme,
-// private-address policy) on every attempt.
 func (s *Server) webhookPost(ep webhookEndpoint, ev webhookEvent, body []byte) (ok bool, status int, errText string, durMs int64) {
-	_, allowPrivate, _ := s.webhookConfig()
-	pu, err := url.Parse(ep.URL)
-	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
-		return false, 0, "invalid endpoint url", 0
-	}
-	if media.IsPrivateHost(pu.Hostname()) && !allowPrivate && !s.cfg.ProxyAllow[pu.Hostname()] {
-		return false, 0, "private address not allowed (enable allow_private)", 0
-	}
-	ts := strconv.FormatInt(time.Now().Unix(), 10)
-	req, err := http.NewRequest(http.MethodPost, ep.URL, bytes.NewReader(body))
-	if err != nil {
-		return false, 0, err.Error(), 0
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "MMA-Webhook/1.0")
-	req.Header.Set("X-MMA-Event", ev.Action)
-	req.Header.Set("X-MMA-Delivery", ev.ID)
-	req.Header.Set("X-MMA-Timestamp", ts)
-	if ep.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(ep.Secret))
-		mac.Write([]byte(ts + "."))
-		mac.Write(body)
-		req.Header.Set("X-MMA-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
-	}
-	start := time.Now()
-	client := s.webhookClient
-	if client == nil {
-		client = newWebhookClient()
-	}
-	resp, err := client.Do(req)
-	durMs = time.Since(start).Milliseconds()
-	if err != nil {
-		return false, 0, err.Error(), durMs
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, resp.StatusCode, fmt.Sprintf("http %d", resp.StatusCode), durMs
-	}
-	return true, resp.StatusCode, "", durMs
+	return s.wh.Post(ep, ev, body)
 }
 
 func (s *Server) webhookRecord(ev webhookEvent, epName, epURL string, ok bool, status int, errText string, attempts int, durMs int64) {
