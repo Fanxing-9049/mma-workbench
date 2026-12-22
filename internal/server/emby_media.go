@@ -26,43 +26,13 @@ func (s *Server) embyDetail(iid string) map[string]any {
 		nfo = nfopkg.NfoFull(folder)
 	}
 	imgs := s.imagesLocal(row)
-	plot := strings.TrimSpace(mapStr(row, "Overview"))
-	if plot == "" {
-		plot = orEmpty(nfo["plot"])
-	}
-	if plot == "" {
-		plot = orEmpty(nfo["outline"])
-	}
-	plot = store.CleanPlot(plot)
-	var year any = row["ProductionYear"]
-	if !pyTruthy(year) {
-		if ny := orEmpty(nfo["year"]); ny != "" && isDigits(ny) {
-			year = ny
-		} else {
-			year = ""
-		}
-	}
-	premiere := orEmpty(nfo["premiered"])
-	if pd := row["PremiereDate"]; pd != nil {
-		switch t := pd.(type) {
-		case int64:
-			if t != 0 {
-				premiere = time.Unix(t, 0).Format("2006-01-02")
-			}
-		case float64:
-			if t != 0 {
-				premiere = time.Unix(int64(t), 0).Format("2006-01-02")
-			}
-		}
-	}
+	df := emby.DetailFieldsFor(row, nfo)
+	plot, year, premiere := df.Plot, df.Year, df.Premiere
 	backdrop := ""
 	if imgs["Backdrop"] != "" || nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"}) != "" {
 		backdrop = "/api/emby/image?id=" + iid + "&kind=backdrop"
 	}
-	name := mapStr(row, "Name")
-	if name == "" {
-		name = orEmpty(nfo["title"])
-	}
+	name := df.Name
 	tags, genres, actors := nfoList(nfo, "tags"), nfoList(nfo, "genres"), nfoList(nfo, "actors")
 	return map[string]any{
 		"id": iid, "name": name, "lib": s.embyLibName(p), "plot": plot,
