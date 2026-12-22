@@ -816,3 +816,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 68.0s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 78. 阶段 2：改密请求解析与校验迁出（`auth.PasswordChangeFields/ValidatePasswordChange`）
+
+- 新增 `internal/auth/password_change.go`：`PasswordChangeFields(req)`（old/new，new 为空时回退 `new_password` 别名）、`ValidatePasswordChange(old,new)`（old 空或 new 少于 8 位→“新密码至少 8 位”；相同→“新密码不能与旧密码相同”）。
+- server `auth_handlers.go` 的 `handleChangePW`：字段提取与两条校验替换为两次调用，后续查库/bcrypt/会话吊销不变。
+- 测试：`auth/password_change_test.go`（字段别名与优先级、四条校验分支）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 56.3s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
