@@ -17,8 +17,9 @@ export function seriesGroups(d){
   }).map(([season, versions]) => ({ season, versions }));
 }
 export function seriesThumb(d, v){
-  if (v && v.poster && v.poster_scope === "version") return v.poster;
+  // 剧集模式优先每集抽帧缩略图；poster_scope="version" 常只是同目录共用海报，放后面
   if (v && v.file_id && d && d.episode_mode) return "/api/emby/epthumb?id=" + encodeURIComponent(d.id) + "&fid=" + encodeURIComponent(v.file_id);
+  if (v && v.poster && v.poster_scope === "version") return v.poster;
   return d.backdrop || d.poster || "";
 }
 export function seriesFileMeta(v){
