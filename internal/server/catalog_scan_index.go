@@ -4,9 +4,7 @@ import (
 	"database/sql"
 	"log"
 	"mma/internal/scanner"
-	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -148,40 +146,22 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 				continue
 			}
 		}
-		for _, s := range subs {
-			var smt int64
-			if st, e := os.Stat(s.Path); e == nil {
-				smt = st.ModTime().Unix()
-			}
+		for _, sr := range scanner.SubtitleRows(subs) {
 			_, _ = tx.Exec(`insert into subtitle(media_file_id,rel_path,lang,label,format,mtime) values(?,?,?,?,?,?)
 				on conflict(media_file_id,rel_path) do update set lang=excluded.lang,label=excluded.label,format=excluded.format,mtime=excluded.mtime`,
-				mid, s.Name, s.Lang, s.Label, strings.TrimPrefix(filepath.Ext(s.Name), "."), smt)
+				mid, sr.RelPath, sr.Lang, sr.Label, sr.Format, sr.Mtime)
 		}
 	}
 	// Remove media_file rows that no longer exist in this folder.
-	for rel, mid := range oldByRel {
-		if keepFiles[rel] {
-			continue
-		}
-		_, _ = tx.Exec("delete from media_probe where media_file_id=?", mid)
-		_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
-		_, _ = tx.Exec("delete from media_file where id=?", mid)
+	for _, sf := range scanner.StaleFiles(oldByRel, keepFiles) {
+		_, _ = tx.Exec("delete from media_probe where media_file_id=?", sf.ID)
+		_, _ = tx.Exec("delete from subtitle where media_file_id=?", sf.ID)
+		_, _ = tx.Exec("delete from media_file where id=?", sf.ID)
 	}
 	// Artwork rows are cheap to rebuild.
 	_, _ = tx.Exec("delete from artwork where item_id=?", itemID)
-	for _, art := range []struct{ kind, path string }{{"poster", posterPath}, {"backdrop", backdropPath}} {
-		if art.path == "" {
-			continue
-		}
-		rel := filepath.Base(art.path)
-		if r, e := filepath.Rel(folder, art.path); e == nil {
-			rel = filepath.ToSlash(r)
-		}
-		var mt int64
-		if st, e := os.Stat(art.path); e == nil {
-			mt = st.ModTime().Unix()
-		}
-		_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, art.kind, rel, mt)
+	for _, art := range scanner.ArtworkRows(folder, posterPath, backdropPath) {
+		_, _ = tx.Exec("insert or ignore into artwork(item_id,kind,rel_path,mtime) values(?,?,?,?)", itemID, art.Kind, art.RelPath, art.Mtime)
 	}
 	if !isNew {
 		_, _ = tx.Exec("delete from item_fts where rowid=?", itemID)
