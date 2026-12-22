@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/catalog"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -136,37 +137,7 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 }
 
 func catalogPickFile(files []map[string]any, ver string) map[string]any {
-	if len(files) == 0 {
-		return nil
-	}
-	ver = strings.TrimSpace(ver)
-	if ver == "" {
-		return files[0]
-	}
-	want := filepath.ToSlash(ver)
-	for _, f := range files {
-		if filepath.ToSlash(mapStr(f, "rel_path")) == want {
-			return f
-		}
-	}
-	for _, f := range files {
-		if filepath.ToSlash(mapStr(f, "host_path")) == want {
-			return f
-		}
-	}
-	wb := filepath.Base(ver)
-	var found map[string]any
-	n := 0
-	for _, f := range files {
-		if filepath.Base(filepath.ToSlash(mapStr(f, "rel_path"))) == wb {
-			found = f
-			n++
-		}
-	}
-	if n == 1 {
-		return found
-	}
-	return files[0]
+	return catalog.PickFile(files, ver)
 }
 
 func (s *Server) catHostFile(pub, ver string) string {
@@ -223,43 +194,16 @@ func (s *Server) catalogPlaylistWindow(pub string, limit, offset int) map[string
 		if pos < 0 || pos >= total {
 			return single
 		}
-		start := pos - limit/3
-		if offset >= 0 {
-			start = offset
-			if start > total {
-				start = total
-			}
-		} else {
-			if start < 0 {
-				start = 0
-			}
-			if start+limit > total {
-				start = total - limit
-				if start < 0 {
-					start = 0
-				}
-			}
-		}
+		start := catalog.WindowStart(pos, total, limit, offset)
 		rows := s.catQueryMaps(`select public_id as id, title as name from item
 			where library_id=? and deleted_at=0 and title like ? order by title, public_id limit ? offset ?`,
 			libID, pre+"%", limit, start)
 		if len(rows) == 0 {
 			return single
 		}
-		idx := pos - start
-		if idx < 0 || idx >= len(rows) || mapStr(rows[idx], "id") != pub {
-			idx = -1
-			for i, x := range rows {
-				if mapStr(x, "id") == pub {
-					idx = i
-					break
-				}
-			}
-			// An explicit offset window may legitimately not contain the current
-			// item (e.g. fetching the next page from the last item of a window).
-			if idx < 0 && offset < 0 {
-				return single
-			}
+		idx, ok := catalog.WindowIndex(rows, pub, pos, start, offset)
+		if !ok {
+			return single
 		}
 		items := make([]map[string]any, 0, len(rows))
 		for _, x := range rows {
