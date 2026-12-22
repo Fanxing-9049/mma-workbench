@@ -80,21 +80,18 @@ func (s *Server) embyVirtualFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	libs := s.filteredLibraries(r)
-	out := []map[string]any{}
+	rows := make([]emby.VirtualFolder, 0, len(libs))
 	for _, l := range libs {
 		pid := s.embyLibPublicID(l.Name)
 		if pid == "" {
 			pid = embyLibID(l.Name)
 		}
-		out = append(out, map[string]any{
-			"Name": l.Name, "Id": "lib_" + pid, "Guid": "",
-			"CollectionType": s.embyLibCollectionType(l.Name),
-			"Locations":      []string{l.Path},
-			"ItemId":         "lib_" + pid,
-			"LibraryOptions": map[string]any{"Enabled": true, "EnableRealtimeMonitor": false},
+		rows = append(rows, emby.VirtualFolder{
+			Name: l.Name, PublicID: pid,
+			CollectionType: s.embyLibCollectionType(l.Name), Path: l.Path,
 		})
 	}
-	writeJSON(w, 200, out)
+	writeJSON(w, 200, emby.VirtualFolders(rows))
 }
 
 // embyDisplayPreferences implements GET /emby/DisplayPreferences/{id}.
@@ -106,16 +103,7 @@ func (s *Server) embyDisplayPreferences(w http.ResponseWriter, r *http.Request, 
 	if id == "" {
 		id = r.URL.Query().Get("Id")
 	}
-	prefs := map[string]any{
-		"Id": id, "ViewType": "", "SortBy": "SortName", "SortOrder": "Ascending",
-		"RememberIndexing": false, "PrimaryImageHeight": 220, "PrimaryImageWidth": 155,
-		"ScrollDirection": "Horizontal", "ShowBackdrop": true, "ShowSidebar": true,
-		"CustomPrefs": map[string]any{},
-	}
-	if r.URL.Query().Get("Client") != "" {
-		prefs["Client"] = r.URL.Query().Get("Client")
-	}
-	writeJSON(w, 200, prefs)
+	writeJSON(w, 200, emby.DisplayPreferences(id, r.URL.Query().Get("Client")))
 }
 
 // embySubtitleStreams returns Emby MediaStream entries for subtitle files

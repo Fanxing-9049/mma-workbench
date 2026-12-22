@@ -832,3 +832,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 52.0s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+
+## 80. 阶段 2：虚拟库与显示偏好载荷迁出（`emby.VirtualFolders/DisplayPreferences`）
+
+- 新增 `internal/emby/virtual.go`：`VirtualFolder` 结构体与 `VirtualFolders(libs)`（Id/ItemId=`lib_`+PublicID、Locations 单路径、LibraryOptions 默认关闭实时监控）、`DisplayPreferences(id, client)`（SortBy/SortOrder/图片尺寸/滚动方向等固定偏好，Client 非空才写）。
+- server `emby_extra.go`：`embyVirtualFolders` 只负责鉴权、取库列表、解析 PublicID/CollectionType 后调 `emby.VirtualFolders`；`embyDisplayPreferences` 只负责鉴权与取 id/client 后调 `emby.DisplayPreferences`；`emby_extra.go` 现在只剩计数/类型/筛选/字幕 4 组处理函数。
+- 测试：`emby/virtual_test.go`（字段映射、空列表非 nil、DisplayPreferences 默认值与 Client 省略/写入）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 72.2s）。
+- 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
