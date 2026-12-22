@@ -508,3 +508,14 @@ web/
 - 验证：`gofmt -l` 无输出，`go build ./...`、`go vet ./...` 通过，`TMPDIR=/tmp go test -count=1 ./...` 13 个包全绿（server 78s）。
 - 仍未拆（依赖 `*Server` 运行时状态，需要先建 service 结构体）：`notify.go`/`events.go`、`userdata.go` 的 Server 方法、`config.go` 的 `Config` 装配与 `systemconfig.go`/`features*.go`、`gaps`/`folder`/`webhook`/`media` 补齐、`catalog` 补齐、`emby` 补齐、`auth`/admin 与路由装配。
 
+## 40. 阶段 2 收尾：薄层拆包（第 2 组，`refactor/v2`）
+
+- `internal/notify`：新增 `message.go`（`Enabled`/`EventEnabled`/`ItemCaption`/`ParseEmbyUserConf`）与 `sse.go`（`ServeSSE`）；server 的 `notify.go` 只保留 Server 编排（读配置、落库、发推送、emit），`events.go` 的 SSE 循环改为 `notify.ServeSSE`。
+- `internal/userdata`：新增 `liballowed.go`（`LibAllowed`），server 的 `libAllowed` 删除，调用点改 `userdata.LibAllowed`。
+- `internal/config/runtime.go`：`Config`/`PathMapEntry`/`DiskEntry`/`EnvOr`/`EnvIntOr`/`ParseKVPairs`/`ExeDir`/`DefaultConfig`/`LoadConfig`/`ConfigToServer` 迁入；server `config.go` 只剩类型别名 + 薄包装（`Library` 保留 server 侧 JSON tag，避免 API 字段名变化）；`scripts/release.sh` 的 `CONFIG` 改为 `internal/config/runtime.go`。
+- `internal/config/sanitize.go`：`SanitizeSecrets`（原 `sanitize`）迁入。
+- `internal/media`：server `probeMediaFile`/`probeMediaInput` 去重，直接复用 `media.ProbeFile`/`ProbeInput`；新增 `host.go` `IsPrivateHost`（原 `isPrivateMediaHost`）。
+- `internal/httpapi/client.go`：`NewClient`（原 `newHTTPClient`）。
+- 验证：`gofmt -l` 空，`go build`/`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 68.6s）。
+- 仍未拆（依赖 `*Server` 状态，需 service 结构体）：`notify.go` 编排、`events.go` handler、`userdata.go` 的 `userDB`/`catItemRowsByIDs`、`systemconfig.go`/`features*.go`、`gaps`/`folder`/`webhook`/`catalog`/`emby`/`auth`/admin/路由。
+
