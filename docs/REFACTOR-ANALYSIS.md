@@ -653,3 +653,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 24 个有测试的包全绿（server 51.1s，playback 0.008s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 58. 阶段 2：静态资源/文件服务纯逻辑迁出（`internal/assets`）
+
+- 新增 `internal/assets`：`AssetContentType`（内嵌 web 资源扩展名）、`DistContentType`（前端构建产物）、`FileContentType(hp, fallback)`、`ParseRange(header, size) (start, end, code)`（200/206/416，单范围、后缀范围 `-N`、非法回退、越界 416）。
+- server：`routes_assets.go` 的 `serveAsset`/`serveDist` 改调内容类型函数；`serveFile` 与 `handleLocalStream` 的 `mime.TypeByExtension` 改调 `FileContentType`；`handleLocalStream` 手写 Range 解析整段替换为 `ParseRange` + 416 分支。
+- `assets_test.go`：11 组 Range 用例（空、非法、后缀、越界、倒序、多段取首段）与内容类型断言。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 25 个有测试的包全绿（server 117.6s，assets 0.007s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
