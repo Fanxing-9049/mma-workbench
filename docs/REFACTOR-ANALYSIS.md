@@ -840,3 +840,11 @@ web/
 - 测试：`emby/virtual_test.go`（字段映射、空列表非 nil、DisplayPreferences 默认值与 Client 省略/写入）。
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 72.2s）。
 - 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
+
+## 81. 阶段 2：路径→库归属与 strm 索引拼装迁出（`access.LibraryFromRows/StrmURLIndex/StrmURLIndexLegacy/StrmURLSet/StrmBackfillPlan`）
+
+- 新增 `internal/access/paths.go`：`LibraryFromRows(rows)`（取首行 lib）、`StrmURLIndex(rows)`（u/lib 首条优先去重）、`StrmURLIndexLegacy(rows, read)`（host_path/lib 经 read 解析）、`StrmURLSet(paths, read)`（剧集库 .strm URL 集合）、`StrmBackfillPlan(rows, read)`（生成 `{ID,URL}` 更新计划与跳过数）。
+- server `library_access.go`：`libraryOfHostPath`/`libraryOfStrmURL` 改调 `access.LibraryFromRows`；`strmURLIndex` 的 SQL 与缓存不动，仅拼装改调 `StrmURLIndex`/`StrmURLIndexLegacy`；`backfillStrmURLs` 分批计划改调 `StrmBackfillPlan`，事务/日志不变；`folderStrmURLAllowed` 改调 `StrmURLSet`。
+- 测试：`access/paths_test.go`（空行、首条优先、legacy 去重、URL 集合、回填计划与跳过数）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 94.9s）。
+- 运行影响：无（仅本地修改，未推送，线上 9216 未动）。

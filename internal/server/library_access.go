@@ -107,10 +107,7 @@ func (s *Server) libraryOfHostPath(hp string) string {
 	}
 	rows := c.queryMaps(`select l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
 		where mf.host_path=? limit 1`, hp)
-	if len(rows) > 0 {
-		return mapStr(rows[0], "lib")
-	}
-	return ""
+	return access.LibraryFromRows(rows)
 }
 
 func (s *Server) libraryOfStrmURL(u string) string {
@@ -125,10 +122,7 @@ func (s *Server) libraryOfStrmURL(u string) string {
 	// every proxied Range request, so it must never rebuild a full-table map.
 	rows := c.queryMaps(`select l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
 		where mf.strm_url=? and l.enabled=1 and i.deleted_at=0 limit 1`, u)
-	if len(rows) > 0 {
-		return mapStr(rows[0], "lib")
-	}
-	return ""
+	return access.LibraryFromRows(rows)
 }
 
 // strmURLIndex maps every .strm URL in enabled libraries to its library name.
@@ -145,26 +139,13 @@ func (s *Server) strmURLIndex() map[string]string {
 	}
 	rows := c.queryMaps(`select mf.strm_url as u, l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
 		where l.enabled=1 and i.deleted_at=0 and coalesce(mf.strm_url,'')<>''`)
-	m := make(map[string]string, len(rows))
-	for _, r := range rows {
-		if v := mapStr(r, "u"); v != "" {
-			if _, ok := m[v]; !ok {
-				m[v] = mapStr(r, "lib")
-			}
-		}
-	}
+	m := access.StrmURLIndex(rows)
 	if len(m) == 0 {
 		// Legacy databases not yet backfilled: read the .strm files once and
 		// persist the URLs in the background so later calls are SQL-only.
 		legacy := c.queryMaps(`select mf.host_path, l.name as lib from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
 			where l.enabled=1 and mf.host_path like '%.strm'`)
-		for _, r := range legacy {
-			if v := readStrm(mapStr(r, "host_path")); v != "" {
-				if _, ok := m[v]; !ok {
-					m[v] = mapStr(r, "lib")
-				}
-			}
-		}
+		m = access.StrmURLIndexLegacy(legacy, readStrm)
 		go s.backfillStrmURLs()
 	} else {
 		var missing int
@@ -200,19 +181,19 @@ func (s *Server) backfillStrmURLs() {
 		if end > len(rows) {
 			end = len(rows)
 		}
+		plan, skipped := access.StrmBackfillPlan(rows[startIdx:end], readStrm)
+		failed += skipped
+		if len(plan) == 0 {
+			continue
+		}
 		tx, err := c.db.Begin()
 		if err != nil {
 			log.Printf("[catalog] strm backfill begin: %v", err)
 			return
 		}
 		updates := 0
-		for _, r := range rows[startIdx:end] {
-			u := readStrm(mapStr(r, "host_path"))
-			if u == "" {
-				failed++
-				continue
-			}
-			if _, e := tx.Exec(`update media_file set strm_url=? where id=?`, u, mapInt64Must(r, "id")); e != nil {
+		for _, u := range plan {
+			if _, e := tx.Exec(`update media_file set strm_url=? where id=?`, u.URL, u.ID); e != nil {
 				failed++
 				continue
 			}
@@ -244,13 +225,7 @@ func (s *Server) folderStrmURLAllowed(u string) bool {
 				}
 			}
 		})
-		set := make(map[string]bool, len(paths))
-		for _, p := range paths {
-			if v := readStrm(p); v != "" {
-				set[v] = true
-			}
-		}
-		return set
+		return access.StrmURLSet(paths, readStrm)
 	})
 }
 
