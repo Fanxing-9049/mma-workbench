@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mma/internal/httpapi"
 	"mma/internal/store"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,22 +23,7 @@ type statusError struct {
 func (e *statusError) Error() string { return fmt.Sprintf("HTTP %d", e.Code) }
 
 func newHTTPClient(followRedirects bool, headerTimeout time.Duration) *http.Client {
-	tr := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		MaxIdleConns:          64,
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       90 * time.Second,
-		ResponseHeaderTimeout: headerTimeout,
-		DisableCompression:    true,
-	}
-	cl := &http.Client{Transport: tr}
-	if !followRedirects {
-		cl.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		}
-	}
-	return cl
+	return httpapi.NewClient(followRedirects, headerTimeout)
 }
 
 // initHTTPClients is called from New; kept separate so tests can swap clients.
