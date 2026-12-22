@@ -604,3 +604,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 19 个有测试的包全绿（server 55.0s，emby 0.021s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 52. 阶段 2 收尾：HLS 会话管理迁出（`internal/hls`，`refactor/v2`）
+
+- 新增 `internal/hls`：`Manager` + `Deps{FFmpegBin, AcquireSlot, Strm302, CDNUserAgent}`；`Session{Dir, StartIdx, LastIdx, Done}`；`SessionIdle`/`SessionMaxSeconds`；`SegmentReady(dir, idx)`、`GetSession(hp, input, isURL, idx)`，内部含重启判定、ffmpeg 参数拼装、空闲清理、reap 与目录延迟删除。
+- server：`store.go` 的 `hlsMu`/`hlsSessions` 换成 `hls *hls.Manager`；`emby_hls.go` 删除 `hlsSession`/清理/启动实现，保留 `hlsMgr()` 懒初始化、`hlsGetSession`/`hlsSegmentReady` 薄包装与 `hlsPrestart`/`hlsServeSegment` handler（`sess.Dir`/`sess.Done`）。
+- `hls_test.go` 覆盖 `SegmentReady` 与空 manager 初始化。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 20 个有测试的包全绿（server 63.1s，hls 0.006s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
