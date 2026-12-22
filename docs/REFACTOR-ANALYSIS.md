@@ -497,3 +497,14 @@ web/
 - 结果：非测试 Go 代码仍约 2.0 万行，但最大单文件从 1901 行降到 467 行（`admin_users.go`）；全量 `go test ./...` 12 个包全绿。
 - 阶段 2 仍未做（需要单独立项）：把 `internal/server` 整体拆成领域包（`Server` 结构体仍持有较多字段），前端阶段 4（Vue 3/严格类型）也未开始。
 
+## 39. 阶段 2 收尾：薄层拆包（第 1 组，`refactor/v2`）
+
+- `internal/store/util.go`：`server/util.go` 的纯工具函数全部迁入并导出（`PyQuote`/`JSONBytes`/`RealPath`/`IsWithin`/`DirExists`/`FileSize`/`ClampInt`/`ParseClampedInt`/`ParseISOTime`/`StripTags`/`CleanPlot`/`ErrString`/`ErrNotFound`/`ErrStr`/`FmtInt`/`CleanSlashPath`/`JoinSlash`/`SlashDir`/`SlashBase`/`Warnf`/`PyTruthy`/`PyStr`/`AsMap`/`AsSlice`），server 侧调用点统一改 `store.*`，`server/util.go` 删除。
+- `internal/store/disk_unix.go`、`disk_windows.go`：`DiskUsage` 从 server 迁入。
+- `state_migrate.go` 删除，`rbac_store.go` 直接调 `store.MigrateLegacyState`。
+- 新增 `internal/nfo`：`server/nfo.go` 整体迁入并导出（`ParseNfoFile`/`NfoInfo`/`NfoFull`/`NfoClean`/`ParseNfoFolder`/`SameNfo`/`FindPoster`/`FindArt`/`VerLabel`/`HasVideoExt`）；server 用 `nfopkg` 别名导入，避免与局部变量 `nfo` 冲突。
+- 新增 `internal/logging`：`setupLogging` + `slogWriter` 迁入为 `logging.Setup`/`writer`，`logging_test.go` 同步迁走；server 只留 `setupLogging()` 包装和 `writeErr`。
+- `internal/config/store.go`：`configStore`（`Load`/`Save`/`Update`/`LoadLocked`）与 `atomicWriteFile` 迁入 `config.Store`，server 字段 `cfgStore *config.Store`，测试改用 `config.NewStore(path)`。
+- 验证：`gofmt -l` 无输出，`go build ./...`、`go vet ./...` 通过，`TMPDIR=/tmp go test -count=1 ./...` 13 个包全绿（server 78s）。
+- 仍未拆（依赖 `*Server` 运行时状态，需要先建 service 结构体）：`notify.go`/`events.go`、`userdata.go` 的 Server 方法、`config.go` 的 `Config` 装配与 `systemconfig.go`/`features*.go`、`gaps`/`folder`/`webhook`/`media` 补齐、`catalog` 补齐、`emby` 补齐、`auth`/admin 与路由装配。
+
