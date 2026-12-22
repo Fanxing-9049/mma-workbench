@@ -55,45 +55,6 @@ func (c *versionCache) Put(iid string, out []Version) {
 	}
 }
 
-// scanCache owns the folder-library scan entries keyed by root path.
-type scanCache struct {
-	mu sync.Mutex
-	m  map[string]*scanEntry
-}
-
-// Get returns the cached scan entry for root (nil when absent).
-func (c *scanCache) Get(root string) *scanEntry {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.m[root]
-}
-
-// Put stores a scan entry.
-func (c *scanCache) Put(root string, e *scanEntry) {
-	c.mu.Lock()
-	if c.m == nil {
-		c.m = map[string]*scanEntry{}
-	}
-	c.m[root] = e
-	c.mu.Unlock()
-}
-
-// Clear drops all scan entries.
-func (c *scanCache) Clear() {
-	c.mu.Lock()
-	c.m = map[string]*scanEntry{}
-	c.mu.Unlock()
-}
-
-// ForEach visits every cached scan entry under the lock.
-func (c *scanCache) ForEach(fn func(e *scanEntry)) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, e := range c.m {
-		fn(e)
-	}
-}
-
 // cdnCache owns the strm 302 Location cache (90s TTL).
 type cdnCache struct {
 	mu sync.Mutex

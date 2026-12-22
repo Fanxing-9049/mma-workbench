@@ -125,11 +125,11 @@ type Features struct {
 }
 
 type Library struct {
-	Name     string `yaml:"name"`
-	Source   string `yaml:"source"`
-	Path     string `yaml:"path"`
-	HomeRail bool   `yaml:"home_rail"`
-	EmbyPage bool   `yaml:"emby_page"`
+	Name     string `json:"name" yaml:"name"`
+	Source   string `json:"source" yaml:"source"`
+	Path     string `json:"path" yaml:"path"`
+	HomeRail bool   `json:"home_rail" yaml:"home_rail"`
+	EmbyPage bool   `json:"emby_page" yaml:"emby_page"`
 }
 
 // Default returns sanitized local defaults. No host-specific paths are embedded.

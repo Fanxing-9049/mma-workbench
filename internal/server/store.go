@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mma/internal/auth"
+	"mma/internal/folder"
 	"mma/internal/gaps"
 	"mma/internal/store"
 	"mma/internal/webhook"
@@ -65,7 +66,8 @@ type Server struct {
 	cfgStore *config.Store
 	prog     *progressStore
 
-	gaps *gaps.Service
+	gaps   *gaps.Service
+	folder *folder.Service
 
 	// userWriteMu serializes writes to user data (state db) across handlers.
 	userWriteMu sync.Mutex
@@ -212,6 +214,12 @@ func New(cfg Config) *Server {
 		MdcTaskIDForItem: s.mdcTaskIDForItem,
 		MdcCall:          s.mdcCall,
 		FileExists:       store.FileExists,
+	})
+	s.folder = folder.NewService(folder.Deps{
+		Libraries:       s.getLibraries,
+		ResolveHostPath: s.resolveHostPath,
+		Progress:        s.prog.get,
+		EmbyMediaHost:   func() string { return s.cfg.EmbyMediaHost },
 	})
 	s.ensureAuthStore()
 	s.startMdcTaskWatch()

@@ -15,13 +15,7 @@ type PathMapEntry = config.PathMapEntry
 type DiskEntry = config.DiskEntry
 
 // Library is one configured media library.
-type Library struct {
-	Name     string `json:"name"`
-	Source   string `json:"source"`
-	Path     string `json:"path"`
-	HomeRail bool   `json:"home_rail"`
-	EmbyPage bool   `json:"emby_page"`
-}
+type Library = config.Library
 
 // DefaultConfig builds the runtime config from sanitized defaults plus env overrides.
 var DefaultConfig = config.DefaultConfig

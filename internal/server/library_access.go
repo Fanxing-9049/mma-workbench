@@ -276,7 +276,7 @@ func (s *Server) folderStrmURLAllowed(u string) bool {
 	return s.folderStrmC.Allowed(u, func() map[string]bool {
 		var paths []string
 		s.scanC.ForEach(func(e *scanEntry) {
-			for _, it := range e.items {
+			for _, it := range e.Items {
 				if strings.HasSuffix(strings.ToLower(it.Path), ".strm") {
 					paths = append(paths, it.Path)
 				}

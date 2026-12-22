@@ -32,12 +32,12 @@ func TestScanCacheGetPutClearForEach(t *testing.T) {
 	if c.Get("/r") != nil {
 		t.Fatal("unexpected hit")
 	}
-	c.Put("/r", &scanEntry{at: time.Now(), items: []FolderItem{{Rel: "a"}}})
+	c.Put("/r", &scanEntry{At: time.Now(), Items: []FolderItem{{Rel: "a"}}})
 	if c.Get("/r") == nil {
 		t.Fatal("missing entry")
 	}
 	n := 0
-	c.ForEach(func(e *scanEntry) { n += len(e.items) })
+	c.ForEach(func(e *scanEntry) { n += len(e.Items) })
 	if n != 1 {
 		t.Fatalf("forEach items = %d", n)
 	}
