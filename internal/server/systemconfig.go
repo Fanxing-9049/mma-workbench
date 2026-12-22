@@ -11,27 +11,11 @@ import (
 )
 
 // sysCfgSnapshot returns the persisted "system" section of mma.yaml.
-func (s *Server) sysCfgSnapshot() map[string]any {
-	d := s.cfgStore.Load()
-	m := store.AsMap(d["system"])
-	if m == nil {
-		return map[string]any{}
-	}
-	return m
-}
+func (s *Server) sysCfgSnapshot() map[string]any { return config.SysSnapshot(s.cfgStore) }
 
 func (s *Server) applySystemMap(m map[string]any) { config.ApplySystemMap(&s.cfg, m) }
 
 func (s *Server) systemConfigPayload() map[string]any {
-	m := s.sysCfgSnapshot()
-	pm := []string{}
-	for _, x := range s.cfg.PathMap {
-		pm = append(pm, x.Container+"="+strings.TrimRight(x.Host, "/"))
-	}
-	dk := []string{}
-	for _, x := range s.cfg.Disks {
-		dk = append(dk, x.Name+"="+x.Host)
-	}
 	watch := ""
 	if st := s.catalogWatchStatus(); st != nil {
 		if b, ok := st["enabled"].(bool); ok {
@@ -42,40 +26,7 @@ func (s *Server) systemConfigPayload() map[string]any {
 			}
 		}
 	}
-	out := map[string]any{
-		"emby_url":                  s.cfg.EmbyURL,
-		"emby_db":                   s.cfg.EmbyDB,
-		"emby_auth_db":              s.cfg.EmbyAuthDB,
-		"emby_media_prefix":         s.cfg.EmbyMediaPrefix,
-		"emby_media_host":           s.cfg.EmbyMediaHost,
-		"mdc_api":                   s.cfg.MdcAPI,
-		"mdc_db":                    s.cfg.MdcDB,
-		"mdc_config":                s.cfg.MdcConfig,
-		"actor_photos":              s.cfg.ActorPhotos,
-		"ps_db":                     s.cfg.PsDB,
-		"path_map":                  strings.Join(pm, ";"),
-		"disks":                     strings.Join(dk, ";"),
-		"notify_enabled":            store.PyStr(m["notify_enabled"]),
-		"tg_token_set":              store.PyStr(m["tg_token"]) != "",
-		"tg_chat_id":                store.PyStr(m["tg_chat_id"]),
-		"tg_proxy":                  store.PyStr(m["tg_proxy"]),
-		"tg_api_base":               store.PyStr(m["tg_api_base"]),
-		"notify_send_poster":        store.PyStr(m["notify_send_poster"]),
-		"notify_new_item":           store.PyStr(m["notify_new_item"]),
-		"notify_new_episode":        store.PyStr(m["notify_new_episode"]),
-		"lib_card_fields":           store.PyStr(m["lib_card_fields"]),
-		"catalog_watch":             watch,
-		"webhook_enabled":           store.PyStr(m["webhook_enabled"]),
-		"webhook_allow_private":     store.PyStr(m["webhook_allow_private"]),
-		"webhook_endpoints":         s.webhookEndpointsForPayload(),
-		"webhook_inbound_token_set": store.PyStr(m["webhook_inbound_token"]) != "",
-		"webhook_silence_sec":       store.PyStr(m["webhook_silence_sec"]),
-		"config_file":               s.cfg.ConfigFile,
-	}
-	if f, ok := m["features"]; ok {
-		out["features"] = f
-	}
-	return out
+	return s.cfg.SystemPayload(s.cfgStore, watch, s.webhookEndpointsForPayload())
 }
 
 func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
@@ -103,8 +54,6 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	watchChanged := false
-	var watchVal bool
 	whEndpointsSet := false
 	whEndpointsJSON := ""
 	if raw, present := req["webhook_endpoints"]; present {
@@ -123,51 +72,9 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			whEndpointsSet = true
 		}
 	}
-	changedKeys := []string{}
-	err := s.cfgStore.Update(func(d map[string]any) error {
-		sys := store.AsMap(d["system"])
-		if sys == nil {
-			sys = map[string]any{}
-		}
-		for _, k := range []string{"emby_url", "emby_db", "emby_auth_db", "emby_media_prefix", "emby_media_host",
-			"mdc_api", "mdc_db", "mdc_config", "actor_photos", "mdc_scrape_prefix", "mdc_media_prefix", "ps_db",
-			"path_map", "disks", "smb_user", "smb_pass", "smb_domain",
-			"notify_enabled", "tg_token", "tg_chat_id", "tg_proxy", "tg_api_base", "notify_send_poster", "notify_new_item", "notify_new_episode", "lib_card_fields", "catalog_watch",
-			"webhook_enabled", "webhook_allow_private", "webhook_inbound_token", "webhook_silence_sec"} {
-			v, present := req[k]
-			if !present {
-				continue
-			}
-			val := strings.TrimSpace(store.PyStr(v))
-			if (k == "tg_token" || k == "webhook_inbound_token") && val == "" {
-				continue
-			}
-			if k == "catalog_watch" {
-				switch strings.ToLower(val) {
-				case "1", "true", "on", "yes":
-					watchVal, val = true, "1"
-				default:
-					watchVal, val = false, "0"
-				}
-				watchChanged = true
-			}
-			sys[k] = val
-			changedKeys = append(changedKeys, k)
-		}
-		if v, ok := req["webhook_inbound_token_clear"]; ok {
-			switch strings.ToLower(strings.TrimSpace(store.PyStr(v))) {
-			case "1", "true", "on", "yes":
-				delete(sys, "webhook_inbound_token")
-				changedKeys = append(changedKeys, "webhook_inbound_token")
-			}
-		}
-		if whEndpointsSet {
-			sys["webhook_endpoints"] = whEndpointsJSON
-			changedKeys = append(changedKeys, "webhook_endpoints")
-		}
-		d["system"] = sys
-		return nil
-	})
+	upd, err := config.UpdateSystem(s.cfgStore, req, whEndpointsJSON, whEndpointsSet)
+	changedKeys := upd.Keys
+	watchChanged, watchVal := upd.WatchChanged, upd.WatchVal
 	if err != nil {
 		writeErr(w, 500, "write system config failed: "+err.Error())
 		return
