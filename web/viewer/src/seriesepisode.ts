@@ -25,7 +25,7 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
     <div class="se-inner">
       <div class="se-info">
         <span class="se-kicker">${esc(seasonName)}${v.episode_code ? " · " + esc(v.episode_code) : ""}</span>
-        <h1>${esc(v.label || v.episode_code || "剧集")}</h1>
+        <h1>${esc(v.episode_title || v.label || v.episode_code || "剧集")}</h1>
         <div class="se-meta"><span>${esc(d.name || "")}</span>${d.year ? `<span>${esc(d.year)}</span>` : ""}${v.episode_code ? `<span>${esc(v.episode_code)}</span>` : ""}${v.played ? `<span>已看</span>` : ((!v.played && epPct > 0) ? `<span>已看 ${epPct}%</span>` : "")}</div>
         <div class="se-actions">
           <button class="se-btn primary" type="button" data-se-play="${esc(v.file || "")}">${epPlayLabel}</button>
@@ -36,7 +36,7 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
       </div>
       <div class="se-ep-detail">
         <div>
-          <div class="se-section" style="margin-top:0"><h2>剧情简介</h2><p class="se-ep-plot">${esc(d.plot || "暂无简介")}</p></div>
+          <div class="se-section" style="margin-top:0"><h2>剧情简介</h2><p class="se-ep-plot">${esc(v.plot || d.plot || "暂无简介")}</p></div>
         </div>
         <div class="se-info-card">
           <h3>媒体源信息</h3>

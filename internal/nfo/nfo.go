@@ -90,6 +90,32 @@ func ParseNfoFile(p string) (*NfoXML, error) {
 	return &doc, nil
 }
 
+// EpisodeMeta reads the sibling "<stem>.nfo" next to a media file (episode NFO
+// scraped alongside the .strm/.mkv) and returns its cleaned title and plot.
+func EpisodeMeta(hostPath string) (string, string) {
+	if hostPath == "" {
+		return "", ""
+	}
+	stem := strings.TrimSuffix(hostPath, filepath.Ext(hostPath))
+	p := stem + ".nfo"
+	if st, err := os.Stat(p); err != nil || st.IsDir() || st.Size() == 0 {
+		return "", ""
+	}
+	doc, err := ParseNfoFile(p)
+	if err != nil {
+		return "", ""
+	}
+	title := strings.TrimSpace(string(doc.Title))
+	plot := strings.TrimSpace(string(doc.Plot))
+	if plot == "" {
+		plot = strings.TrimSpace(string(doc.Overview))
+	}
+	if plot == "" {
+		plot = strings.TrimSpace(string(doc.Outline))
+	}
+	return title, store.CleanPlot(plot)
+}
+
 // NfoInfo returns (title, plot) of the first .nfo in files (for folder scanning).
 func NfoInfo(dir string, files []string) (string, string) {
 	for _, f := range files {
