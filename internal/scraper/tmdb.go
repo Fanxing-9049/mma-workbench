@@ -136,6 +136,32 @@ func (d *TMDBDetail) Date() string {
 	return d.FirstAirDate
 }
 
+type TMDBEpisode struct {
+	EpisodeNumber int    `json:"episode_number"`
+	SeasonNumber  int    `json:"season_number"`
+	Name          string `json:"name"`
+	Overview      string `json:"overview"`
+	AirDate       string `json:"air_date"`
+	StillPath     string `json:"still_path"`
+}
+
+type TMDBSeason struct {
+	SeasonNumber int           `json:"season_number"`
+	Episodes     []TMDBEpisode `json:"episodes"`
+}
+
+// Season fetches a TV season with its episodes (zh-CN names/overviews).
+func (t *TMDB) Season(tvID, season int) (*TMDBSeason, error) {
+	q := url.Values{}
+	q.Set("language", t.Language)
+	var out TMDBSeason
+	path := "/tv/" + strconv.Itoa(tvID) + "/season/" + strconv.Itoa(season)
+	if err := t.getJSON(path, q, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 func (t *TMDB) getJSON(path string, q url.Values, out any) error {
 	if t.APIKey == "" {
 		return fmt.Errorf("未配置 TMDB API Key")

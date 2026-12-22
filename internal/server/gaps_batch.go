@@ -94,6 +94,29 @@ func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, job)
 }
 
+func (s *Server) handleGapBatchEpisodes(w http.ResponseWriter, r *http.Request) {
+	body, tooBig := readBody(r, 65536)
+	if tooBig {
+		writeErr(w, 413, "too large")
+		return
+	}
+	req, ok := parseJSONBody(body)
+	if !ok {
+		writeErr(w, 400, "bad request")
+		return
+	}
+	lib := catalog.GapStr(req["lib"])
+	filter := catalog.GapStr(req["filter"])
+	q := catalog.GapStr(req["q"])
+	limit := int(catalog.GapInt(req["limit"]))
+	job, code, msg := s.gaps.StartEpisodeBatch(lib, filter, q, limit)
+	if code != 200 {
+		writeErr(w, code, msg)
+		return
+	}
+	writeJSON(w, 200, job)
+}
+
 func (s *Server) handleGapBatchStatus(w http.ResponseWriter, r *http.Request) {
 	id := firstOr(r.URL.Query(), "id", "")
 	if id != "" {

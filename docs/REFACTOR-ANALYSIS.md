@@ -885,4 +885,16 @@ web/
 - 缺项统计：`ComputeGapStats` 新增 `episode_total`/`no_ep_plot`/`items_no_ep_plot`；工作台新增「缺分集简介」统计卡与筛选 tab（`filter=ep_plot`，handler 白名单已加），行内显示「缺分集简介 x/y」标签，行数据附带 `ep_count`/`ep_no_plot`。
 - 测试：`server/episode_meta_test.go`（索引分集 NFO、目录 NFO 不被分集覆盖、统计与筛选、详情返回分集简介）。
 - 验证：`go vet`、全量测试通过；部署 9216，`/api/gaps/stats` 返回 `episode_total=13885 / no_ep_plot=5392 / items_no_ep_plot=702`，`filter=ep_plot` total 702；仙逆详情 174 集中 137 集带简介。
-- 运行影响：本地修改未提交/未推送；线上 9216 已运行该构建。
+- 运行影响：本地已提交 a042144（未推送）；线上 9216 已运行该构建。
+
+
+## 86. 分集简介手动补全（TMDB 分集接口 + 分集级覆盖表，本地未推送）
+
+- TMDB 客户端新增 `Season(tvID, season)`（`/tv/{id}/season/{n}`），返回 `TMDBEpisode{EpisodeNumber,SeasonNumber,Name,Overview,AirDate,StillPath}`。
+- 新表 `episode_override`（`media_file_id` 主键、`item_id/public_id/season_no/episode_no/title/plot/updated_at`）：只保存 TMDB 分集标题/简介；`applyEpisodeOverrideTx` 在扫描写回 `media_file` 时只补空的 `ep_title`/`ep_plot`，本地 NFO 永远优先。
+- 新增 `internal/server/item_scrape_episodes.go`：`scrapeItemEpisodes` 先用 `item_override` 的 tv 匹配，否则 `findTMDBTV` 搜索；按条目内出现的季号拉 TMDB 分季数据，按 `season+episode` 匹配；已有标题/简介不覆盖；单条接口 `POST /api/item/scrape/episodes`（`permMetadataEdit`，仅正经库，MDC 返回 400）。
+- 工作台批量：`gaps.StartEpisodeBatch/RunEpisodeBatch`（`POST /api/gaps/batch/episodes`，filter 仅 `ep_plot`，最多 2 并发、默认 30/上限 100；跳过 MDC 与无缺项条目；`BatchJob` 新增 `kind`/`filled` 字段，状态仍走 `/api/gaps/batch/status`）；`gaps.Deps` 新增 `EpisodeFill` 回调，`store.go` 接 `episodeFillForBatch`。
+- 前端：后台详情 TMDB 区块在分集条目显示「补分集简介」；工作台非 MDC 且缺分集简介行显示「补分集简介」；`filter=ep_plot` 显示「批量补分集简介」按钮，进度面板支持 `filled` 状态与补全/跳过/失败计数。
+- 测试：`server/item_scrape_episodes_test.go`（TMDB mock：本地 NFO 优先、只补空字段、重扫重放 override、二次刮削 filled=0）。
+- 验证：`gofmt`/`go vet`/全量 `go test ./...` 全绿（server 123.7s）；部署 9216 实测 `一斩苍穹` 2/2 集补全（TMDB 303287），`一伞烟雨` 24 集中 2 集补全（TMDB 261011），详情返回分集简介；批量接口对 `国漫` 2 条执行正常（无新增时跳过）。
+- 运行影响：本地未推送；线上 9216 已运行该构建。

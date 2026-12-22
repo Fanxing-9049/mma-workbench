@@ -207,6 +207,17 @@ CREATE TABLE IF NOT EXISTS item_override(
   backdrop_file TEXT DEFAULT '',
   updated_at INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS episode_override(
+  media_file_id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL,
+  public_id TEXT DEFAULT '',
+  season_no INTEGER DEFAULT 0,
+  episode_no INTEGER DEFAULT 0,
+  title TEXT DEFAULT '',
+  plot TEXT DEFAULT '',
+  updated_at INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_ep_override_item ON episode_override(item_id);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 `
 

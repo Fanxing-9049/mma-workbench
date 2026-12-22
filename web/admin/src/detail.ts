@@ -307,7 +307,7 @@ function adRenderTmdb(){
   const d = ADETAIL, box = $("adTmdb"); if (!box) return;
   if (!d || d.mdc_lib !== false){ box.style.display = "none"; return; }
   box.style.display = "flex";
-  const stEl = $("adTmdbState"), metaEl = $("adTmdbMeta"), errEl = $("adTmdbErr"), btn = $("adTmdbBtn");
+  const stEl = $("adTmdbState"), metaEl = $("adTmdbMeta"), errEl = $("adTmdbErr"), btn = $("adTmdbBtn"), epBtn = $("adTmdbEpBtn");
   const missing = [];
   if (!d.has_overview) missing.push("简介");
   if (!d.has_poster) missing.push("海报");
@@ -322,6 +322,7 @@ function adRenderTmdb(){
   metaEl.textContent = "只补缺失字段，不覆盖现有内容，不写媒体目录";
   errEl.textContent = "";
   if (btn){ btn.disabled = false; btn.textContent = d.tmdb_scraped ? "重新获取并补缺" : "补全缺失元数据"; }
+  if (epBtn){ epBtn.style.display = d.episode_mode ? "" : "none"; epBtn.disabled = false; epBtn.textContent = "补分集简介"; }
 }
 function adRenderMdc(){
   const d = ADETAIL, box = $("adMdc"); if (!box) return;
@@ -485,6 +486,18 @@ async function adTmdbScrape(){
     if (btn){ btn.disabled = false; btn.textContent = "补全缺失元数据"; }
   }
 }
+async function adTmdbEpScrape(){
+  const d = ADETAIL; if (!d || d.mdc_lib !== false) return;
+  const btn = $("adTmdbEpBtn"); if (btn){ btn.disabled = true; btn.textContent = "补全中…"; }
+  try {
+    const r = await api("/api/item/scrape/episodes", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: d.id }) });
+    toast(`TMDB 分集已补全 ${r.filled || 0} 集（已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
+    await openAdminDetail(d.id);
+  } catch(e){
+    toast("TMDB 分集刮削失败：" + e.message, true);
+    if (btn){ btn.disabled = false; btn.textContent = "补分集简介"; }
+  }
+}
 async function adMdcAdd(){
   const d = ADETAIL; if (!d || d.mdc_lib === false) return;
   const btn = $("adMdcAdd"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
@@ -568,6 +581,7 @@ export function bindPlayer(){
   if ($("adMdcRestart")) $("adMdcRestart").onclick = adMdcRestart;
   if ($("adMdcAdd")) $("adMdcAdd").onclick = adMdcAdd;
   if ($("adTmdbBtn")) $("adTmdbBtn").onclick = adTmdbScrape;
+  if ($("adTmdbEpBtn")) $("adTmdbEpBtn").onclick = adTmdbEpScrape;
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     const adm = $("admodal"), pm = $("pmodal");

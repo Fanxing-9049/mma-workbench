@@ -38,6 +38,8 @@ function gapBatchVisible(){
 function gapSyncBatchBtn(){
   const b = $("gapBatch");
   if (b) b.style.display = gapBatchVisible() ? "" : "none";
+  const be = $("gapBatchEp");
+  if (be) be.style.display = G.filter === "ep_plot" ? "" : "none";
 }
 function setGapFilter(f){
   G.filter = f; G.page = 1; G.items = []; G.total = 0;
@@ -56,15 +58,18 @@ function renderGapBatch(j){
   const pct = j.total ? Math.round((j.done || 0) * 100 / j.total) : 100;
   const head = $("gapBatchHead"), fill = $("gapBatchFill"), list = $("gapBatchItems");
   if (head){
-    head.innerHTML = `批量重刮 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 提交 ${fmtNum(j.submitted)} · 重扫 ${fmtNum(j.rescanned)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}` +
+    const epJob = j.kind === "episodes";
+    head.innerHTML = (epJob
+      ? `批量补分集简介 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 补全 ${fmtNum(j.filled)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`
+      : `批量重刮 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 提交 ${fmtNum(j.submitted)} · 重扫 ${fmtNum(j.rescanned)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`) +
       (j.matched > j.total ? ` <span style="color:var(--dim)">（当前筛选共 ${fmtNum(j.matched)} 条，本轮处理前 ${fmtNum(j.limit)} 条）</span>` : "");
   }
   if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
   if (list){
-    const label = { queued:"排队中", waiting:"等待 MDC", rescanned:"已重扫", skipped:"跳过", failed:"失败", planned:"计划处理" };
+    const label = { queued:"排队中", waiting:"等待 MDC", rescanned:"已重扫", skipped:"跳过", failed:"失败", planned:"计划处理", filled:"已补全" };
     list.innerHTML = (j.items || []).map(it => {
       const act = label[it.action] || it.action;
-      const color = it.action === "failed" ? "bad" : (it.action === "skipped" ? "dim" : (it.action === "rescanned" ? "ok" : ""));
+      const color = it.action === "failed" ? "bad" : (it.action === "skipped" ? "dim" : ((it.action === "rescanned" || it.action === "filled") ? "ok" : ""));
       const tag = `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(act)}</span>`;
       return `<div style="padding:2px 0"><b>${esc(it.num || "")}</b> ${esc(it.name || "")} ${tag}${it.reason ? ` <span style="color:var(--dim)">${esc(it.reason)}</span>` : ""}</div>`;
     }).join("");
@@ -82,7 +87,8 @@ async function startGapBatchPoll(id){
         if (GAP_BATCH_ID === j.id) GAP_BATCH_ID = null;
         await loadGapStats(true);
         await loadGapItems();
-        toast(`批量重刮完成：重扫 ${j.rescanned || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
+        if (j.kind === "episodes") toast(`批量补分集简介完成：补全 ${j.filled || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
+        else toast(`批量重刮完成：重扫 ${j.rescanned || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
       }
     } catch(e){ /* 轮询失败等下一次 */ }
   };
@@ -105,6 +111,24 @@ async function gapBatchStart(){
     toast("批量重刮失败：" + e.message, true);
   } finally {
     if (btn){ btn.disabled = false; btn.textContent = "批量重刮"; }
+  }
+}
+async function gapBatchEpStart(){
+  if (!confirm("将用 TMDB 为当前筛选的缺分集简介条目补全分集标题/简介（最多 50 条，最多 2 个并发；只补空字段，已有 NFO 优先，不写媒体目录；仅正经库，MDC 库会跳过）。确定开始吗？")) return;
+  const btn = $("gapBatchEp"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await api("/api/gaps/batch/episodes", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ lib:G.lib, filter:G.filter, q:G.q, limit:50 })
+    });
+    GAP_BATCH_ID = r.id;
+    renderGapBatch(r);
+    toast("批量补分集简介已开始");
+    startGapBatchPoll(r.id);
+  } catch(e){
+    toast("批量补分集简介失败：" + e.message, true);
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = "批量补分集简介"; }
   }
 }
 async function gapPollTask(id, tid){
@@ -209,6 +233,7 @@ function gapRowHtml(it){
     acts += ` <button class="btn primary" data-gapact="add" data-id="${esc(it.id)}">加入刮削</button>`;
   } else {
     acts += ` <button class="btn primary" data-gapact="tmdb" data-id="${esc(it.id)}">TMDB 补全</button>`;
+    if (it.ep_no_plot > 0) acts += ` <button class="btn" data-gapact="tmdbep" data-id="${esc(it.id)}">补分集简介</button>`;
     acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
   }
   const err = it.mdc_error ? `<div class="sub" style="color:var(--bad);margin-top:3px" title="${esc(it.mdc_error)}">${esc(String(it.mdc_error).slice(0, 80))}</div>` : "";
@@ -276,6 +301,9 @@ async function gapAction(act, id, btn){
       const r = await api("/api/item/scrape", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id }) });
       const filled = (r.filled || []).join(",") || "无新增";
       toast(`TMDB 已补全：${filled}`);
+    } else if (act === "tmdbep"){
+      const r = await api("/api/item/scrape/episodes", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id }) });
+      toast(`TMDB 分集补全：${r.filled || 0} 集（已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
     } else if (act === "restart"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_restart" }) });
       toast("已提交 MDC 重刮" + (r.mdc_id ? ` #${r.mdc_id}` : ""));
@@ -302,6 +330,7 @@ export async function renderGaps(){
         <select class="sel" id="gapLib"></select>
         <input id="gapQ" class="search" placeholder="搜索番号 / 名称…" value="${esc(G.q)}">
         <button class="btn" id="gapBatch" style="display:none" title="批量重刮当前筛选：最多 2 个并发，未关联 MDC / 源文件不存在会跳过">批量重刮</button>
+        <button class="btn" id="gapBatchEp" style="display:none" title="用 TMDB 批量补分集简介：最多 2 个并发，只补空字段，仅正经库">批量补分集简介</button>
         <button class="btn" id="gapRefresh">刷新统计</button>
       </div>
     </div>
@@ -328,10 +357,13 @@ export async function renderGaps(){
     timer = setTimeout(() => { G.q = e.target.value.trim(); G.page = 1; G.items = []; G.total = 0; loadGapItems(); }, 300);
   });
   if ($("gapBatch")) $("gapBatch").onclick = () => gapBatchStart();
+  if ($("gapBatchEp")) $("gapBatchEp").onclick = () => gapBatchEpStart();
   if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true); };
   await Promise.all([loadGapStats(), loadGapItems()]);
   stopGapBatchPoll();
-  api("/api/gaps/batch/status").then(j => {
+  api("/api/gaps/batch/status").then(r => {
+    const jobs = (r && r.jobs) || [];
+    const j = jobs[0];
     if (!j) return;
     if (j.status === "running"){ GAP_BATCH_ID = j.id; renderGapBatch(j); startGapBatchPoll(j.id); }
     else if (j.finished_at && Date.now() / 1000 - j.finished_at < 300){ renderGapBatch(j); }

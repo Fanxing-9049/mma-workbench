@@ -194,6 +194,7 @@ func New(cfg Config) *Server {
 		MdcTaskIDForItem: s.mdcTaskIDForItem,
 		MdcCall:          s.mdcCall,
 		FileExists:       store.FileExists,
+		EpisodeFill:      s.episodeFillForBatch,
 	})
 	s.folder = folder.NewService(folder.Deps{
 		Libraries:       s.getLibraries,

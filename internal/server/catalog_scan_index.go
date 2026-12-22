@@ -151,6 +151,11 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 				continue
 			}
 		}
+		if c.s != nil && (epNo > 0 || epSeason > 0) {
+			if e := c.s.applyEpisodeOverrideTx(tx, mid); e != nil {
+				log.Printf("[catalog] apply episode override %d: %v", mid, e)
+			}
+		}
 		for _, sr := range scanner.SubtitleRows(subs) {
 			_, _ = tx.Exec(`insert into subtitle(media_file_id,rel_path,lang,label,format,mtime) values(?,?,?,?,?,?)
 				on conflict(media_file_id,rel_path) do update set lang=excluded.lang,label=excluded.label,format=excluded.format,mtime=excluded.mtime`,
