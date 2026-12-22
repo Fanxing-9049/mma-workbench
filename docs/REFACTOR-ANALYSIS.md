@@ -645,3 +645,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 23 个有测试的包全绿（server 50.8s，emby 0.005s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 57. 阶段 2：Emby 媒体源构建迁出（`internal/playback`）
+
+- 新增 `internal/playback`：`File{Item, File}`、`Deps{Probe, ProbeStrm, SubtitleStreams}`、`Service.SourcesForFilesProfile(embyID, files, prof, startTicks, tok)`；包含直连/HLS 分流、MediaStreams 组装、TranscodingUrl 拼接（相对路径不带 `/emby` 前缀）。
+- server：`emby_playback.go` 的 `embyMediaSourcesForFilesProfile` 改为装配 `playbackSvc()` + 转换 `[]embyEpisodeFile → []playback.File`；`embyMediaSources*` 与 `embyResolveStreamFile`/`embyStream`/`embyTranscode` 仍留 server（HTTP 层）。
+- `playback_test.go`：nil profile 直连、hevc/mkv 对 h264 限定 profile 走 HLS、TranscodingUrl 参数与 token 编码、流数量。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 24 个有测试的包全绿（server 51.1s，playback 0.008s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
