@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"mma/internal/catalog"
 	"mma/internal/store"
 	"mma/internal/userdata"
 	"strings"
@@ -34,37 +35,11 @@ func (s *Server) userQueryMaps(q string, args ...any) []map[string]any {
 // catItemRowsByIDs loads live catalog item rows (with lib and host_path) for
 // the given ids in chunks. Missing/deleted items are simply absent.
 func (s *Server) catItemRowsByIDs(ids []int64) map[int64]map[string]any {
-	out := map[int64]map[string]any{}
-	if len(ids) == 0 {
-		return out
-	}
 	c := s.catUsable()
 	if c == nil || c.db == nil {
-		return out
+		return map[int64]map[string]any{}
 	}
-	const chunk = 400
-	for start := 0; start < len(ids); start += chunk {
-		end := start + chunk
-		if end > len(ids) {
-			end = len(ids)
-		}
-		part := ids[start:end]
-		ph := make([]string, len(part))
-		args := make([]any, len(part))
-		for i, id := range part {
-			ph[i] = "?"
-			args[i] = id
-		}
-		q := `select i.*, l.name as lib,
-			(select count(*) from media_file mf2 where mf2.item_id=i.id and mf2.episode_no>0) as ec,
-			(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
-			from item i join library l on l.id=i.library_id
-			where i.deleted_at=0 and l.enabled=1 and i.id in (` + strings.Join(ph, ",") + `)`
-		for _, r := range c.queryMaps(q, args...) {
-			out[mapInt64Must(r, "id")] = r
-		}
-	}
-	return out
+	return catalog.ItemRowsByIDs(c.db, ids)
 }
 
 // deleteUserDataForFiles removes user rows attached to catalog media file ids

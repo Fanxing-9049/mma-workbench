@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mma/internal/catalog"
 	"mma/internal/store"
 	"net/http"
 	"strings"
@@ -72,10 +73,10 @@ func (s *Server) gapBatchPruneLocked() {
 }
 
 func gapBatchStatusOf(it map[string]any) (int, bool) {
-	if it["mdc_status"] == nil || gapStr(it["mdc_status"]) == "" {
+	if it["mdc_status"] == nil || catalog.GapStr(it["mdc_status"]) == "" {
 		return 0, false
 	}
-	return int(gapInt(it["mdc_status"])), true
+	return int(catalog.GapInt(it["mdc_status"])), true
 }
 
 func (s *Server) mdcCall(method, path string, payload any) (int, string) {
@@ -112,7 +113,7 @@ func (s *Server) mdcTaskIDForItem(pub string) (int64, string, string) {
 	if len(rows) == 0 {
 		return 0, "", "item has no media file"
 	}
-	hp := gapStr(rows[0]["host_path"])
+	hp := catalog.GapStr(rows[0]["host_path"])
 	if hp == "" {
 		return 0, "", "item has no media file"
 	}
@@ -128,8 +129,8 @@ func (s *Server) mdcTaskIDForItem(pub string) (int64, string, string) {
 	if err != nil || len(rows) == 0 {
 		return 0, "", "没有匹配到 MDC 任务"
 	}
-	id := gapInt(rows[0]["id"])
-	return id, gapStr(rows[0]["target_path"]), ""
+	id := catalog.GapInt(rows[0]["id"])
+	return id, catalog.GapStr(rows[0]["target_path"]), ""
 }
 
 func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (gapBatchJob, int, string) {
@@ -164,14 +165,14 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 	raw, _ := d["items"].([]map[string]any)
 	items := make([]gapBatchItem, 0, len(raw))
 	for _, it := range raw {
-		gi := gapBatchItem{ID: gapStr(it["id"]), Name: gapStr(it["name"]), Num: gapStr(it["num"])}
-		if mid := gapInt(it["mdc_id"]); mid > 0 {
+		gi := gapBatchItem{ID: catalog.GapStr(it["id"]), Name: catalog.GapStr(it["name"]), Num: catalog.GapStr(it["num"])}
+		if mid := catalog.GapInt(it["mdc_id"]); mid > 0 {
 			gi.MDCId = mid
 		}
 		st, hasSt := gapBatchStatusOf(it)
-		hp := gapStr(it["path"])
+		hp := catalog.GapStr(it["path"])
 		switch {
-		case gapStr(it["mdc_state"]) != "linked" || gi.MDCId == 0:
+		case catalog.GapStr(it["mdc_state"]) != "linked" || gi.MDCId == 0:
 			gi.Action, gi.Reason = "skipped", "未关联 MDC 任务"
 		case hasSt && (st == 0 || st == 1 || st == 3 || st == 4):
 			gi.Action, gi.Reason = "skipped", "MDC 任务处理中"
@@ -192,7 +193,7 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 	id := fmt.Sprintf("b%d", time.Now().UnixNano())
 	job := &gapBatchJob{
 		ID: id, Lib: lib, Filter: filter, Q: q, Limit: limit,
-		Matched: int(gapInt(d["total"])), DryRun: dryRun, Status: "done",
+		Matched: int(catalog.GapInt(d["total"])), DryRun: dryRun, Status: "done",
 		Total: len(items), Items: items, StartedAt: time.Now().Unix(), FinishedAt: time.Now().Unix(),
 	}
 	if !dryRun {
@@ -294,13 +295,13 @@ func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	lib := gapStr(req["lib"])
-	filter := gapStr(req["filter"])
+	lib := catalog.GapStr(req["lib"])
+	filter := catalog.GapStr(req["filter"])
 	if filter == "" {
 		filter = "mdc_failed"
 	}
-	q := gapStr(req["q"])
-	limit := int(gapInt(req["limit"]))
+	q := catalog.GapStr(req["q"])
+	limit := int(catalog.GapInt(req["limit"]))
 	if limit <= 0 {
 		limit = 50
 	}

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"log"
+	"mma/internal/catalog"
 	"strings"
 	"time"
 )
@@ -20,60 +21,11 @@ func (s *Server) gapCount(q string, args ...any) int64 {
 }
 
 func (s *Server) gapComputeStats(idx *gapMdcIndex) map[string]any {
-	if idx == nil {
-		idx = &gapMdcIndex{rel: map[string]gapTaskInfo{}, num: map[string]gapTaskInfo{}}
-	}
 	c := s.catUsable()
 	if c == nil {
 		return map[string]any{"ts": time.Now().Unix()}
 	}
-	var total, noPoster, noOverview, missingAny int64
-	_ = c.db.QueryRow(`select count(*),
-		coalesce(sum(case when i.has_poster=0 then 1 else 0 end),0),
-		coalesce(sum(case when i.has_overview=0 then 1 else 0 end),0),
-		coalesce(sum(case when i.has_poster=0 or i.has_overview=0 then 1 else 0 end),0)
-		from item i join library l on l.id=i.library_id where i.deleted_at=0 and l.enabled=1`).Scan(&total, &noPoster, &noOverview, &missingAny)
-
-	var javTotal, linked, failed int64
-	rows, err := c.db.Query(`select coalesce(i.num,''), l.name, coalesce(i.rel_dir,'')
-		from item i join library l on l.id=i.library_id
-		where i.deleted_at=0 and l.enabled=1 and ` + gapJavCond)
-	if err == nil {
-		for rows.Next() {
-			var num, lib, rel string
-			if rows.Scan(&num, &lib, &rel) != nil {
-				continue
-			}
-			javTotal++
-			key := lib + "/" + itemFolderRel(rel)
-			hit, ok := idx.rel[key]
-			if !ok {
-				nn := strings.ToUpper(strings.TrimSpace(num))
-				if nn != "" {
-					hit, ok = idx.num[nn]
-				}
-			}
-			if ok {
-				linked++
-				if hit.status == -1 || hit.status == -2 {
-					failed++
-				}
-			}
-		}
-		rows.Close()
-	}
-	return map[string]any{
-		"total":           total,
-		"no_poster":       noPoster,
-		"no_overview":     noOverview,
-		"missing_any":     missingAny,
-		"jav_total":       javTotal,
-		"mdc_linked":      linked,
-		"mdc_unlinked":    javTotal - linked,
-		"mdc_failed":      failed,
-		"mdc_task_failed": idx.failedTasks,
-		"ts":              time.Now().Unix(),
-	}
+	return catalog.ComputeGapStats(c.db, idx)
 }
 
 func (s *Server) gapStats(force bool) map[string]any {
