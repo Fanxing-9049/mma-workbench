@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mma/internal/media"
 	"mma/internal/store"
 	"net/http"
 	"net/url"
@@ -210,7 +211,7 @@ func (s *Server) webhookPost(ep webhookEndpoint, ev webhookEvent, body []byte) (
 	if err != nil || (pu.Scheme != "http" && pu.Scheme != "https") || pu.Hostname() == "" {
 		return false, 0, "invalid endpoint url", 0
 	}
-	if isPrivateMediaHost(pu.Hostname()) && !allowPrivate && !s.cfg.ProxyAllow[pu.Hostname()] {
+	if media.IsPrivateHost(pu.Hostname()) && !allowPrivate && !s.cfg.ProxyAllow[pu.Hostname()] {
 		return false, 0, "private address not allowed (enable allow_private)", 0
 	}
 	ts := strconv.FormatInt(time.Now().Unix(), 10)

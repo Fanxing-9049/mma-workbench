@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"mma/internal/media"
 	"net"
 	"net/http"
 	"net/url"
@@ -111,20 +112,6 @@ func (s *Server) cdnOpenCtx(ctx context.Context, rawURL, rng string) (*http.Resp
 // passed item ACL checks and must not be re-validated against the strm index.
 type mediaURLTrustKey struct{}
 
-// isPrivateMediaHost reports whether host is a loopback/private/link-local IP
-// literal or localhost. Hostnames are not resolved here to keep proxying fast.
-func isPrivateMediaHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
-	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".local") {
-		return true
-	}
-	ip := net.ParseIP(h)
-	if ip == nil {
-		return false
-	}
-	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
-}
-
 // mediaTargetAllowed validates a resolved CDN target URL (after strm302).
 func (s *Server) mediaTargetAllowed(target string) bool {
 	tu, err := url.Parse(target)
@@ -137,7 +124,7 @@ func (s *Server) mediaTargetAllowed(target string) bool {
 	if !s.authEnabled() {
 		return true
 	}
-	return !isPrivateMediaHost(tu.Hostname())
+	return !media.IsPrivateHost(tu.Hostname())
 }
 
 // handleEmbyMedia proxies an upstream media URL (strm302 -> 115 CDN) with Range passthrough.
@@ -170,7 +157,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	// Loopback/private targets are only proxied when they come from a real .strm
 	// entry (LAN strm302 servers) or are explicitly allow-listed; internal
 	// embyStream calls are trusted and bypass this.
-	if !trusted && !s.cfg.ProxyAllow[pu.Hostname()] && !inStrm && isPrivateMediaHost(pu.Hostname()) && !s.allowLoopbackProxy {
+	if !trusted && !s.cfg.ProxyAllow[pu.Hostname()] && !inStrm && media.IsPrivateHost(pu.Hostname()) && !s.allowLoopbackProxy {
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
 		return
 	}

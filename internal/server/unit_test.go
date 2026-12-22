@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/config"
 	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
@@ -114,7 +115,7 @@ func TestSanitizeAndCatText(t *testing.T) {
 		"list":      []any{map[string]any{"cookie": "c"}, "plain"},
 		"secretObj": map[string]any{"x": "y"},
 	}
-	out := sanitize(in).(map[string]any)
+	out := config.SanitizeSecrets(in).(map[string]any)
 	if out["api_key"] != "***" || out["token"] != "" {
 		t.Fatalf("sanitize scalars: %v", out)
 	}
