@@ -1,12 +1,12 @@
 //go:build windows
 
-package server
+package store
 
 import "golang.org/x/sys/windows"
 
 // diskUsage returns total/used/free bytes for the volume containing path,
 // matching shutil.disk_usage semantics on Windows.
-func diskUsage(path string) (total, used, free uint64, err error) {
+func DiskUsage(path string) (total, used, free uint64, err error) {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, 0, 0, err

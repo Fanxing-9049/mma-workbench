@@ -38,7 +38,7 @@ func (s *Server) ensureAuthStore() *authStore {
 			store.Warnf("[rbac] user data schema failed: %v", err)
 			return
 		}
-		if err := s.migrateLegacyState(db); err != nil {
+		if err := store.MigrateLegacyState(db, s.cfg.CatalogDB, s.stateDBPath()); err != nil {
 			store.Warnf("[state] legacy migration failed: %v", err)
 		}
 		if err := s.migrateLegacyUserData(db); err != nil {

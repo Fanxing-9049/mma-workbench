@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"mma/internal/store"
 	"time"
 )
 
@@ -24,7 +25,7 @@ func (s *Server) disksInfo() []map[string]any {
 		}
 		ch := make(chan usage, 1)
 		go func(path string) {
-			t, u, f, e := diskUsage(path)
+			t, u, f, e := store.DiskUsage(path)
 			ch <- usage{t, u, f, e}
 		}(d.Host)
 		var u usage
