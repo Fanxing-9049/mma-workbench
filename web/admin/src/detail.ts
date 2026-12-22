@@ -491,7 +491,7 @@ async function adTmdbEpScrape(){
   const btn = $("adTmdbEpBtn"); if (btn){ btn.disabled = true; btn.textContent = "补全中…"; }
   try {
     const r = await api("/api/item/scrape/episodes", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: d.id }) });
-    toast(`TMDB 分集已补全 ${r.filled || 0} 集（已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
+    toast(`TMDB 分集已补全 ${r.filled || 0} 集（剧照 ${r.stills || 0}，已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
     await openAdminDetail(d.id);
   } catch(e){
     toast("TMDB 分集刮削失败：" + e.message, true);

@@ -918,3 +918,15 @@ web/
 - `emby_action.go`：`mdc_add` 成功后调用 `s.gapCacheClear()`，避免查缺补漏工作台继续显示旧关联状态。
 - 验证：目标测试、`go vet`、全量 `go test ./...` 全绿（server 73.8s）；构建部署 9216，`/healthz` ok。
 - 运行影响：本地未推送；线上 9216 已运行 `8b1b4ff`。
+
+
+## 89. 分集剧照 still（TMDB 分集 still + 本地优先，本地未推送）
+
+- 表结构：`media_file` 新增 `ep_still`；`episode_override` 新增 `still_file`；`EnsureV2Schema` 兼容旧库（先建 `episode_override` 再补列）。
+- 分集刮削 `scrapeItemEpisodes`：按季读取 TMDB `still_path`，仅当条目没有本地分集图（`localEpisodeThumb`）且没有已下载剧照时，下载 `w300` 到 `data_dir/artwork/{public_id}-ep{media_file_id}.jpg`，写入 `episode_override.still_file` 并回填 `media_file.ep_still`；本地图/本地 NFO 仍优先；响应新增 `stills` 计数。
+- `applyEpisodeOverrideTx` 重扫时同时补空的 `ep_still`。
+- `catalog_epthumb.go`：`/api/emby/epthumb` 先返回本地分集图，没有时回退 `media_file.ep_still` 指向的 TMDB 剧照；查看器分集缩略图无需改接口。
+- 前端：详情/工作台补分集 toast 增加「剧照 N」。
+- 测试：`TestEpisodeScrapeFillsMissingOnly` 增加 mock still 下载、`ep_still` 落库、`/api/emby/epthumb` 回退返回剧照、二次刮削不重复下载。
+- 验证：`go vet`、全量 `go test ./...` 全绿（server 69.4s）；部署 9216 实测 `一斩苍穹` 补全 2 集并下载 2 张剧照，`epthumb` 返回 200 image/jpeg（18121B），二次刮削 `filled=0 stills=0`；已有本地分集图的条目（一伞烟雨）stills=0，未覆盖本地图。
+- 运行影响：本地未推送；线上 9216 已运行该构建。

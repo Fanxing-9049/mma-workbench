@@ -22,15 +22,23 @@ func (s *Server) catalogFileThumbFile(pub string, fid int64) string {
 	if it == nil {
 		return ""
 	}
-	files := s.catQueryMaps("select id, host_path from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(it, "id"))
+	files := s.catQueryMaps("select id, host_path, coalesce(ep_still,'') as ep_still from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(it, "id"))
 	if len(files) == 0 {
 		return ""
 	}
 	hp := mapStr(files[0], "host_path")
-	if hp == "" || !store.FileExists(hp) {
-		return ""
+	if hp != "" && store.FileExists(hp) {
+		if p := localEpisodeThumb(hp); p != "" {
+			return p
+		}
 	}
-	return localEpisodeThumb(hp)
+	if still := strings.TrimSpace(mapStr(files[0], "ep_still")); still != "" {
+		p := filepath.Join(s.scrapeDataDir(), "artwork", filepath.Base(still))
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+			return p
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleCatalogEpThumb(w http.ResponseWriter, r *http.Request) {

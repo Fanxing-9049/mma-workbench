@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS media_file(
   strm_url TEXT DEFAULT '',
   ep_title TEXT DEFAULT '',
   ep_plot TEXT DEFAULT '',
+  ep_still TEXT DEFAULT '',
   UNIQUE(item_id, rel_path)
 );
 CREATE INDEX IF NOT EXISTS idx_cat_file_item ON media_file(item_id);
@@ -215,6 +216,7 @@ CREATE TABLE IF NOT EXISTS episode_override(
   episode_no INTEGER DEFAULT 0,
   title TEXT DEFAULT '',
   plot TEXT DEFAULT '',
+  still_file TEXT DEFAULT '',
   updated_at INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_ep_override_item ON episode_override(item_id);
@@ -301,6 +303,19 @@ func EnsureV2Schema(db *sql.DB) error {
 	if db == nil {
 		return nil
 	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS episode_override(
+  media_file_id INTEGER PRIMARY KEY,
+  item_id INTEGER NOT NULL,
+  public_id TEXT DEFAULT '',
+  season_no INTEGER DEFAULT 0,
+  episode_no INTEGER DEFAULT 0,
+  title TEXT DEFAULT '',
+  plot TEXT DEFAULT '',
+  still_file TEXT DEFAULT '',
+  updated_at INTEGER DEFAULT 0
+)`); err != nil {
+		return err
+	}
 	cols := []struct{ table, col, decl string }{
 		{"item", "series_key", "TEXT DEFAULT ''"},
 		{"item", "season_no", "INTEGER DEFAULT 0"},
@@ -310,6 +325,8 @@ func EnsureV2Schema(db *sql.DB) error {
 		{"media_file", "strm_url", "TEXT DEFAULT ''"},
 		{"media_file", "ep_title", "TEXT DEFAULT ''"},
 		{"media_file", "ep_plot", "TEXT DEFAULT ''"},
+		{"media_file", "ep_still", "TEXT DEFAULT ''"},
+		{"episode_override", "still_file", "TEXT DEFAULT ''"},
 	}
 	for _, c := range cols {
 		if err := AddColumn(db, c.table, c.col, c.decl); err != nil {

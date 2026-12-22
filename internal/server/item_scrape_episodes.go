@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"mma/internal/scraper"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -15,8 +16,8 @@ import (
 // media_file row after a scan. Only empty title/plot fields are filled, so
 // local NFO metadata always wins.
 func (s *Server) applyEpisodeOverrideTx(tx *sql.Tx, mediaFileID int64) error {
-	var title, plot string
-	err := tx.QueryRow(`select coalesce(title,''), coalesce(plot,'') from episode_override where media_file_id=?`, mediaFileID).Scan(&title, &plot)
+	var title, plot, still string
+	err := tx.QueryRow(`select coalesce(title,''), coalesce(plot,''), coalesce(still_file,'') from episode_override where media_file_id=?`, mediaFileID).Scan(&title, &plot, &still)
 	if err == sql.ErrNoRows {
 		return nil
 	}
@@ -25,8 +26,9 @@ func (s *Server) applyEpisodeOverrideTx(tx *sql.Tx, mediaFileID int64) error {
 	}
 	_, err = tx.Exec(`update media_file set
 		ep_title = case when coalesce(ep_title,'')='' then ? else ep_title end,
-		ep_plot = case when coalesce(ep_plot,'')='' then ? else ep_plot end
-		where id=?`, title, plot, mediaFileID)
+		ep_plot = case when coalesce(ep_plot,'')='' then ? else ep_plot end,
+		ep_still = case when coalesce(ep_still,'')='' then ? else ep_still end
+		where id=?`, title, plot, still, mediaFileID)
 	return err
 }
 
@@ -37,6 +39,7 @@ type episodeScrapeResult struct {
 	Seasons  []int          `json:"seasons"`
 	Episodes int            `json:"episodes"`
 	Filled   int            `json:"filled"`
+	Stills   int            `json:"stills"`
 	Existing int            `json:"existing"`
 	Missing  int            `json:"missing"`
 	Warnings []string       `json:"warnings"`
@@ -133,8 +136,10 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 		epNo     int
 		title    string
 		plot     string
+		still    string
+		hostPath string
 	}
-	rows, err := c.db.Query(`select id, coalesce(season_no,0), coalesce(episode_no,0), coalesce(ep_title,''), coalesce(ep_plot,'')
+	rows, err := c.db.Query(`select id, coalesce(season_no,0), coalesce(episode_no,0), coalesce(ep_title,''), coalesce(ep_plot,''), coalesce(ep_still,''), coalesce(host_path,'')
 		from media_file where item_id=? and (coalesce(season_no,0)>0 or coalesce(episode_no,0)>0) order by season_no, episode_no, id`, itemID)
 	if err != nil {
 		return res, 500, "读取分集失败: " + err.Error()
@@ -143,7 +148,7 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 	itemSeason := int(mapInt64Must(it, "season_no"))
 	for rows.Next() {
 		var f mfRow
-		if err := rows.Scan(&f.id, &f.seasonNo, &f.epNo, &f.title, &f.plot); err != nil {
+		if err := rows.Scan(&f.id, &f.seasonNo, &f.epNo, &f.title, &f.plot, &f.still, &f.hostPath); err != nil {
 			continue
 		}
 		if f.seasonNo <= 0 {
@@ -197,12 +202,19 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 		return res, 502, msg
 	}
 
-	tx, err := c.db.Begin()
-	if err != nil {
-		return res, 500, "数据库事务失败"
+	artDir := filepath.Join(s.scrapeDataDir(), "artwork")
+	if err := os.MkdirAll(artDir, 0o755); err != nil {
+		return res, 500, "创建图片目录失败: " + err.Error()
 	}
-	defer tx.Rollback()
-	now := time.Now().Unix()
+	type epUpdate struct {
+		f       mfRow
+		title   string
+		plot    string
+		still   string
+		hasNew  bool
+		isStill bool
+	}
+	updates := make([]epUpdate, 0, len(files))
 	for _, f := range files {
 		if f.epNo <= 0 {
 			continue
@@ -216,7 +228,27 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 		epPlot := strings.TrimSpace(ep.Overview)
 		fillTitle := strings.TrimSpace(f.title) == "" && epName != ""
 		fillPlot := strings.TrimSpace(f.plot) == "" && epPlot != ""
-		if !fillTitle && !fillPlot {
+		// Local episode artwork always wins; only fetch TMDB stills when the
+		// episode has neither a local thumb nor a previously downloaded still.
+		haveStill := f.hostPath != "" && localEpisodeThumb(f.hostPath) != ""
+		if !haveStill && strings.TrimSpace(f.still) != "" {
+			sp := filepath.Join(artDir, filepath.Base(f.still))
+			if st, err := os.Stat(sp); err == nil && st.Size() > 0 {
+				haveStill = true
+			}
+		}
+		fillStill := false
+		stillFile := ""
+		if !haveStill && strings.TrimSpace(ep.StillPath) != "" {
+			name := fmt.Sprintf("%s-ep%d.jpg", pub, f.id)
+			if err := tmdb.Download(ep.StillPath, "w300", filepath.Join(artDir, name)); err != nil {
+				res.Warnings = append(res.Warnings, fmt.Sprintf("第 %d 集剧照下载失败: %v", f.epNo, err))
+			} else {
+				fillStill = true
+				stillFile = name
+			}
+		}
+		if !fillTitle && !fillPlot && !fillStill {
 			if strings.TrimSpace(f.plot) == "" && epPlot == "" {
 				res.Missing++
 			} else {
@@ -224,24 +256,45 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 			}
 			continue
 		}
-		_, err := tx.Exec(`insert into episode_override(media_file_id, item_id, public_id, season_no, episode_no, title, plot, updated_at)
-			values(?,?,?,?,?,?,?,?)
+		u := epUpdate{f: f, still: stillFile, hasNew: true, isStill: fillStill}
+		if fillTitle {
+			u.title = epName
+		}
+		if fillPlot {
+			u.plot = epPlot
+		}
+		updates = append(updates, u)
+	}
+
+	tx, err := c.db.Begin()
+	if err != nil {
+		return res, 500, "数据库事务失败"
+	}
+	defer tx.Rollback()
+	now := time.Now().Unix()
+	for _, u := range updates {
+		_, err := tx.Exec(`insert into episode_override(media_file_id, item_id, public_id, season_no, episode_no, title, plot, still_file, updated_at)
+			values(?,?,?,?,?,?,?,?,?)
 			on conflict(media_file_id) do update set
 				item_id=excluded.item_id, public_id=excluded.public_id,
 				season_no=excluded.season_no, episode_no=excluded.episode_no,
 				title=case when excluded.title<>'' then excluded.title else episode_override.title end,
 				plot=case when excluded.plot<>'' then excluded.plot else episode_override.plot end,
+				still_file=case when excluded.still_file<>'' then excluded.still_file else episode_override.still_file end,
 				updated_at=excluded.updated_at`,
-			f.id, itemID, pub, f.seasonNo, f.epNo, epName, epPlot, now)
+			u.f.id, itemID, pub, u.f.seasonNo, u.f.epNo, u.title, u.plot, u.still, now)
 		if err != nil {
 			res.Warnings = append(res.Warnings, "保存分集覆盖失败: "+err.Error())
 			continue
 		}
-		if err := s.applyEpisodeOverrideTx(tx, f.id); err != nil {
+		if err := s.applyEpisodeOverrideTx(tx, u.f.id); err != nil {
 			res.Warnings = append(res.Warnings, "应用分集覆盖失败: "+err.Error())
 			continue
 		}
 		res.Filled++
+		if u.isStill {
+			res.Stills++
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return res, 500, "提交分集刮削失败"
@@ -315,6 +368,7 @@ func (s *Server) handleItemScrapeEpisodes(w http.ResponseWriter, r *http.Request
 		"seasons":  res.Seasons,
 		"episodes": res.Episodes,
 		"filled":   res.Filled,
+		"stills":   res.Stills,
 		"existing": res.Existing,
 		"missing":  res.Missing,
 		"warnings": res.Warnings,

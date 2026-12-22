@@ -327,7 +327,7 @@ async function gapAction(act, id, btn){
       toast(`TMDB 已补全：${filled}`);
     } else if (act === "tmdbep"){
       const r = await api("/api/item/scrape/episodes", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id }) });
-      toast(`TMDB 分集补全：${r.filled || 0} 集（已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
+      toast(`TMDB 分集补全：${r.filled || 0} 集（剧照 ${r.stills || 0}，已有 ${r.existing || 0}，无匹配 ${r.missing || 0}）`);
     } else if (act === "restart"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_restart" }) });
       toast("已提交 MDC 重刮" + (r.mdc_id ? ` #${r.mdc_id}` : ""));
