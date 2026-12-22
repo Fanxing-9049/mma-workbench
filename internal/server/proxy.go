@@ -6,7 +6,7 @@ import (
 	"io"
 	"mime"
 	"mma/internal/media"
-	"net"
+	"mma/internal/proxy"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,13 +20,22 @@ const cdnUA = "curl/7.88.1"
 // directUAOK reports whether the browser UA can fetch a strm302 URL directly.
 // 115 CDN only accepts a small set of UAs on signed links; other browsers get
 // an invalid-signature 403, so they are sent through the server proxy instead.
-func directUAOK(ua string) bool {
-	return strings.Contains(ua, "Chrome/130.") || strings.HasPrefix(ua, "curl/") || strings.HasPrefix(ua, "VLC/")
-}
+func directUAOK(ua string) bool { return proxy.DirectUAOK(ua) }
 
 type cdnEntry struct {
 	loc string
 	at  time.Time
+}
+
+func (s *Server) proxySvc() *proxy.Service {
+	return proxy.New(proxy.Deps{
+		Fetch: func(ctx context.Context, target string, hdr map[string]string, timeout time.Duration) (int, http.Header, error) {
+			st, rh, _, err := s.fetchCtx(ctx, "GET", target, nil, hdr, timeout, s.rawClient)
+			return st, rh, err
+		},
+		Cache:     &s.cdnC,
+		UserAgent: cdnUA,
+	})
 }
 
 // strm302Location asks a strm302 endpoint for a fresh CDN redirect Location.
@@ -36,26 +45,7 @@ func (s *Server) strm302Location(rawURL string, timeout time.Duration) string {
 }
 
 func (s *Server) strm302LocationCtx(ctx context.Context, rawURL string, timeout time.Duration) string {
-	pu, err := url.Parse(rawURL)
-	if err != nil || pu.Hostname() == "" {
-		return ""
-	}
-	host := pu.Hostname()
-	port := pu.Port()
-	if port == "" {
-		port = "80"
-	}
-	target := "http://" + net.JoinHostPort(host, port) + pu.RequestURI()
-	hdr := map[string]string{"User-Agent": cdnUA, "Accept": "*/*"}
-	status, rh, _, err := s.fetchCtx(ctx, "GET", target, nil, hdr, timeout, s.rawClient)
-	if err != nil {
-		return ""
-	}
-	switch status {
-	case 301, 302, 303, 307, 308:
-		return rh.Get("Location")
-	}
-	return ""
+	return s.proxySvc().LocationCtx(ctx, rawURL, timeout)
 }
 
 // strm302LocationCached caches CDN locations per pickcode for 90s (max 64 entries).
@@ -64,22 +54,7 @@ func (s *Server) strm302LocationCached(rawURL string, force bool, timeout time.D
 }
 
 func (s *Server) strm302LocationCachedCtx(ctx context.Context, rawURL string, force bool, timeout time.Duration) string {
-	key := rawURL
-	if pu, err := url.Parse(rawURL); err == nil {
-		if pc := pu.Query().Get("pickcode"); pc != "" {
-			key = pc
-		}
-	}
-	if !force {
-		if loc, ok := s.cdnC.Get(key); ok {
-			return loc
-		}
-	}
-	loc := s.strm302LocationCtx(ctx, rawURL, timeout)
-	if loc != "" {
-		s.cdnC.Put(key, loc)
-	}
-	return loc
+	return s.proxySvc().LocationCachedCtx(ctx, rawURL, force, timeout)
 }
 
 // cdnOpen opens a CDN URL with the curl UA and optional Range header.
