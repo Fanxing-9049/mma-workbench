@@ -1,8 +1,7 @@
 package server
 
 import (
-	"encoding/json"
-	"fmt"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/http"
 	"sort"
@@ -109,39 +108,9 @@ func (s *Server) setCatalogWatchSetting(enabled bool) error {
 }
 
 // jsonStringArray is a small helper for NFO tag/genre/actor arrays.
-func jsonStringArray(v any) string {
-	arr, _ := v.([]string)
-	if arr == nil {
-		arr = []string{}
-	}
-	b, _ := json.Marshal(arr)
-	return string(b)
-}
+func jsonStringArray(v any) string { return nfopkg.JSONStringArray(v) }
 
-func nfoStrings(m map[string]any, key string) []string {
-	raw, ok := m[key]
-	if !ok || raw == nil {
-		return []string{}
-	}
-	switch t := raw.(type) {
-	case []string:
-		return t
-	case []any:
-		out := make([]string, 0, len(t))
-		for _, x := range t {
-			if s := strings.TrimSpace(fmt.Sprint(x)); s != "" {
-				out = append(out, s)
-			}
-		}
-		return out
-	case string:
-		if strings.TrimSpace(t) == "" {
-			return []string{}
-		}
-		return []string{t}
-	}
-	return []string{}
-}
+func nfoStrings(m map[string]any, key string) []string { return nfopkg.Strings(m, key) }
 
 func sortedStrings(m map[string]bool) []string {
 	out := make([]string, 0, len(m))

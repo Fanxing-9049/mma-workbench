@@ -1,7 +1,9 @@
 package nfo
 
 import (
+	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"html"
 	"mma/internal/store"
 	"os"
@@ -347,4 +349,41 @@ func HasVideoExt(name string) bool {
 		}
 	}
 	return false
+}
+
+// Strings extracts a string-list NFO field (tags/genres/actors), accepting
+// []string, []any or a single string.
+func Strings(m map[string]any, key string) []string {
+	raw, ok := m[key]
+	if !ok || raw == nil {
+		return []string{}
+	}
+	switch t := raw.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, x := range t {
+			if s := strings.TrimSpace(fmt.Sprint(x)); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return []string{}
+		}
+		return []string{t}
+	}
+	return []string{}
+}
+
+// JSONStringArray marshals a string slice as a JSON array (nil -> []).
+func JSONStringArray(v any) string {
+	arr, _ := v.([]string)
+	if arr == nil {
+		arr = []string{}
+	}
+	b, _ := json.Marshal(arr)
+	return string(b)
 }

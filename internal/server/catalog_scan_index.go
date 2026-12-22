@@ -4,11 +4,9 @@ import (
 	"database/sql"
 	"log"
 	nfopkg "mma/internal/nfo"
-	"mma/internal/store"
+	"mma/internal/scanner"
 	"os"
 	"path/filepath"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -26,105 +24,33 @@ func (c *Catalog) scanDirUnchanged(libID int64, relDir string, dirMtime int64) b
 }
 
 func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir string, force, emit bool) (bool, error) {
-	ents, err := os.ReadDir(folder)
+	meta, err := scanner.ReadFolderMeta(folder, root, relDir)
 	if err != nil {
 		return false, err
 	}
-	names := []string{}
-	videos := []string{}
-	for _, e := range ents {
-		if e.IsDir() {
-			continue
-		}
-		names = append(names, e.Name())
-		if nfopkg.HasVideoExt(e.Name()) {
-			videos = append(videos, e.Name())
-		}
-	}
+	videos := meta.Videos
 	if len(videos) == 0 {
 		return false, nil
 	}
-	sort.Strings(videos)
-	base := filepath.Base(folder)
-	metaDir := folder
-	metaNames := names
-	if isSeasonFolderName(base) {
-		parent := filepath.Dir(folder)
-		if parent != folder && store.DirExists(parent) && strings.HasPrefix(filepath.Clean(parent), filepath.Clean(root)) {
-			if pents, e := os.ReadDir(parent); e == nil {
-				pn := []string{}
-				for _, pe := range pents {
-					if !pe.IsDir() {
-						pn = append(pn, pe.Name())
-					}
-				}
-				metaDir = parent
-				metaNames = pn
-			}
-		}
-	}
-	nfo := nfopkg.NfoFull(metaDir)
-	nfoPath := findNfoFile(metaDir)
-	title := strings.TrimSpace(mapStr(nfo, "title"))
-	if title == "" {
-		if isSeasonFolderName(base) {
-			title = filepath.Base(metaDir)
-		} else {
-			title = base
-		}
-	}
-	num := strings.TrimSpace(mapStr(nfo, "num"))
-	if num == "" {
-		num = base
-	}
-	ov := strings.TrimSpace(mapStr(nfo, "plot"))
-	if ov == "" {
-		ov = strings.TrimSpace(mapStr(nfo, "outline"))
-	}
-	ov = store.CleanPlot(ov)
-	posterPath := nfopkg.FindPoster(metaDir, metaNames)
-	backdropPath := nfopkg.FindArt(metaDir, []string{"fanart", "backdrop", "thumb"})
-	hasPoster := 0
-	if posterPath != "" {
-		hasPoster = 1
-	}
-	hasOv := 0
-	if ov != "" {
-		hasOv = 1
-	}
-	var year int64
-	if y := strings.TrimSpace(mapStr(nfo, "year")); isDigits(y) {
-		year, _ = strconv.ParseInt(y, 10, 64)
-	}
-	premiere := parsePremiereValue(nfo["premiered"])
-	var nfoMtime int64
-	if nfoPath != "" {
-		if st, e := os.Stat(nfoPath); e == nil {
-			nfoMtime = st.ModTime().Unix()
-		}
-	}
-	var newest int64
-	for _, v := range videos {
-		if st, e := os.Stat(filepath.Join(folder, v)); e == nil && st.ModTime().Unix() > newest {
-			newest = st.ModTime().Unix()
-		}
-	}
-	if newest == 0 {
-		newest = time.Now().Unix()
-	}
-	var dirMtime int64
-	if st, e := os.Stat(folder); e == nil {
-		dirMtime = st.ModTime().Unix()
-	}
+	nfo := meta.Nfo
+	title := meta.Title
+	num := meta.Num
+	ov := meta.Ov
+	posterPath := meta.PosterPath
+	backdropPath := meta.Backdrop
+	hasPoster := meta.HasPoster
+	hasOv := meta.HasOv
+	year := meta.Year
+	premiere := meta.Premiere
+	nfoMtime := meta.NfoMtime
+	newest := meta.Newest
+	dirMtime := meta.DirMtime
 	now := time.Now().Unix()
-	tags := jsonStringArray(nfoStrings(nfo, "tags"))
-	genres := jsonStringArray(nfoStrings(nfo, "genres"))
-	actors := jsonStringArray(nfoStrings(nfo, "actors"))
-	itemSeason := 0
-	if se, ok := catalogFolderSeason(filepath.ToSlash(relDir) + "/x"); ok {
-		itemSeason = se
-	}
-	seriesKey := catalogSeriesKeyForItem(title, relDir)
+	tags := meta.Tags
+	genres := meta.Genres
+	actors := meta.Actors
+	itemSeason := meta.ItemSeason
+	seriesKey := meta.SeriesKey
 
 	c.wq.Lock()
 	defer c.wq.Unlock()
