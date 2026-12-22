@@ -77,24 +77,7 @@ func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id str
 			if sid, _ := src["Id"].(string); sid != "" {
 				if fid, err := strconv.ParseInt(sid, 10, 64); err == nil && fid > 0 {
 					if rows := s.catQueryMaps("select host_path from media_file where id=? limit 1", fid); len(rows) > 0 {
-						startSec := float64(startTicks) / 1e7
-						if startSec < 0 {
-							startSec = 0
-						}
-						switch rt := src["RunTimeTicks"].(type) {
-						case int64:
-							if total := float64(rt) / 1e7; total > 0 && startSec >= total {
-								startSec = total - 0.05
-							}
-						case float64:
-							if total := rt / 1e7; total > 0 && startSec >= total {
-								startSec = total - 0.05
-							}
-						}
-						idx := hlsSegIndex(startSec)
-						if idx < 0 {
-							idx = 0
-						}
+						idx := emby.PrestartSegment(startTicks, src["RunTimeTicks"])
 						s.hlsPrestart(mapStr(rows[0], "host_path"), idx)
 					}
 				}
