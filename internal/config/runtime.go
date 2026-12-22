@@ -164,7 +164,7 @@ func ConfigToServer(f File, cfgPath, appDir string) Config {
 		}
 	}
 	cfg := Config{
-		Version:            "1.03.2",
+		Version:            "1.03.3",
 		Port:               PortInt(f.Server.Port, 9212),
 		Host:               strings.TrimSpace(f.Server.Host),
 		AppDir:             appDir,
