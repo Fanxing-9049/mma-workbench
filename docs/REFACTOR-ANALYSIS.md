@@ -574,3 +574,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 17 个有测试的包全绿（server 57.2s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 48. 阶段 2 收尾：system 配置读写迁入 `internal/config`（`refactor/v2`）
+
+- 新增 `internal/config/system.go`：`SystemKeys`、`SysSnapshot(st)`、`(Config).SystemPayload(st, watch, webhookEndpoints)`、`SystemUpdateResult{Keys,WatchChanged,WatchVal}`、`UpdateSystem(st, req, endpointsJSON, endpointsSet)`（空 `tg_token`/`webhook_inbound_token` 忽略、`webhook_inbound_token_clear` 删除、`catalog_watch` 归一 1/0）。
+- server `systemconfig.go`：`sysCfgSnapshot`/`systemConfigPayload` 变薄包装，POST 分支改调 `config.UpdateSystem`；Webhook URL 校验与 secret 合并仍在 server（依赖 `internal/webhook`）。
+- `internal/config/system_test.go` 覆盖 watch 归一、token 空值忽略与清除、endpoints 写入、payload 字段。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 17 个有测试的包全绿（server 78.3s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
