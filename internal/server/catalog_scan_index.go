@@ -3,7 +3,6 @@ package server
 import (
 	"database/sql"
 	"log"
-	nfopkg "mma/internal/nfo"
 	"mma/internal/scanner"
 	"os"
 	"path/filepath"
@@ -107,38 +106,16 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	}
 	keepFiles := map[string]bool{}
 	for i, v := range videos {
-		relKey := filepath.ToSlash(v)
+		fe := scanner.MediaFileFor(folder, relDir, v, itemSeason, i == 0)
+		relKey := fe.RelKey
 		keepFiles[relKey] = true
-		hostPath := filepath.Join(folder, v)
-		st, _ := os.Stat(hostPath)
-		var sz, mt int64
-		if st != nil {
-			sz = st.Size()
-			mt = st.ModTime().Unix()
-		}
-		kind := "local"
-		strmURL := ""
-		if strings.HasSuffix(strings.ToLower(v), ".strm") {
-			kind = "strm"
-			strmURL = readStrm(hostPath)
-		}
-		isPrimary := 0
-		if i == 0 {
-			isPrimary = 1
-		}
-		subs := catalogListSubs(hostPath)
-		hasSub := 0
-		if len(subs) > 0 {
-			hasSub = 1
-		}
-		container := strings.TrimPrefix(filepath.Ext(v), ".")
-		epSeason, epNo := itemSeason, 0
-		if se, ep, ok := catalogEpisodeInfoLoose(filepath.ToSlash(filepath.Join(relDir, v))); ok {
-			epSeason, epNo = se, ep
-			if itemSeason > 0 {
-				epSeason = itemSeason
-			}
-		}
+		hostPath := fe.HostPath
+		kind, strmURL := fe.Kind, fe.StrmURL
+		isPrimary, hasSub := fe.IsPrimary, fe.HasSub
+		subs := fe.Subs
+		container := fe.Container
+		epSeason, epNo := fe.EpSeason, fe.EpNo
+		sz, mt := fe.Size, fe.Mtime
 		mid := oldByRel[relKey]
 		if mid == 0 {
 			// A file path can exist on a soft-deleted item; clean it up so the
@@ -158,7 +135,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		}
 		if mid > 0 {
 			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,season_no=?,episode_no=?,is_primary=?,has_sub=?,strm_url=? where id=?`,
-				v, hostPath, kind, sz, mt, container, nfopkg.VerLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL, mid); e != nil {
+				v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL, mid); e != nil {
 				log.Printf("[catalog] update media_file %s: %v", hostPath, e)
 				continue
 			}
@@ -166,7 +143,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
 		} else {
 			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,season_no,episode_no,is_primary,has_sub,strm_url)
-				values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, nfopkg.VerLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL).Scan(&mid); e != nil {
+				values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL).Scan(&mid); e != nil {
 				log.Printf("[catalog] insert media_file %s: %v", hostPath, e)
 				continue
 			}
