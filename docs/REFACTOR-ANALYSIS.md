@@ -727,3 +727,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 48.8s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 67. 阶段 2：单文件元数据迁出（`scanner.MediaFileFor`）
+
+- 新增 `internal/scanner/file_entry.go`：`FileEntry` 与 `MediaFileFor(dir, relDir, name, itemSeason, primary)`——文件大小/mtime、`.strm` 识别与 URL 读取、外挂字幕列表与 has_sub、容器扩展名、集号/季号（itemSeason 优先）、version_label。
+- server `catalog_scan_index.go` 的 `indexFolder` 文件循环头部（约 35 行）替换为一次 `MediaFileFor` 调用，事务/upsert/字幕写入逻辑不动；去掉不再使用的 `nfopkg` 导入。
+- `scanner/file_entry_test.go`：本地 mkv 主文件+字幕、strm 非主文件+itemSeason 覆盖、非剧集文件。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 62.7s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
