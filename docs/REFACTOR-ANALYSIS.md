@@ -824,3 +824,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 56.3s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 79. 阶段 2：类型/筛选聚合与计数载荷迁出（`emby.GenreNames/GenreItems/FilterFacets/CountsPayload`）
+
+- 新增 `internal/emby/facets.go`：`GenreNames(rows)`（JSON genres 去空白、去重、升序）、`GenreItems(names, serverID)`、`FilterFacets(rows)`（genres + 年份字符串降序）、`CountsPayload(movies, series, episodes)`。
+- server `emby_extra.go`：`embyCounts` 改用 `emby.CountsPayload`；`embyGenres` 改用 `emby.GenreNames`+`emby.GenreItems`；`embyFilters` 改用 `emby.FilterFacets`；分页与 SQL 不变。
+- 测试：`emby/facets_test.go`（去重/排序/脏 JSON/空行、年份降序、items 字段、Counts 字段）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 52.0s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
