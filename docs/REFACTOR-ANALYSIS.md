@@ -743,3 +743,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 75.1s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 69. 阶段 2：版本选择与播放列表窗口迁出（`catalog.PickFile/WindowStart/WindowIndex`）
+
+- 新增 `internal/catalog/window.go`：`PickFile(files, ver)`（rel_path→host_path→唯一 basename→首行）、`WindowStart(pos, total, limit, offset)`（居中 limit/3 与绝对 offset 的夹取规则）、`WindowIndex(rows, pub, pos, start, offset)`（算术下标命中失败则扫描，居中窗口找不到返回 ok=false）。
+- server `catalog_play.go`：`catalogPickFile` 改一行委托；`catalogPlaylistWindow` 的 start 计算与 idx 定位改为调用上述函数，SQL 与返回结构不变。
+- 测试：`catalog/window_test.go`（五种版本选择分支、窗口夹取边界、下标命中/扫描/缺失）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 99.4s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
