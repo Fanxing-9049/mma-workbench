@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mma/internal/emby"
 )
 
 // SessionIdle is how long a transcode session may sit unused before reaping.
@@ -142,10 +144,7 @@ func (m *Manager) GetSession(hp, input string, isURL bool, idx int) *Session {
 	if err != nil {
 		return nil
 	}
-	start := 0.0
-	if idx > 0 {
-		start = 1.0 + float64(idx-1)*2.0
-	}
+	start := emby.HLSSegStart(idx)
 	if isURL && strings.Contains(input, "/api/strm302/") && m.deps.Strm302 != nil {
 		if loc := m.deps.Strm302(input, false, 20*time.Second); loc != "" {
 			input = loc
@@ -155,12 +154,12 @@ func (m *Manager) GetSession(hp, input string, isURL bool, idx int) *Session {
 	if isURL {
 		args = append(args, "-user_agent", m.deps.CDNUserAgent, "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "2")
 	}
-	hlsTime := 2.0
-	keyExpr := fmt.Sprintf("expr:gte(t,n_forced*%g)", 2.0)
+	hlsTime := emby.HLSSegmentSeconds
+	keyExpr := fmt.Sprintf("expr:gte(t,n_forced*%g)", emby.HLSSegmentSeconds)
 	if idx == 0 {
 		// First segment is 1s, then 2s segments: keyframes at 1,3,5,...
-		hlsTime = 1.0
-		keyExpr = fmt.Sprintf("expr:gte(t,%g+%g*n_forced)", 1.0, 2.0)
+		hlsTime = emby.HLSFirstSegmentSeconds
+		keyExpr = fmt.Sprintf("expr:gte(t,%g+%g*n_forced)", emby.HLSFirstSegmentSeconds, emby.HLSSegmentSeconds)
 	}
 	args = append(args, "-i", input, "-t", strconv.Itoa(SessionMaxSeconds),
 		"-map", "0:v:0", "-map", "0:a:0?",
