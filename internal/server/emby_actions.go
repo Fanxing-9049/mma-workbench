@@ -102,7 +102,7 @@ func (s *Server) embyFavoriteItems(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if mapInt64Must(row, "ec") > 0 {
-			items = append(items, s.embySeriesDTO(embySeriesGroup{rows: []map[string]any{row}}, r))
+			items = append(items, s.embySeriesDTO(embySeriesGroup{Rows: []map[string]any{row}}, r))
 		} else {
 			items = append(items, s.embyMovieDTO(row, r))
 		}

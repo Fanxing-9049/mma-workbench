@@ -50,7 +50,7 @@ func (s *Server) embyItemDetail(w http.ResponseWriter, r *http.Request, id strin
 			writeErr(w, 404, "not found")
 			return
 		}
-		g := embySeriesGroup{rows: rows}
+		g := embySeriesGroup{Rows: rows}
 		writeJSON(w, 200, s.embySeriesDTO(g, r))
 		return
 	case strings.HasPrefix(id, "se_"):

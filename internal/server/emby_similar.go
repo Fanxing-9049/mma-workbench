@@ -82,7 +82,7 @@ func (s *Server) embySimilarRows(r *http.Request, seed map[string]any, limit int
 	out := make([]map[string]any, 0, len(cands))
 	for _, c := range cands {
 		if isSeries {
-			out = append(out, s.embySeriesDTO(embySeriesGroup{rows: []map[string]any{c.row}}, r))
+			out = append(out, s.embySeriesDTO(embySeriesGroup{Rows: []map[string]any{c.row}}, r))
 		} else {
 			out = append(out, s.embyMovieDTO(c.row, r))
 		}

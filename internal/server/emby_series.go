@@ -1,8 +1,8 @@
 package server
 
 import (
+	"mma/internal/emby"
 	"net/http"
-	"sort"
 	"strings"
 )
 
@@ -197,18 +197,7 @@ func (s *Server) embySeriesChildren(w http.ResponseWriter, r *http.Request, pare
 	writeJSON(w, 200, embyPage(items, start, limit))
 }
 
-func embySortEpisodes(eps []map[string]any) {
-	sort.SliceStable(eps, func(i, j int) bool {
-		si, _ := eps[i]["ParentIndexNumber"].(int)
-		sj, _ := eps[j]["ParentIndexNumber"].(int)
-		if si == sj {
-			ei, _ := eps[i]["IndexNumber"].(int)
-			ej, _ := eps[j]["IndexNumber"].(int)
-			return ei < ej
-		}
-		return si < sj
-	})
-}
+func embySortEpisodes(eps []map[string]any) { emby.SortEpisodes(eps) }
 
 func (s *Server) embySeasonEpisodes(w http.ResponseWriter, r *http.Request, seasonID string, start, limit int) {
 	if lib, key, season, ok := embyParseSeasonID(seasonID); ok {

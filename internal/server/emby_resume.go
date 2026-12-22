@@ -37,7 +37,7 @@ func (s *Server) embyLatest(w http.ResponseWriter, r *http.Request) {
 			if len(rows) == 0 {
 				rows = []map[string]any{row}
 			}
-			dto = s.embySeriesDTO(embySeriesGroup{rows: rows}, r)
+			dto = s.embySeriesDTO(embySeriesGroup{Rows: rows}, r)
 		} else {
 			dto = s.embyMovieDTO(row, r)
 		}

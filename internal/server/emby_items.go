@@ -109,8 +109,8 @@ func (s *Server) embyItemsList(w http.ResponseWriter, r *http.Request, parent st
 		for i := range groups {
 			g := groups[i]
 			var rep map[string]any
-			if len(g.rows) > 0 {
-				rep = g.rows[0]
+			if len(g.Rows) > 0 {
+				rep = g.Rows[0]
 			}
 			name := ""
 			if rep != nil {

@@ -193,7 +193,7 @@ func (s *Server) embySearchHints(w http.ResponseWriter, r *http.Request) {
 			dto := s.embySeriesDTO(g, r)
 			hints = append(hints, map[string]any{
 				"Name": dto["Name"], "Id": dto["Id"], "Type": "Series", "MediaType": "Video",
-				"ProductionYear": dto["ProductionYear"], "ImageTag": s.embyImageTag(g.rows[0]),
+				"ProductionYear": dto["ProductionYear"], "ImageTag": s.embyImageTag(g.Rows[0]),
 				"PrimaryImageAspectRatio": 2.0 / 3, "ServerId": s.embyCompatServerID(),
 			})
 			if len(hints) >= limit {
