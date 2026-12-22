@@ -68,3 +68,37 @@ func TestMdcItemCacheBuildAndStale(t *testing.T) {
 		t.Fatalf("async rebuild did not run, calls = %d", calls)
 	}
 }
+
+func TestMdcItemCacheWaitsForInitialBuild(t *testing.T) {
+	var c mdcItemCache
+	started := make(chan struct{})
+	release := make(chan struct{})
+	calls := 0
+	build := func() *mdcItemIndex {
+		calls++
+		close(started)
+		<-release
+		idx := mdc.EmptyItemIndex()
+		idx.Rel["G/test"] = mdc.ItemInfo{ID: 42}
+		return idx
+	}
+	firstCh := make(chan *mdcItemIndex, 1)
+	go func() { firstCh <- c.Get(time.Hour, build) }()
+	<-started
+	secondCh := make(chan *mdcItemIndex, 1)
+	go func() { secondCh <- c.Get(time.Hour, build) }()
+	select {
+	case idx := <-secondCh:
+		t.Fatalf("second Get returned before initial build finished: %+v", idx)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	first := <-firstCh
+	second := <-secondCh
+	if first == nil || second == nil || first.Rel["G/test"].ID != 42 || second.Rel["G/test"].ID != 42 {
+		t.Fatalf("first=%+v second=%+v", first, second)
+	}
+	if calls != 1 {
+		t.Fatalf("builds = %d", calls)
+	}
+}

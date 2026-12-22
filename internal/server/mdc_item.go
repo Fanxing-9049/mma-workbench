@@ -50,7 +50,7 @@ func (s *Server) buildMdcItemIndex() *mdcItemIndex {
 	return mdc.BuildItemIndex(db)
 }
 
-const mdcItemIndexTTL = 60 * time.Second
+const mdcItemIndexTTL = 5 * time.Minute
 
 // mdcItemIndexCached returns the current index immediately. Initial build is
 // prewarmed in the background at startup; later refreshes are stale-while-

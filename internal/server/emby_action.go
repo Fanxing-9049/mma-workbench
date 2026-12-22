@@ -186,6 +186,7 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 		}
 		s.invalidateMdcDirs()
 		s.refreshMdcItemIndex()
+		s.gapCacheClear()
 		return 200, map[string]any{"ok": true, "job_id": jobID, "paths": paths}
 
 	case "mdc_restart":

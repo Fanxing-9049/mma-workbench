@@ -3,8 +3,6 @@ package server
 import (
 	"sync"
 	"time"
-
-	"mma/internal/mdc"
 )
 
 // overviewCache caches the legacy (non-catalog) Emby overview payload for
@@ -81,14 +79,16 @@ func (c *mdcDirsCache) Invalidate() {
 // mdcItemCache holds the MDC task index with stale-while-revalidate refresh.
 type mdcItemCache struct {
 	mu       sync.Mutex
+	cond     *sync.Cond
 	v        *mdcItemIndex
 	at       time.Time
 	building bool
 }
 
-// Get returns the current index. The first call builds synchronously; when the
-// entry is older than ttl it triggers an async rebuild and returns the stale
-// index. Concurrent callers while a build is in flight get an empty index.
+// Get returns the current index. The first call builds synchronously; concurrent
+// callers wait for that first build instead of receiving an empty index. When
+// the entry is older than ttl it triggers an async rebuild and returns the
+// stale index.
 func (c *mdcItemCache) Get(ttl time.Duration, build func() *mdcItemIndex) *mdcItemIndex {
 	c.mu.Lock()
 	if c.v != nil {
@@ -104,8 +104,17 @@ func (c *mdcItemCache) Get(ttl time.Duration, build func() *mdcItemIndex) *mdcIt
 		return v
 	}
 	if c.building {
-		c.mu.Unlock()
-		return mdc.EmptyItemIndex()
+		if c.cond == nil {
+			c.cond = sync.NewCond(&c.mu)
+		}
+		for c.v == nil && c.building {
+			c.cond.Wait()
+		}
+		if c.v != nil {
+			v := c.v
+			c.mu.Unlock()
+			return v
+		}
 	}
 	c.building = true
 	c.mu.Unlock()
@@ -118,6 +127,9 @@ func (c *mdcItemCache) Get(ttl time.Duration, build func() *mdcItemIndex) *mdcIt
 func (c *mdcItemCache) Set(idx *mdcItemIndex) {
 	c.mu.Lock()
 	c.v, c.at, c.building = idx, time.Now(), false
+	if c.cond != nil {
+		c.cond.Broadcast()
+	}
 	c.mu.Unlock()
 }
 
