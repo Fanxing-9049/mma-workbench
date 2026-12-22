@@ -24,7 +24,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
   const curPct = seriesPct(cur);
   const curRoute = cur.episode !== undefined ? seriesEpisodeRoute(d.id, cur) : "";
   const curHtml = cur && cur.label ? `<div class="se-current" ${curRoute ? `data-se-route="${esc(curRoute)}"` : ""}>
-    <div class="se-current-img"><img src="${esc(seriesThumb(d, cur))}" alt="" loading="lazy"></div>
+    <div class="se-current-img"><img src="${esc(seriesThumb(d, cur))}" alt="" loading="lazy" data-fb="${esc(d.backdrop || d.poster || "")}" onerror="if(this.dataset.fb){this.onerror=null;this.src=this.dataset.fb}else{this.style.visibility='hidden'}"></div>
     <div class="se-current-info">
       <div class="se-current-k">当前集 · ${esc(cur.episode_code || cur.label)}${(!cur.played && curPct > 0) ? " · 已看 " + curPct + "%" : ""}</div>
       <div class="se-current-t">${esc(cur.label || "")}</div>

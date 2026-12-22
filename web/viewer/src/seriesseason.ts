@@ -37,7 +37,7 @@ export function renderSeriesSeason(d, groups, r, shots, rerender){
         <div class="se-ep-list">${g.versions.map(v => {
           const pct = seriesPct(v);
           return `<div class="se-ep-row" role="button" tabindex="0" data-se-route="${esc(seriesEpisodeRoute(d.id, v))}">
-          <div class="se-ep-thumb"><img src="${esc(seriesThumb(d, v))}" alt="" loading="lazy"></div>
+          <div class="se-ep-thumb"><img src="${esc(seriesThumb(d, v))}" alt="" loading="lazy" data-fb="${esc(d.backdrop || d.poster || "")}" onerror="if(this.dataset.fb){this.onerror=null;this.src=this.dataset.fb}else{this.style.visibility='hidden'}"></div>
           <div class="se-ep-main">
             <div class="se-ep-title">${v.episode_code ? `<span class="se-ep-code">${esc(v.episode_code)}</span>` : ""}<span>${esc(v.label || "剧集")}</span>${v.played ? `<span class="se-ep-seen">已看</span>` : ""}</div>
             <div class="se-ep-file">${esc(seriesBaseName(v.file))}</div>

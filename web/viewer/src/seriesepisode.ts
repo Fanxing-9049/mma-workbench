@@ -14,7 +14,7 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
   if (idx < 0) idx = 0;
   const v = g.versions[idx] || {};
   const seasonName = seriesSeasonLabel(g.season);
-  const hero = d.backdrop || seriesThumb(d, v) || d.poster || "";
+  const hero = d.backdrop || d.poster || seriesThumb(d, v) || "";
   const more = g.versions.map(x => seriesEpisodeCard(d, x, x === v)).join("");
   const epPct = seriesPct(v);
   const epPlayLabel = (!v.played && epPct > 0) ? "▶ 继续播放 " + epPct + "%" : "▶ 播放";
