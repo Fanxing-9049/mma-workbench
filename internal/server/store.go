@@ -198,7 +198,7 @@ func New(cfg Config) *Server {
 // ---- SQLite (read-only pools) ----
 
 func (s *Server) openRO(path string) (*sql.DB, error) {
-	if !fileExists(path) {
+	if !store.FileExists(path) {
 		return nil, fmt.Errorf("sqlite: database file not found: %s", path)
 	}
 	s.dbMu.Lock()
@@ -230,10 +230,10 @@ func (s *Server) closeDBs() {
 func (s *Server) mdcDB() (*sql.DB, error) { return s.openRO(s.cfg.MdcDB) }
 
 func (s *Server) embyDB() (*sql.DB, error) {
-	if !fileExists(s.cfg.EmbyDB) {
+	if !store.FileExists(s.cfg.EmbyDB) {
 		return nil, fmt.Errorf("未配置 Emby 数据库（library.db）：%s", s.cfg.EmbyDB)
 	}
 	return s.openRO(s.cfg.EmbyDB)
 }
 
-func (s *Server) embyDBOk() bool { return fileExists(s.cfg.EmbyDB) }
+func (s *Server) embyDBOk() bool { return store.FileExists(s.cfg.EmbyDB) }

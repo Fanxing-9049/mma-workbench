@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -295,7 +296,7 @@ func TestEmbyCompatImageAndFormLogin(t *testing.T) {
 	defer ts.Close()
 
 	// Auth is disabled in this fixture; browse and image should work without a token.
-	code, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+	code, page := getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", ""))
 	if code != 200 {
 		t.Fatalf("catalog items = %d", code)
 	}

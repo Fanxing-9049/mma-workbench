@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -132,7 +133,7 @@ func (s *Server) embyPersonImage(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	hp := filepath.Join(s.cfg.ActorPhotos, filepath.Base(av))
-	if !fileExists(hp) {
+	if !store.FileExists(hp) {
 		writeText(w, 404, "not found")
 		return
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,7 @@ func (s *Server) folderLibraryItems(libname string, page, size int) (map[string]
 	if hit != nil {
 		items = hit.items
 	}
-	size = clampInt(size, 1, 60)
+	size = store.ClampInt(size, 1, 60)
 	if page < 1 {
 		page = 1
 	}
@@ -84,7 +85,7 @@ func (s *Server) folderItemVersions(it *FolderItem) []map[string]any {
 			continue
 		}
 		hp := filepath.Join(folder, f)
-		if !fileExists(hp) {
+		if !store.FileExists(hp) {
 			continue
 		}
 		lab := verLabel(f, 0, 0)
@@ -94,7 +95,7 @@ func (s *Server) folderItemVersions(it *FolderItem) []map[string]any {
 		}
 		var size int64
 		if kind == "local" {
-			size = fileSize(hp)
+			size = store.FileSize(hp)
 		}
 		rec := map[string]any{
 			"id": "", "file": f, "label": lab, "kind": kind, "size": size,

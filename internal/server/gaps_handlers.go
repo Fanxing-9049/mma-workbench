@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"net/http"
 	"strings"
 )
@@ -26,8 +27,8 @@ func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
 		f = "any"
 	}
 	term := strings.TrimSpace(firstOr(r.URL.Query(), "q", ""))
-	page := parseClampedInt(firstOr(r.URL.Query(), "page", ""), 1, 1, 100000)
-	size := parseClampedInt(firstOr(r.URL.Query(), "size", ""), 30, 1, 60)
+	page := store.ParseClampedInt(firstOr(r.URL.Query(), "page", ""), 1, 1, 100000)
+	size := store.ParseClampedInt(firstOr(r.URL.Query(), "size", ""), 30, 1, 60)
 	writeJSON(w, 200, s.gapItems(lib, f, term, page, size))
 }
 

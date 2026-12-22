@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"os"
@@ -46,8 +47,8 @@ func (s *Server) taskWhere(q url.Values) (string, []any) {
 
 func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
-	size := parseClampedInt(q.Get("size"), 30, 1, 60)
+	page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
+	size := store.ParseClampedInt(q.Get("size"), 30, 1, 60)
 	where, args := s.taskWhere(q)
 	db, err := s.mdcDB()
 	if err != nil {
@@ -71,7 +72,7 @@ func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIDs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	limit := parseClampedInt(q.Get("limit"), 200, 1, 200)
+	limit := store.ParseClampedInt(q.Get("limit"), 200, 1, 200)
 	where, args := s.taskWhere(q)
 	db, err := s.mdcDB()
 	if err != nil {
@@ -115,8 +116,8 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleActresses(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	term := strings.TrimSpace(q.Get("q"))
-	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
-	size := parseClampedInt(q.Get("size"), 48, 1, 96)
+	page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
+	size := store.ParseClampedInt(q.Get("size"), 48, 1, 96)
 	where := []string{"visibility = 'active'"}
 	args := []any{}
 	if term != "" {
@@ -158,8 +159,8 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 		lvl = "all"
 	}
 	tid := strings.TrimSpace(q.Get("task_id"))
-	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
-	size := parseClampedInt(q.Get("size"), 50, 1, 200)
+	page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
+	size := store.ParseClampedInt(q.Get("size"), 50, 1, 200)
 	where := []string{"1=1"}
 	args := []any{}
 	if lvl == "Error" || lvl == "Warn" || lvl == "Info" {

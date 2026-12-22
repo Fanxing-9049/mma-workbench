@@ -2,6 +2,7 @@ package server
 
 import (
 	"io/fs"
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -35,9 +36,9 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 	if limit == 0 {
 		limit = 18
 	}
-	limit = clampInt(limit, 4, 30)
+	limit = store.ClampInt(limit, 4, 30)
 	rawRoot := s.resolveHostPath(lib.Path)
-	if rawRoot == "" || !dirExists(rawRoot) {
+	if rawRoot == "" || !store.DirExists(rawRoot) {
 		return map[string]any{"items": []FolderItem{}, "lib": lib.Name, "ts": nowUnix(),
 			"sid": "", "error": "路径不存在: " + rawRoot}
 	}
@@ -114,7 +115,7 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 				Rel: rel, Mtime: mt, HasPoster: poster != "", HasOverview: plot != "", Plot: plot,
 			}
 			if poster != "" {
-				it.Poster = "/api/lib/poster?lib=" + pyQuote(lib.Name, "") + "&d=" + pyQuote(rel, "")
+				it.Poster = "/api/lib/poster?lib=" + store.PyQuote(lib.Name, "") + "&d=" + store.PyQuote(rel, "")
 			}
 			items = append(items, it)
 			if len(items) >= 2000 {

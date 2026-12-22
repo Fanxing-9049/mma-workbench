@@ -1,22 +1,24 @@
-package server
+package store
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"mma/internal/store"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// pyQuote mimics urllib.parse.quote(s, safe=safe): unreserved chars (A-Za-z0-9_.-~)
+var brRe = regexp.MustCompile(`<br\s*/?>`)
+
+// PyQuote mimics urllib.parse.quote(s, safe=safe): unreserved chars (A-Za-z0-9_.-~)
 // plus the characters in safe are kept, every other UTF-8 byte becomes %XX.
-func pyQuote(s, safe string) string {
+func PyQuote(s, safe string) string {
 	const hex = "0123456789ABCDEF"
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
@@ -33,7 +35,7 @@ func pyQuote(s, safe string) string {
 	return b.String()
 }
 
-func jsonBytes(v any) []byte {
+func JSONBytes(v any) []byte {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return []byte(`{"error":"encode failed"}`)
@@ -42,7 +44,7 @@ func jsonBytes(v any) []byte {
 }
 
 // cleanRel resolves symlinks when possible, otherwise falls back to an absolute clean path.
-func realPath(p string) string {
+func RealPath(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {
 		p = abs
 	}
@@ -52,8 +54,8 @@ func realPath(p string) string {
 	return filepath.Clean(p)
 }
 
-// isWithin reports whether target is root itself or lies under root.
-func isWithin(root, target string) bool {
+// IsWithin reports whether target is root itself or lies under root.
+func IsWithin(root, target string) bool {
 	rel, err := filepath.Rel(root, target)
 	if err != nil || filepath.IsAbs(rel) {
 		return false
@@ -64,14 +66,12 @@ func isWithin(root, target string) bool {
 	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-func fileExists(p string) bool { return store.FileExists(p) }
-
-func dirExists(p string) bool {
+func DirExists(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.IsDir()
 }
 
-func fileSize(p string) int64 {
+func FileSize(p string) int64 {
 	st, err := os.Stat(p)
 	if err != nil {
 		return 0
@@ -79,8 +79,8 @@ func fileSize(p string) int64 {
 	return st.Size()
 }
 
-// clampInt mirrors self._int(q, key, default, lo, hi) in the Python handler.
-func clampInt(v, lo, hi int) int {
+// ClampInt mirrors self._int(q, key, default, lo, hi) in the Python handler.
+func ClampInt(v, lo, hi int) int {
 	if v < lo {
 		return lo
 	}
@@ -90,16 +90,16 @@ func clampInt(v, lo, hi int) int {
 	return v
 }
 
-func parseClampedInt(s string, def, lo, hi int) int {
+func ParseClampedInt(s string, def, lo, hi int) int {
 	v, err := strconv.Atoi(strings.TrimSpace(s))
 	if err != nil {
 		v = def
 	}
-	return clampInt(v, lo, hi)
+	return ClampInt(v, lo, hi)
 }
 
-// parseISOTime parses the timestamp strings stored in mdc_ng.db (e.g. 2026-12-15T12:00:00 or with spaces/fractions).
-func parseISOTime(s string) (time.Time, bool) {
+// ParseISOTime parses the timestamp strings stored in mdc_ng.db (e.g. 2026-12-15T12:00:00 or with spaces/fractions).
+func ParseISOTime(s string) (time.Time, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return time.Time{}, false
@@ -121,7 +121,7 @@ func parseISOTime(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func stripTags(s string) string {
+func StripTags(s string) string {
 	// same effect as Python re.sub(r"<[^>]+>", "", s)
 	var b strings.Builder
 	depth := 0
@@ -144,30 +144,30 @@ func stripTags(s string) string {
 	return b.String()
 }
 
-// cleanPlot mirrors:
+// CleanPlot mirrors:
 //
 //	plot = re.sub(r"<br\s*/?>", "\n", plot)
 //	plot = re.sub(r"<[^>]+>", "", plot).strip()
-func cleanPlot(plot string) string {
+func CleanPlot(plot string) string {
 	plot = brRe.ReplaceAllString(plot, "\n")
-	return strings.TrimSpace(stripTags(plot))
+	return strings.TrimSpace(StripTags(plot))
 }
 
-func errString(err error) string {
+func ErrString(err error) string {
 	if err == nil {
 		return ""
 	}
 	return err.Error()
 }
 
-var errNotFound = errors.New("not found")
+var ErrNotFound = errors.New("not found")
 
-func errStr(s string) error { return errors.New(s) }
+func ErrStr(s string) error { return errors.New(s) }
 
-func fmtInt(n int64) string { return strconv.FormatInt(n, 10) }
+func FmtInt(n int64) string { return strconv.FormatInt(n, 10) }
 
 // pathCleanDisplay normalizes a slash-separated display path (container path).
-func cleanSlashPath(p string) string {
+func CleanSlashPath(p string) string {
 	if p == "" {
 		return "/"
 	}
@@ -178,29 +178,29 @@ func cleanSlashPath(p string) string {
 	return c
 }
 
-func joinSlash(a, b string) string {
+func JoinSlash(a, b string) string {
 	if a == "/" {
 		return "/" + b
 	}
 	return strings.TrimRight(a, "/") + "/" + b
 }
 
-// slashDir / slashBase work on container-style "/a/b/c" paths with forward slashes
+// SlashDir / SlashBase work on container-style "/a/b/c" paths with forward slashes
 // regardless of the host OS separator (task paths, Emby "/Media/..." paths).
-func slashDir(p string) string {
+func SlashDir(p string) string {
 	if p == "" {
 		return ""
 	}
 	return path.Dir(p)
 }
 
-func slashBase(p string) string {
+func SlashBase(p string) string {
 	if p == "" {
 		return ""
 	}
 	return path.Base(p)
 }
 
-func warnf(format string, args ...any) {
+func Warnf(format string, args ...any) {
 	slog.Warn(fmt.Sprintf(format, args...))
 }

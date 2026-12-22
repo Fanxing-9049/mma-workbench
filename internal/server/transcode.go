@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"mma/internal/media"
+	"mma/internal/store"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -48,11 +49,11 @@ func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err
 		folder := it.Folder
 		if vf := q.Get("ver"); vf != "" {
 			cand := filepath.Join(folder, filepath.Base(vf))
-			if fileExists(cand) {
+			if store.FileExists(cand) {
 				hp = cand
 			}
 		}
-		if hp == "" || !fileExists(hp) {
+		if hp == "" || !store.FileExists(hp) {
 			return "", false, errors.New("文件不存在")
 		}
 		if strings.HasSuffix(strings.ToLower(hp), ".strm") {
@@ -78,7 +79,7 @@ func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err
 		hp = s.mediaHostFile(mapStr(row, "Path"))
 		if ver != "" {
 			cand := filepath.Join(filepath.Dir(hp), filepath.Base(ver))
-			if fileExists(cand) {
+			if store.FileExists(cand) {
 				hp = cand
 			}
 		}
@@ -93,7 +94,7 @@ func (s *Server) transcodeSource(r *http.Request) (input string, isURL bool, err
 		}
 		return u, true, nil
 	}
-	if !fileExists(hp) {
+	if !store.FileExists(hp) {
 		return "", false, errors.New("文件不存在")
 	}
 	return hp, false, nil

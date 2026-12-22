@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"mma/internal/store"
 )
 
 type catalogWatcher struct {
@@ -83,7 +84,7 @@ func (c *Catalog) collectWatchRoots() []string {
 	roots := []string{}
 	for _, l := range c.s.getLibraries() {
 		root := c.s.resolveHostPath(l.Path)
-		if root == "" || !dirExists(root) {
+		if root == "" || !store.DirExists(root) {
 			continue
 		}
 		root = filepath.Clean(root)

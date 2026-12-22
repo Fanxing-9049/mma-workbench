@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,8 +19,8 @@ func TestPyQuote(t *testing.T) {
 		{"/av1/foo bar.jpg", "/", "/av1/foo%20bar.jpg"},
 	}
 	for _, c := range cases {
-		if got := pyQuote(c.in, c.safe); got != c.want {
-			t.Errorf("pyQuote(%q,%q)=%q want %q", c.in, c.safe, got, c.want)
+		if got := store.PyQuote(c.in, c.safe); got != c.want {
+			t.Errorf("store.PyQuote(%q,%q)=%q want %q", c.in, c.safe, got, c.want)
 		}
 	}
 }
@@ -148,16 +149,16 @@ func TestSanitizeAndCatText(t *testing.T) {
 }
 
 func TestCleanPlotAndStripTags(t *testing.T) {
-	if got := cleanPlot("a<br>b<br/>c<BR />d<br />e"); got != "a\nb\nc\n<BR />d\n"+"e" {
+	if got := store.CleanPlot("a<br>b<br/>c<BR />d<br />e"); got != "a\nb\nc\n<BR />d\n"+"e" {
 		// <BR /> is uppercase and not matched by the lowercase-only regex (same as Python)
-		t.Logf("cleanPlot: %q", got)
+		t.Logf("store.CleanPlot: %q", got)
 	}
-	if got := cleanPlot("hello <b>world</b>  "); got != "hello world" {
-		t.Errorf("cleanPlot: %q", got)
+	if got := store.CleanPlot("hello <b>world</b>  "); got != "hello world" {
+		t.Errorf("store.CleanPlot: %q", got)
 	}
-	if got := stripTags("a < b > c"); got != "a  c" {
+	if got := store.StripTags("a < b > c"); got != "a  c" {
 		// "< b >" matches <[^>]+>
-		t.Errorf("stripTags: %q", got)
+		t.Errorf("store.StripTags: %q", got)
 	}
 }
 
@@ -276,15 +277,15 @@ func TestTaskWhereAndIDList(t *testing.T) {
 
 func TestParseISOTime(t *testing.T) {
 	for _, s := range []string{"2026-12-15T10:00:00", "2026-12-15T10:00:00.123456", "2026-12-15 10:00:00", "2026-12-15T10:00:00Z"} {
-		if _, ok := parseISOTime(s); !ok {
-			t.Errorf("parseISOTime(%q) failed", s)
+		if _, ok := store.ParseISOTime(s); !ok {
+			t.Errorf("store.ParseISOTime(%q) failed", s)
 		}
 	}
-	if _, ok := parseISOTime(""); ok {
+	if _, ok := store.ParseISOTime(""); ok {
 		t.Errorf("empty time should fail")
 	}
-	a, _ := parseISOTime("2026-12-15T10:00:00")
-	b, _ := parseISOTime("2026-12-15T10:01:30")
+	a, _ := store.ParseISOTime("2026-12-15T10:00:00")
+	b, _ := store.ParseISOTime("2026-12-15T10:01:30")
 	if b.Sub(a) != 90*time.Second {
 		t.Errorf("duration: %v", b.Sub(a))
 	}

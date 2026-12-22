@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"log"
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -48,7 +49,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	metaNames := names
 	if isSeasonFolderName(base) {
 		parent := filepath.Dir(folder)
-		if parent != folder && dirExists(parent) && strings.HasPrefix(filepath.Clean(parent), filepath.Clean(root)) {
+		if parent != folder && store.DirExists(parent) && strings.HasPrefix(filepath.Clean(parent), filepath.Clean(root)) {
 			if pents, e := os.ReadDir(parent); e == nil {
 				pn := []string{}
 				for _, pe := range pents {
@@ -79,7 +80,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 	if ov == "" {
 		ov = strings.TrimSpace(mapStr(nfo, "outline"))
 	}
-	ov = cleanPlot(ov)
+	ov = store.CleanPlot(ov)
 	posterPath := findPoster(metaDir, metaNames)
 	backdropPath := findArt(metaDir, []string{"fanart", "backdrop", "thumb"})
 	hasPoster := 0

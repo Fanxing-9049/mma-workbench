@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"mma/internal/store"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,11 +13,11 @@ import (
 func (s *Server) srcForHostfile(hp string) string {
 	if strings.HasSuffix(strings.ToLower(hp), ".strm") {
 		if u := readStrm(hp); u != "" {
-			return "/api/emby/media?u=" + pyQuote(u, "")
+			return "/api/emby/media?u=" + store.PyQuote(u, "")
 		}
 		return ""
 	}
-	return "/api/local/stream?p=" + pyQuote(hp, "")
+	return "/api/local/stream?p=" + store.PyQuote(hp, "")
 }
 
 // directSrcForHostfile returns the raw upstream URL for .strm entries so the
@@ -48,11 +49,11 @@ func (s *Server) handleLibStream(w http.ResponseWriter, r *http.Request) {
 	hp := it.Path
 	if verFile != "" {
 		cand := filepath.Join(it.Folder, pyBasename(verFile))
-		if fileExists(cand) {
+		if store.FileExists(cand) {
 			hp = cand
 		}
 	}
-	if hp == "" || !fileExists(hp) {
+	if hp == "" || !store.FileExists(hp) {
 		writeErr(w, 404, "file not found")
 		return
 	}
@@ -91,20 +92,20 @@ func readStrm(hp string) string {
 
 // allowedMediaFile mirrors _allowed_media_file.
 func (s *Server) allowedMediaFile(hp string) bool {
-	rp := realPath(hp)
+	rp := store.RealPath(hp)
 	roots := make([]string, 0, 8)
 	// Only trust roots that are actually configured. An empty EmbyMediaHost
 	// resolves to the process working directory (and an empty resolved root
 	// used to fall back to "/"), which would expose arbitrary local files.
 	if v := strings.TrimSpace(s.cfg.EmbyMediaHost); v != "" {
-		if r := realPath(v); r != "" {
+		if r := store.RealPath(v); r != "" {
 			roots = append(roots, r)
 		}
 	}
 	for _, l := range s.getLibraries() {
 		if l.Source != "emby" {
 			if r := s.resolveHostPath(l.Path); r != "" {
-				roots = append(roots, realPath(r))
+				roots = append(roots, store.RealPath(r))
 			}
 		}
 	}
@@ -113,7 +114,7 @@ func (s *Server) allowedMediaFile(hp string) bool {
 		if r == "" {
 			continue
 		}
-		if isWithin(r, rp) {
+		if store.IsWithin(r, rp) {
 			return true
 		}
 	}

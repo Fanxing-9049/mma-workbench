@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"os"
 	"path"
 	"path/filepath"
@@ -266,11 +267,11 @@ func (s *Server) fsRoots() []map[string]any {
 			nm = key
 		}
 		host := strings.TrimRight(m.Host, "/")
-		if dirExists(host) {
+		if store.DirExists(host) {
 			out = append(out, map[string]any{"name": nm, "path": "/" + key, "host": host})
 		}
 	}
-	if dirExists("/") {
+	if store.DirExists("/") {
 		out = append(out, map[string]any{"name": "根目录", "path": "/", "host": "/"})
 	}
 	return out
@@ -299,7 +300,7 @@ func (s *Server) fsBrowse(root string) map[string]any {
 	if !ok {
 		return map[string]any{"error": "路径不在可浏览范围（支持 /av1、/av、/av2、宿主路径）"}
 	}
-	if !dirExists(host) {
+	if !store.DirExists(host) {
 		return map[string]any{"error": "目录不存在: " + disp, "path": disp}
 	}
 	ents, err := os.ReadDir(host)
@@ -321,7 +322,7 @@ func (s *Server) fsBrowse(root string) map[string]any {
 		if !isDir {
 			continue
 		}
-		entries = append(entries, map[string]any{"name": name, "path": joinSlash(disp, name), "is_dir": true})
+		entries = append(entries, map[string]any{"name": name, "path": store.JoinSlash(disp, name), "is_dir": true})
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i]["name"].(string) < entries[j]["name"].(string)

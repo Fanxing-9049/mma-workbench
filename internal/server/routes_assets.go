@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mma/internal/store"
 	"mma/internal/web"
 )
 
@@ -143,7 +144,7 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	name := pyBasename(mapStr(rows[0], "avatar_path"))
 	hp := filepath.Join(s.cfg.ActorPhotos, name)
-	if !fileExists(hp) {
+	if !store.FileExists(hp) {
 		writeText(w, 404, "not found")
 		return
 	}
@@ -170,9 +171,9 @@ func (s *Server) handleImg(w http.ResponseWriter, r *http.Request) {
 		writeText(w, 404, "not found")
 		return
 	}
-	rp := realPath(hp)
-	rr := realPath(strings.TrimRight(root, "/"))
-	if !isWithin(rr, rp) || !fileExists(rp) {
+	rp := store.RealPath(hp)
+	rr := store.RealPath(strings.TrimRight(root, "/"))
+	if !store.IsWithin(rr, rp) || !store.FileExists(rp) {
 		writeText(w, 404, "not found")
 		return
 	}
@@ -224,8 +225,8 @@ func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad path")
 		return
 	}
-	hp := realPath(p)
-	if !s.allowedMediaFile(hp) || !fileExists(hp) {
+	hp := store.RealPath(p)
+	if !s.allowedMediaFile(hp) || !store.FileExists(hp) {
 		// same body/type as the Python handler's _send(404, '{"error":"not found"}', "text/plain")
 		writeRaw(w, 404, "text/plain", []byte(`{"error":"not found"}`))
 		return

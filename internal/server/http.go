@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mma/internal/store"
 	"net"
 	"net/http"
 	"net/url"
@@ -129,7 +130,7 @@ func (s *Server) embyAPI(method, path string, params url.Values, body any, timeo
 	var data []byte
 	hdr := map[string]string{"X-Emby-Token": s.embyToken()}
 	if body != nil {
-		data = jsonBytes(body)
+		data = store.JSONBytes(body)
 		hdr["Content-Type"] = "application/json"
 	}
 	status, _, respBody, err := s.fetch(method, u, data, hdr, timeout, s.apiClient)
@@ -167,12 +168,12 @@ func (s *Server) mdcRequest(path string, payload any, method string) (int, strin
 	var data []byte
 	hdr := map[string]string{}
 	if payload != nil {
-		data = jsonBytes(payload)
+		data = store.JSONBytes(payload)
 		hdr["Content-Type"] = "application/json"
 	}
 	status, _, b, err := s.fetch(method, strings.TrimRight(s.cfg.MdcAPI, "/")+path, data, hdr, 30*time.Second, s.apiClient)
 	if err != nil {
-		return 502, string(jsonBytes(map[string]any{"error": "MDC 后端不可达: " + err.Error()}))
+		return 502, string(store.JSONBytes(map[string]any{"error": "MDC 后端不可达: " + err.Error()}))
 	}
 	return status, string(b)
 }

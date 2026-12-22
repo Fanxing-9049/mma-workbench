@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -221,7 +222,7 @@ func (s *Server) imagesLocal(row map[string]any) map[string]string {
 		}
 		p, kind := parts[0], parts[2]
 		hp := s.mediaHostFile(p)
-		if hp != "" && fileExists(hp) {
+		if hp != "" && store.FileExists(hp) {
 			if _, exists := out[kind]; !exists {
 				out[kind] = hp
 			}
@@ -249,8 +250,8 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 		if hp == "" {
 			return
 		}
-		rp := realPath(hp)
-		if seen[rp] || !fileExists(rp) {
+		rp := store.RealPath(hp)
+		if seen[rp] || !store.FileExists(rp) {
 			return
 		}
 		seen[rp] = true
@@ -261,7 +262,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 		}
 		low := strings.ToLower(fn)
 		if size == 0 && !strings.HasSuffix(low, ".strm") {
-			size = fileSize(rp)
+			size = store.FileSize(rp)
 		}
 		kind := "local"
 		if strings.HasSuffix(low, ".strm") {
@@ -280,7 +281,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 	}
 	folder := pyDirname(primaryHP)
 	primaryFn := pyBasename(primaryHP)
-	if folder != "" && dirExists(folder) {
+	if folder != "" && store.DirExists(folder) {
 		if ents, err := os.ReadDir(folder); err == nil {
 			names := make([]string, 0, len(ents))
 			for _, e := range ents {

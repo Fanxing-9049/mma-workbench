@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -58,7 +59,7 @@ func (s *Server) handleCatalogPoster(w http.ResponseWriter, r *http.Request, pub
 	if p == "" {
 		p = s.catArtworkPath(pub, "poster")
 	}
-	if p == "" || !fileExists(p) {
+	if p == "" || !store.FileExists(p) {
 		writeText(w, 404, "not found")
 		return
 	}
@@ -70,7 +71,7 @@ func (s *Server) handleCatalogImage(w http.ResponseWriter, r *http.Request, pub,
 		kind = "backdrop"
 	}
 	p := s.catArtworkPath(pub, kind)
-	if p == "" || !fileExists(p) {
+	if p == "" || !store.FileExists(p) {
 		writeText(w, 404, "not found")
 		return
 	}
@@ -131,7 +132,7 @@ func (s *Server) catalogStreamHostFile(pub, ver string) string {
 			hp = s.mediaHostFile(mapStr(row, "Path"))
 			if ver != "" {
 				cand := filepath.Join(filepath.Dir(hp), filepath.Base(ver))
-				if fileExists(cand) {
+				if store.FileExists(cand) {
 					hp = cand
 				}
 			}

@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"log"
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,7 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 		return
 	}
 	root := c.s.resolveHostPath(lib.Path)
-	if root == "" || !dirExists(root) {
+	if root == "" || !store.DirExists(root) {
 		return
 	}
 	root = filepath.Clean(root)
@@ -173,7 +174,7 @@ func (c *Catalog) scanFolder(lib Library, folder string, force bool) {
 	if libID == 0 {
 		return
 	}
-	if !dirExists(folder) {
+	if !store.DirExists(folder) {
 		c.softDeleteFolder(lib, libID, root, folder)
 		c.updateLibStat(libID)
 		return

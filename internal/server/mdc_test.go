@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"os"
 	"strings"
 	"testing"
@@ -231,7 +232,7 @@ func TestMdcEndpoints(t *testing.T) {
 	}
 	h0 := hitems[0].(map[string]any)
 	if numInt(h0["id"]) != 4 || h0["lib"] != "小姐姐B" || h0["time"] != "12-15 11:59" ||
-		h0["poster"] != "/img?p="+pyQuote("/av1/R+18/JAV/A/ABC-001/poster.jpg", "/") {
+		h0["poster"] != "/img?p="+store.PyQuote("/av1/R+18/JAV/A/ABC-001/poster.jpg", "/") {
 		t.Fatalf("mdc latest item: %v", h0)
 	}
 	h1 := hitems[1].(map[string]any)
@@ -240,7 +241,7 @@ func TestMdcEndpoints(t *testing.T) {
 	}
 
 	// img endpoint serves poster, blocks traversal
-	code, img := e.get("/img?p=" + pyQuote("/av1/R+18/JAV/A/ABC-001/poster.jpg", "/"))
+	code, img := e.get("/img?p=" + store.PyQuote("/av1/R+18/JAV/A/ABC-001/poster.jpg", "/"))
 	if code != 200 || string(img) != "POSTER-A" {
 		t.Fatalf("img: %d %q", code, img)
 	}
@@ -384,7 +385,7 @@ func TestFsBrowseAndStatic(t *testing.T) {
 	if names[0] != "R+18" || names[1] != "in" || names[2] != "library" {
 		t.Fatalf("fs order: %v", names)
 	}
-	if code, fs := e.getJSON("/api/fs/list?root=" + pyQuote("/av1/R+18/JAV", "")); code != 200 || len(fs["entries"].([]any)) != 2 {
+	if code, fs := e.getJSON("/api/fs/list?root=" + store.PyQuote("/av1/R+18/JAV", "")); code != 200 || len(fs["entries"].([]any)) != 2 {
 		t.Fatalf("fs nested: %d %v", code, fs)
 	}
 	if code, fs := e.getJSON("/api/fs/list?root=/definitely/not/here"); code != 200 || fs["error"] == nil {

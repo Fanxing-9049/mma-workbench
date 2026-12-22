@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/store"
 	"sort"
 	"strings"
 	"time"
@@ -298,7 +299,7 @@ func (s *Server) catalogHomeHero(limit int, allowed map[string]bool) map[string]
 		}
 		it := map[string]any{
 			"id": id, "name": nm, "lib": mapStr(r, "lib"), "date": date, "num": catFirst(mapStr(r, "num"), numOf(nm)),
-			"poster": poster, "bg": bg, "plot": cleanPlot(mapStr(r, "overview")), "year": mapStr(r, "year"),
+			"poster": poster, "bg": bg, "plot": store.CleanPlot(mapStr(r, "overview")), "year": mapStr(r, "year"),
 			"runtime": mapStr(r, "runtime"), "studio": "", "tags": []string{},
 		}
 		if dup {

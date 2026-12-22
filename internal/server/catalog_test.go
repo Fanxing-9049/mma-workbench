@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,7 +116,7 @@ func TestCatalogScanQueryAndRemove(t *testing.T) {
 		t.Fatalf("bootstrap_done = %v", st["bootstrap_done"])
 	}
 
-	code, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", "")+"&q="+pyQuote("测试剧", ""))
+	code, page := getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", "")+"&q="+store.PyQuote("测试剧", ""))
 	if code != 200 || int(page["total"].(float64)) != 1 {
 		t.Fatalf("items = %d %#v", code, page)
 	}
@@ -147,7 +148,7 @@ func TestCatalogScanQueryAndRemove(t *testing.T) {
 	if code != 200 || int(st["items"].(float64)) != 1 {
 		t.Fatalf("after remove status = %d %#v", code, st)
 	}
-	code, page = getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+	code, page = getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", ""))
 	if code != 200 || int(page["total"].(float64)) != 1 {
 		t.Fatalf("after remove items = %d %#v", code, page)
 	}
@@ -188,7 +189,7 @@ func TestCatalogWatcherAndToggle(t *testing.T) {
 	deadline = time.Now().Add(8 * time.Second)
 	found := false
 	for time.Now().Before(deadline) {
-		_, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+		_, page := getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", ""))
 		if int(page["total"].(float64)) >= 3 {
 			found = true
 			break
@@ -198,7 +199,7 @@ func TestCatalogWatcherAndToggle(t *testing.T) {
 	if !found {
 		_, st := getJSON(t, srv, "/api/catalog/status")
 		_, ws = getJSON(t, srv, "/api/catalog/watch/status")
-		_, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+		_, page := getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", ""))
 		t.Fatalf("watcher did not index new folder: status=%#v watch=%#v page=%#v", st, ws, page)
 	}
 	_, ws = getJSON(t, srv, "/api/catalog/watch/status")
@@ -213,7 +214,7 @@ func TestCatalogWatcherAndToggle(t *testing.T) {
 	deadline = time.Now().Add(8 * time.Second)
 	removed := false
 	for time.Now().Before(deadline) {
-		_, page := getJSON(t, srv, "/api/catalog/items?lib="+pyQuote("测试库", ""))
+		_, page := getJSON(t, srv, "/api/catalog/items?lib="+store.PyQuote("测试库", ""))
 		if int(page["total"].(float64)) == 2 {
 			removed = true
 			break
@@ -272,13 +273,13 @@ func TestAddLibraryWithWatcherScansOnlyNewLibrary(t *testing.T) {
 	}
 	deadline = time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		_, items := getJSON(t, srv, "/api/emby/items?lib="+pyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
+		_, items := getJSON(t, srv, "/api/emby/items?lib="+store.PyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
 		if numInt(items["total"]) == 1 {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	_, items := getJSON(t, srv, "/api/emby/items?lib="+pyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
+	_, items := getJSON(t, srv, "/api/emby/items?lib="+store.PyQuote("新库", "")+"&filter=all&q=&page=1&size=10")
 	t.Fatalf("new library was not scanned: %#v", items)
 }
 

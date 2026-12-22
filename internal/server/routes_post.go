@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"strconv"
 )
@@ -53,7 +54,7 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.Source != "emby" {
 			rp := s.resolveHostPath(c.Path)
-			if !dirExists(rp) {
+			if !store.DirExists(rp) {
 				writeErr(w, 400, "路径不存在: "+rp)
 				return
 			}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"mma/internal/store"
 	"mma/internal/userdata"
 	"strings"
 )
@@ -11,7 +12,7 @@ var userDataSchema = userdata.Schema
 
 func (s *Server) migrateLegacyUserData(db *sql.DB) error {
 	legacy := strings.TrimSpace(s.cfg.CatalogDB)
-	if legacy == "" || legacy == s.stateDBPath() || !fileExists(legacy) {
+	if legacy == "" || legacy == s.stateDBPath() || !store.FileExists(legacy) {
 		return nil
 	}
 	return userdata.MigrateLegacy(db, legacy)

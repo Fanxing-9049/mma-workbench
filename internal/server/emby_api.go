@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -102,8 +103,8 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 		f = "any"
 	}
 	term := strings.TrimSpace(q.Get("q"))
-	page := parseClampedInt(q.Get("page"), 1, 1, 100000)
-	size := parseClampedInt(q.Get("size"), 24, 1, 60)
+	page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
+	size := store.ParseClampedInt(q.Get("size"), 24, 1, 60)
 	if c := s.ensureCatalog(); c.usableNow() {
 		return 200, c.items(lib, f, term, page, size, allowed)
 	}
@@ -188,7 +189,7 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 			"poster": "/api/emby/poster?id=" + mapStr(r, "Id"),
 		})
 	}
-	payload := jsonBytes(map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": s.embyServerID()})
+	payload := store.JSONBytes(map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": s.embyServerID()})
 	s.itemsC.Put(ck, payload)
 	return 200, rawJSON(payload)
 }
@@ -204,7 +205,7 @@ func (s *Server) mdcDirMap() map[string][]any {
 	if db, err := s.mdcDB(); err == nil {
 		if rows, err := queryMaps(db, "select id, target_path, number from task where status=2 and target_path like ?", P+"%"); err == nil {
 			for _, r := range rows {
-				d := strings.Replace(slashDir(mapStr(r, "target_path")), P, s.cfg.EmbyMediaHost+"R+18/JAV/", 1)
+				d := strings.Replace(store.SlashDir(mapStr(r, "target_path")), P, s.cfg.EmbyMediaHost+"R+18/JAV/", 1)
 				id, _ := mapInt64(r, "id")
 				mp[filepath.Clean(d)] = []any{id, mapStr(r, "number")}
 			}
@@ -240,19 +241,19 @@ func (s *Server) mdcTask(tid string) (any, error) {
 
 func (s *Server) embyPosterBytes(iid string) ([]byte, string) {
 	if row := s.itemRow(iid); row != nil {
-		if hp := s.imagesLocal(row)["Primary"]; hp != "" && fileExists(hp) {
+		if hp := s.imagesLocal(row)["Primary"]; hp != "" && store.FileExists(hp) {
 			if b, err := os.ReadFile(hp); err == nil {
 				return b, hp
 			}
 		}
 		folder := pyDirname(s.mediaHostFile(mapStr(row, "Path")))
-		if folder != "" && dirExists(folder) {
+		if folder != "" && store.DirExists(folder) {
 			if ents, err := os.ReadDir(folder); err == nil {
 				names := make([]string, 0, len(ents))
 				for _, e := range ents {
 					names = append(names, e.Name())
 				}
-				if p := findPoster(folder, names); p != "" && fileExists(p) {
+				if p := findPoster(folder, names); p != "" && store.FileExists(p) {
 					if b, err := os.ReadFile(p); err == nil {
 						return b, p
 					}
@@ -282,7 +283,7 @@ func (s *Server) embyImageBytes(iid, kind string) ([]byte, string) {
 			folder := pyDirname(s.mediaHostFile(mapStr(row, "Path")))
 			hp = findArt(folder, keys)
 		}
-		if hp != "" && fileExists(hp) {
+		if hp != "" && store.FileExists(hp) {
 			if b, err := os.ReadFile(hp); err == nil {
 				return b, hp
 			}

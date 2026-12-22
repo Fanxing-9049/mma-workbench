@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
+	"mma/internal/store"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -97,8 +98,8 @@ func (s *Server) rowToItem(r map[string]any) map[string]any {
 		started = get("created_at")
 	}
 	var duration any
-	if a, ok := parseISOTime(started); ok {
-		if b, ok2 := parseISOTime(get("end_at")); ok2 {
+	if a, ok := store.ParseISOTime(started); ok {
+		if b, ok2 := store.ParseISOTime(get("end_at")); ok2 {
 			d := math.Round(b.Sub(a).Seconds()*100) / 100
 			duration = d
 		}
@@ -155,11 +156,11 @@ func (s *Server) rowToItem(r map[string]any) map[string]any {
 		"actors":     get("actors"),
 		"series":     seriesVal,
 		"poster":     poster,
-		"dir":        slashDir(target),
-		"file":       slashBase(target),
-		"watch_dir":  slashDir(get("source_path")),
-		"scrape_dir": slashDir(scrape),
-		"strm_dir":   slashDir(poster),
+		"dir":        store.SlashDir(target),
+		"file":       store.SlashBase(target),
+		"watch_dir":  store.SlashDir(get("source_path")),
+		"scrape_dir": store.SlashDir(scrape),
+		"strm_dir":   store.SlashDir(poster),
 		"version": map[string]any{
 			"resolution": res,
 			"uncensored": b("is_uncensored"),

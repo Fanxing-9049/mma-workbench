@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -99,7 +100,7 @@ func TestFolderLibraryEndpoints(t *testing.T) {
 	if code != 200 || pl["ok"] != true || pl["kind"] != "folder" || pl["offline"] != true || pl["file"] != "y.mkv" || pl["container"] != "mkv" {
 		t.Fatalf("play FolderB: %d %v", code, pl)
 	}
-	wantSrc := "/api/local/stream?p=" + pyQuote(filepath.Join(libRoot, "FolderB", "y.mkv"), "")
+	wantSrc := "/api/local/stream?p=" + store.PyQuote(filepath.Join(libRoot, "FolderB", "y.mkv"), "")
 	if pl["src"] != wantSrc {
 		t.Fatalf("play src: %v want %v", pl["src"], wantSrc)
 	}
@@ -131,7 +132,7 @@ func TestFolderLibraryEndpoints(t *testing.T) {
 	if plc["src"] != wantSrcC {
 		t.Fatalf("playC src: %v want %v", plc["src"], wantSrcC)
 	}
-	wantProxyC := "/api/emby/media?u=" + pyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
+	wantProxyC := "/api/emby/media?u=" + store.PyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
 	if plc["proxy_src"] != wantProxyC {
 		t.Fatalf("playC proxy_src: %v want %v", plc["proxy_src"], wantProxyC)
 	}
@@ -147,14 +148,14 @@ func TestFolderLibraryEndpoints(t *testing.T) {
 
 	// /api/lib/file
 	posterA := filepath.Join(libRoot, "FolderA", "poster.jpg")
-	code, b := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + pyQuote(posterA, ""))
+	code, b := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + store.PyQuote(posterA, ""))
 	if code != 200 || string(b) != "POSTER-FA" {
 		t.Fatalf("lib file: %d %q", code, b)
 	}
-	if code, _ := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + pyQuote(filepath.Join(libRoot, "FolderA", "x.mp4"), "")); code != 404 {
+	if code, _ := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + store.PyQuote(filepath.Join(libRoot, "FolderA", "x.mp4"), "")); code != 404 {
 		t.Fatalf("lib file non-image should be 404, got %d", code)
 	}
-	if code, _ := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + pyQuote(filepath.Join(e.dir, "secret.txt"), "")); code != 404 {
+	if code, _ := e.get("/api/lib/file?lib=FolderLib&rel=FolderA&p=" + store.PyQuote(filepath.Join(e.dir, "secret.txt"), "")); code != 404 {
 		t.Fatalf("lib file outside root should be 404, got %d", code)
 	}
 
@@ -185,7 +186,7 @@ func TestLocalStreamRange(t *testing.T) {
 	e := newTestEnv(t, true)
 	libRoot := filepath.Join(e.mediaDir, "library")
 	xPath := filepath.Join(libRoot, "FolderA", "x.mp4")
-	q := "/api/local/stream?p=" + pyQuote(xPath, "")
+	q := "/api/local/stream?p=" + store.PyQuote(xPath, "")
 
 	code, body := e.get(q)
 	if code != 200 || len(body) != 1000 || strings.Trim(string(body), "A") != "" {
@@ -217,7 +218,7 @@ func TestLocalStreamRange(t *testing.T) {
 		t.Fatalf("stream multi-range: %d", resp.StatusCode)
 	}
 	// outside roots
-	if code, _ := e.get("/api/local/stream?p=" + pyQuote(filepath.Join(e.dir, "secret.txt"), "")); code != 404 {
+	if code, _ := e.get("/api/local/stream?p=" + store.PyQuote(filepath.Join(e.dir, "secret.txt"), "")); code != 404 {
 		t.Fatalf("stream outside root: %d", code)
 	}
 	if code, _ := e.get("/api/local/stream"); code != 400 {
@@ -313,7 +314,7 @@ func TestEmbyPlayAndProgress(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("play: %d %v", code, p)
 	}
-	wantSrc := "/api/emby/media?u=" + pyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
+	wantSrc := "/api/emby/media?u=" + store.PyQuote(e.up.srv.URL+"/api/strm302/play?pickcode=abc123", "")
 	if p["src"] != wantSrc || p["offline"] != false || p["ok"] != true {
 		t.Fatalf("play src/offline: %v", p)
 	}

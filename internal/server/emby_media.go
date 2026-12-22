@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -30,7 +31,7 @@ func (s *Server) embyDetail(iid string) map[string]any {
 	if plot == "" {
 		plot = orEmpty(nfo["outline"])
 	}
-	plot = cleanPlot(plot)
+	plot = store.CleanPlot(plot)
 	var year any = row["ProductionYear"]
 	if !pyTruthy(year) {
 		if ny := orEmpty(nfo["year"]); ny != "" && isDigits(ny) {
@@ -89,23 +90,23 @@ func isDigits(s string) bool {
 
 func (s *Server) embyPlay(iid, ver string) (map[string]any, error) {
 	if !s.embyDBOk() {
-		return nil, errStr("未配置 Emby 数据库（library.db），请使用文件夹库或配置 MMA_EMBY_DB")
+		return nil, store.ErrStr("未配置 Emby 数据库（library.db），请使用文件夹库或配置 MMA_EMBY_DB")
 	}
 	row := s.itemRow(iid)
 	if row == nil {
-		return nil, errStr("item not found")
+		return nil, store.ErrStr("item not found")
 	}
 	baseHost := s.mediaHostFile(mapStr(row, "Path"))
 	hostFile := baseHost
 	if ver != "" {
 		cand := filepath.Join(pyDirname(baseHost), pyBasename(ver))
-		if fileExists(cand) {
+		if store.FileExists(cand) {
 			hostFile = cand
 		}
 	}
 	src := s.srcForHostfile(hostFile)
 	if src == "" {
-		return nil, errStr("没有可播放的源: " + mapStr(row, "Path"))
+		return nil, store.ErrStr("没有可播放的源: " + mapStr(row, "Path"))
 	}
 	up := s.embyUp()
 	codec, acodec, msid, session := "", "", "", ""

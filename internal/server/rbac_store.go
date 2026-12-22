@@ -23,26 +23,26 @@ func (s *Server) ensureAuthStore() *authStore {
 		db, err := store.OpenRW(path)
 		if err != nil {
 			st.err = err
-			warnf("[rbac] open state db failed: %v", err)
+			store.Warnf("[rbac] open state db failed: %v", err)
 			return
 		}
 		if _, err := db.Exec(rbacSchema); err != nil {
 			st.err = err
 			_ = db.Close()
-			warnf("[rbac] schema failed: %v", err)
+			store.Warnf("[rbac] schema failed: %v", err)
 			return
 		}
 		if _, err := db.Exec(userDataSchema); err != nil {
 			st.err = err
 			_ = db.Close()
-			warnf("[rbac] user data schema failed: %v", err)
+			store.Warnf("[rbac] user data schema failed: %v", err)
 			return
 		}
 		if err := s.migrateLegacyState(db); err != nil {
-			warnf("[state] legacy migration failed: %v", err)
+			store.Warnf("[state] legacy migration failed: %v", err)
 		}
 		if err := s.migrateLegacyUserData(db); err != nil {
-			warnf("[state] legacy user-data migration failed: %v", err)
+			store.Warnf("[state] legacy user-data migration failed: %v", err)
 		}
 		_ = addStateColumn(db, "webhook_delivery", "payload", "TEXT NOT NULL DEFAULT ''")
 		st.db = db
@@ -50,10 +50,10 @@ func (s *Server) ensureAuthStore() *authStore {
 		_ = s.setMetaDefault(st.db, "schema_version", "1")
 		ownerID, err := s.ensureOwnerLocked(st.db)
 		if err != nil {
-			warnf("[rbac] bootstrap owner failed: %v", err)
+			store.Warnf("[rbac] bootstrap owner failed: %v", err)
 		}
 		if err := s.migrateDefaultUserData(st.db, ownerID); err != nil {
-			warnf("[state] migrate default user data: %v", err)
+			store.Warnf("[state] migrate default user data: %v", err)
 		}
 	})
 	return s.auth

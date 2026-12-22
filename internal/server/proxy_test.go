@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"io"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,7 +16,7 @@ func TestEmbyMediaProxy(t *testing.T) {
 	strmURL := e.up.srv.URL + "/api/strm302/play?pickcode=abc123"
 
 	// 1) strm302 -> CDN with Range passthrough
-	resp, body := e.getWithHeaders("/api/emby/media?u="+pyQuote(strmURL, ""), map[string]string{"Range": "bytes=0-15"})
+	resp, body := e.getWithHeaders("/api/emby/media?u="+store.PyQuote(strmURL, ""), map[string]string{"Range": "bytes=0-15"})
 	if resp.StatusCode != 206 {
 		t.Fatalf("proxy status=%d body=%s", resp.StatusCode, body)
 	}
@@ -53,7 +54,7 @@ func TestEmbyMediaProxy(t *testing.T) {
 	}
 
 	// 2) location is cached per pickcode (90s) -> second call must not hit strm302 again
-	resp, body = e.getWithHeaders("/api/emby/media?u="+pyQuote(strmURL, ""), nil)
+	resp, body = e.getWithHeaders("/api/emby/media?u="+store.PyQuote(strmURL, ""), nil)
 	if resp.StatusCode != 200 || len(body) != 1024 {
 		t.Fatalf("proxy second: %d len=%d", resp.StatusCode, len(body))
 	}
@@ -65,7 +66,7 @@ func TestEmbyMediaProxy(t *testing.T) {
 
 	// 3) stale CDN token (403) -> force refresh strm302 and retry
 	badURL := e.up.srv.URL + "/api/strm302/play?pickcode=badpick"
-	resp, body = e.getWithHeaders("/api/emby/media?u="+pyQuote(badURL, ""), nil)
+	resp, body = e.getWithHeaders("/api/emby/media?u="+store.PyQuote(badURL, ""), nil)
 	if resp.StatusCode != 200 || len(body) != 1024 {
 		t.Fatalf("badpick retry: %d len=%d body=%q", resp.StatusCode, len(body), body)
 	}
@@ -80,22 +81,22 @@ func TestEmbyMediaProxy(t *testing.T) {
 	}
 
 	// 4) direct CDN url (not strm302)
-	resp, body = e.getWithHeaders("/api/emby/media?u="+pyQuote(e.up.srv.URL+"/cdn/file.mp4", ""), nil)
+	resp, body = e.getWithHeaders("/api/emby/media?u="+store.PyQuote(e.up.srv.URL+"/cdn/file.mp4", ""), nil)
 	if resp.StatusCode != 200 || len(body) != 1024 {
 		t.Fatalf("direct cdn: %d len=%d", resp.StatusCode, len(body))
 	}
 
 	// 5) bad scheme / invalid url
-	if code, _ := e.get("/api/emby/media?u=" + pyQuote("file:///etc/passwd", "")); code != 400 {
+	if code, _ := e.get("/api/emby/media?u=" + store.PyQuote("file:///etc/passwd", "")); code != 400 {
 		t.Fatalf("bad scheme: %d", code)
 	}
-	if code, _ := e.get("/api/emby/media?u=" + pyQuote("ftp://x/y", "")); code != 400 {
+	if code, _ := e.get("/api/emby/media?u=" + store.PyQuote("ftp://x/y", "")); code != 400 {
 		t.Fatalf("bad scheme ftp: %d", code)
 	}
 
 	// 6) PROXY_ALLOW host allowlist
 	e.srv.cfg.ProxyAllow = map[string]bool{"allowed.example": true}
-	if code, r := e.getJSON("/api/emby/media?u=" + pyQuote(strmURL, "")); code != 400 || r["error"] != "host not allowed" {
+	if code, r := e.getJSON("/api/emby/media?u=" + store.PyQuote(strmURL, "")); code != 400 || r["error"] != "host not allowed" {
 		t.Fatalf("proxy allow: %d %v", code, r)
 	}
 	e.srv.cfg.ProxyAllow = map[string]bool{}
@@ -137,7 +138,7 @@ func TestEmbyMediaProxyBlocksLoopback(t *testing.T) {
 	e := newTestEnv(t, true)
 	e.srv.allowLoopbackProxy = false
 	// loopback/private targets are refused outright (SSRF guard)
-	code, r := e.getJSON("/api/emby/media?u=" + pyQuote("http://127.0.0.1:1/nope", ""))
+	code, r := e.getJSON("/api/emby/media?u=" + store.PyQuote("http://127.0.0.1:1/nope", ""))
 	if code != 403 || r["error"] == nil {
 		t.Fatalf("loopback proxy: %d %v", code, r)
 	}

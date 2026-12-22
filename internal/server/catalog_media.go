@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/store"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -124,7 +125,7 @@ func catalogIsShowItem(it map[string]any) bool {
 	if hr == "" || rel == "" || rel == "." {
 		return false
 	}
-	return fileExists(filepath.Join(hr, rel, "tvshow.nfo"))
+	return store.FileExists(filepath.Join(hr, rel, "tvshow.nfo"))
 }
 
 func catalogSortEpisodeFiles(files []map[string]any) bool {
@@ -292,7 +293,7 @@ func preferPosterPath(p string) string {
 	// Case-insensitive replace of "fanart" with "poster" in the file name.
 	if i := strings.Index(strings.ToLower(base), "fanart"); i >= 0 {
 		cand := filepath.Join(dir, base[:i]+"poster"+base[i+len("fanart"):])
-		if fileExists(cand) {
+		if store.FileExists(cand) {
 			return cand
 		}
 	}
@@ -326,7 +327,7 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 	}
 	rows := s.catQueryMaps("select rel_path from artwork where item_id=? and kind=? limit 1", itemID, kind)
 	if len(rows) > 0 {
-		if p := filepath.Join(folder, mapStr(rows[0], "rel_path")); fileExists(p) {
+		if p := filepath.Join(folder, mapStr(rows[0], "rel_path")); store.FileExists(p) {
 			if kind == "poster" {
 				return preferPosterPath(p)
 			}

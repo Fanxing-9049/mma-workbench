@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"strings"
 	"time"
 )
@@ -9,7 +10,7 @@ func (s *Server) homeLibLatest(libname string, limit int) map[string]any {
 	if limit == 0 {
 		limit = 18
 	}
-	limit = clampInt(limit, 4, 30)
+	limit = store.ClampInt(limit, 4, 30)
 	libs := s.getLibraries()
 	var lib *Library
 	for i := range libs {
@@ -78,7 +79,7 @@ func (s *Server) homeLatest(limit int) map[string]any {
 	if limit == 0 {
 		limit = 24
 	}
-	limit = clampInt(limit, 4, 40)
+	limit = store.ClampInt(limit, 4, 40)
 	v := s.homeC.Latest()
 	if v != nil && time.Since(v.at) < 60*time.Second {
 		items := v.items
@@ -141,7 +142,7 @@ func (s *Server) homeMdcLatest(limit int) map[string]any {
 	if limit == 0 {
 		limit = 18
 	}
-	limit = clampInt(limit, 4, 30)
+	limit = store.ClampInt(limit, 4, 30)
 	v := s.homeC.Mdc()
 	if v != nil && time.Since(v.at) < 60*time.Second {
 		items := v.items
@@ -162,7 +163,7 @@ func (s *Server) homeMdcLatest(limit int) map[string]any {
 					continue
 				}
 				hp := s.hostPath(p)
-				if hp == "" || !fileExists(hp) {
+				if hp == "" || !store.FileExists(hp) {
 					continue
 				}
 				lib := ""
@@ -181,7 +182,7 @@ func (s *Server) homeMdcLatest(limit int) map[string]any {
 				id, _ := mapInt64(r, "id")
 				items = append(items, map[string]any{
 					"id": id, "number": mapStr(r, "number"), "title": mapStr(r, "title"), "lib": lib,
-					"time": tm, "poster": "/img?p=" + pyQuote(p, "/"),
+					"time": tm, "poster": "/img?p=" + store.PyQuote(p, "/"),
 				})
 				if len(items) >= 30 {
 					break

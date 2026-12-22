@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"mime"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -190,7 +191,7 @@ var getRoutesMain = map[string]func(*Server, http.ResponseWriter, *http.Request,
 		}
 		msid := q.Get("msid")
 		base := s.embyPublicBase(r)
-		loc := base + "/Videos/" + iid + "/stream?Static=true&MediaSourceId=" + pyQuote(msid, "") + "&api_key=" + pyQuote(s.embyToken(), "")
+		loc := base + "/Videos/" + iid + "/stream?Static=true&MediaSourceId=" + store.PyQuote(msid, "") + "&api_key=" + store.PyQuote(s.embyToken(), "")
 		w.Header().Set("Location", loc)
 		w.Header().Set("Content-Length", "0")
 		w.WriteHeader(302)
@@ -244,8 +245,8 @@ var getRoutesMain = map[string]func(*Server, http.ResponseWriter, *http.Request,
 		if s.denyLibraryAccess(w, r, lib, false) {
 			return
 		}
-		page := parseClampedInt(q.Get("page"), 1, 1, 100000)
-		size := parseClampedInt(q.Get("size"), 60, 1, 60)
+		page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
+		size := store.ParseClampedInt(q.Get("size"), 60, 1, 60)
 		d, ok := s.folderLibraryItems(lib, page, size)
 		if !ok {
 			writeErr(w, 400, "not a folder lib")

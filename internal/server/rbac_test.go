@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -196,7 +197,7 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	if itemA["lib"] != "库A" {
 		t.Fatalf("alice sees wrong item: %#v", itemA)
 	}
-	code, pageB := alice.do("GET", "/api/catalog/items?lib="+pyQuote("库B", "")+"&size=60", nil)
+	code, pageB := alice.do("GET", "/api/catalog/items?lib="+store.PyQuote("库B", "")+"&size=60", nil)
 	if code != 200 || int(pageB["total"].(float64)) != 0 {
 		t.Fatalf("alice libB items = %d %#v", code, pageB)
 	}

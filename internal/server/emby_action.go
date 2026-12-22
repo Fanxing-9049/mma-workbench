@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/store"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -184,7 +185,7 @@ func (s *Server) embyProgress(req map[string]any) map[string]any {
 		body["EventName"] = "TimeUpdate"
 	}
 	tok := s.embyUserToken()
-	data := jsonBytes(body)
+	data := store.JSONBytes(body)
 	status, _, _, err := s.fetch("POST", strings.TrimRight(s.cfg.EmbyURL, "/")+path, data,
 		map[string]string{"X-Emby-Token": tok, "Content-Type": "application/json"}, 6*time.Second, s.apiClient)
 	if err != nil {

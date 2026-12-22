@@ -5,6 +5,7 @@ import (
 	"crypto/sha1"
 	"fmt"
 	"io"
+	"mma/internal/store"
 	"net/http"
 	"os"
 	"os/exec"
@@ -28,13 +29,13 @@ func (s *Server) catalogShotFiles(pub string) []string {
 	parent := filepath.Dir(folder)
 	// 剧集条目的媒体文件常在 Season 子目录：只取剧集根目录的 fanart/backdrop，
 	// 不把每集缩略图（S01E01-thumb.jpg）全当成剧照。
-	if mapInt64Must(it, "season_no") > 0 && isSeasonFolderName(filepath.Base(folder)) && parent != folder && dirExists(parent) {
+	if mapInt64Must(it, "season_no") > 0 && isSeasonFolderName(filepath.Base(folder)) && parent != folder && store.DirExists(parent) {
 		folder = parent
 		parent = filepath.Dir(folder)
 	}
 	dirs := []string{folder}
-	if parent != folder && dirExists(parent) {
-		if fileExists(filepath.Join(parent, "tvshow.nfo")) || fileExists(filepath.Join(parent, "fanart.jpg")) {
+	if parent != folder && store.DirExists(parent) {
+		if store.FileExists(filepath.Join(parent, "tvshow.nfo")) || store.FileExists(filepath.Join(parent, "fanart.jpg")) {
 			dirs = append(dirs, parent)
 		}
 	}
@@ -47,7 +48,7 @@ func (s *Server) catalogShotFiles(pub string) []string {
 		}
 		for _, sub := range extra {
 			d := filepath.Join(base, sub)
-			if dirExists(d) && !extraDirs[d] {
+			if store.DirExists(d) && !extraDirs[d] {
 				extraDirs[d] = true
 				dirs = append(dirs, d)
 			}
@@ -151,7 +152,7 @@ func (s *Server) catalogShotFrameFile(pub string, k int) string {
 	}
 	fid := mapInt64Must(files[0], "id")
 	hp := mapStr(files[0], "host_path")
-	if hp == "" || !fileExists(hp) {
+	if hp == "" || !store.FileExists(hp) {
 		return ""
 	}
 	input := hp

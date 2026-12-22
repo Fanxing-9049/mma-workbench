@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/store"
 	"os"
 	"strings"
 	"time"
@@ -71,13 +72,13 @@ func (s *Server) featuresInfo() map[string]any {
 	embyDBOK := s.embyDBOk()
 	mediaRoots := []map[string]any{}
 	for _, d := range s.cfg.Disks {
-		if dirExists(d.Host) {
+		if store.DirExists(d.Host) {
 			mediaRoots = append(mediaRoots, map[string]any{"name": d.Name, "path": d.Host})
 		}
 	}
 	for _, m := range s.cfg.PathMap {
 		h := strings.TrimRight(m.Host, "/")
-		if dirExists(h) && !containsPath(mediaRoots, h) {
+		if store.DirExists(h) && !containsPath(mediaRoots, h) {
 			seg := h
 			if i := strings.LastIndex(h, "/"); i >= 0 && h[i+1:] != "" {
 				seg = h[i+1:]

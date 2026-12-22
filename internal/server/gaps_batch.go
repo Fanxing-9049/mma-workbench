@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 	"sync"
@@ -174,7 +175,7 @@ func (s *Server) gapStartBatch(lib, filter, q string, limit int, dryRun bool) (g
 			gi.Action, gi.Reason = "skipped", "未关联 MDC 任务"
 		case hasSt && (st == 0 || st == 1 || st == 3 || st == 4):
 			gi.Action, gi.Reason = "skipped", "MDC 任务处理中"
-		case hp == "" || !fileExists(hp):
+		case hp == "" || !store.FileExists(hp):
 			gi.Action, gi.Reason = "skipped", "源文件不存在"
 		case dryRun:
 			gi.Action = "planned"

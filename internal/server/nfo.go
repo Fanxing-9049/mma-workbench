@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/xml"
 	"html"
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -161,7 +162,7 @@ func nfoFull(folder string) map[string]any {
 func nfoClean(s string) string {
 	s = strings.ReplaceAll(s, "<![CDATA[", "")
 	s = strings.ReplaceAll(s, "]]>", "")
-	s = stripTags(s)
+	s = store.StripTags(s)
 	return strings.TrimSpace(html.UnescapeString(s))
 }
 
