@@ -693,3 +693,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 27 个有测试的包全绿（server 141.9s，sessions 0.006s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 63. 阶段 2：扫描文件辅助迁出（`internal/scanner`）
+
+- 新增 `internal/scanner/scanutil.go`：`IsExtraDir`、`IsSubtitleFile`、`SubLangOf`、`SubLabelOf`、`SubFile`、`ListSubs`、`FindNfoFile`、`ParsePremiereValue`、`DirHasVideo`（纯文件系统逻辑，依赖 `nfo.HasVideoExt`）。
+- server：`catalog_scan_util.go` 只剩 `catalogSubFile = scanner.SubFile` 别名与 8 个一行委托；`catalog_scan.go`/`catalog_scan_index.go`/`catalog.go` 调用点不动。
+- `scanner/scanutil_test.go`：额外目录/字幕扩展名/语言/标签、ListSubs 归属过滤、FindNfoFile、Premiere 日期解析、DirHasVideo。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿（server 51.2s，scanner 0.017s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
