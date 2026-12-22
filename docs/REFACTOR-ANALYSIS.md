@@ -677,3 +677,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 26 个有测试的包全绿（server 49.3s，proxy 0.004s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 61. 阶段 2：Emby 凭据/探活缓存迁出（`internal/emby/creds.go`）
+
+- 新增 `internal/emby/creds.go`：`CredsDeps{OpenRO, PsDB, AuthDB, NoEmby, APIJSON}`、`Creds`；方法 `Token`（ps.db settings，600s）、`Up`（/System/Info 2s，30s）、`ServerID`（成功即永缓存）、`UserID`（/Users，成功即永缓存）、`UserToken`（authentication.db Tokens_2，60s，空则回落 Token）；各用独立 mutex，避免 `UserToken→Token` 递归死锁。
+- server：`emby.go` 删除 5 个方法体，改为 `embyCreds()` 懒装配（`s.openRO`、`cfg.PsDB/EmbyAuthDB/NoEmby`、`embyJSON` 适配）；`store.go` 删除 5 组 token/up/sid/uid/utok 字段与 mutex，换成 `embyCredsCache *emby.Creds`。
+- `emby/creds_test.go`：临时 sqlite 验证 Token/UserToken/回落；NoEmby 不触发 API；Up/ServerID/UserID 缓存命中（3 次调用）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 26 个有测试的包全绿（server 72.1s，emby 0.239s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
