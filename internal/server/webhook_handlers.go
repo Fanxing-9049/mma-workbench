@@ -68,17 +68,7 @@ func (s *Server) handleWebhookEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) webhookLogFilter(q url.Values) webhook.LogFilter {
-	f := webhook.LogFilter{
-		Level: q.Get("level"), Category: q.Get("category"), Action: q.Get("action"),
-		Ok: q.Get("ok"), Q: q.Get("q"),
-	}
-	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("since")), 10, 64); err == nil && v > 0 {
-		f.Since = v
-	}
-	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("until")), 10, 64); err == nil && v > 0 {
-		f.Until = v
-	}
-	return f
+	return webhook.LogFilterFromQuery(q)
 }
 
 func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
@@ -260,14 +250,7 @@ func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {
 // system-config response; secret_set tells the UI a secret is stored.
 func (s *Server) webhookEndpointsForPayload() []map[string]any {
 	_, _, eps := s.webhookConfig()
-	out := make([]map[string]any, 0, len(eps))
-	for _, ep := range eps {
-		out = append(out, map[string]any{
-			"name": ep.Name, "url": ep.URL, "events": ep.Events, "min_level": ep.MinLevel,
-			"enabled": ep.Enabled, "secret_set": ep.Secret != "",
-		})
-	}
-	return out
+	return webhook.EndpointPayloads(eps)
 }
 
 // mergeWebhookSecrets fills empty secrets in incoming endpoints from the
