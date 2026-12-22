@@ -1,8 +1,8 @@
 package server
 
 import (
-	"database/sql"
 	"encoding/json"
+	"mma/internal/emby"
 	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
@@ -88,102 +88,27 @@ func numInt64(v any) int64 {
 
 // ---- Emby auth / API helpers ----
 
-func (s *Server) embyToken() string {
-	s.embyTokenMu.Lock()
-	defer s.embyTokenMu.Unlock()
-	if s.embyTokenSet && time.Since(s.embyTokenAt) < 600*time.Second {
-		return s.embyTokenV
+func (s *Server) embyCreds() *emby.Creds {
+	if s.embyCredsCache != nil {
+		return s.embyCredsCache
 	}
-	tok := ""
-	if db, err := s.openRO(s.cfg.PsDB); err == nil {
-		var v sql.NullString
-		if err := db.QueryRow("select value from settings where key='emby_api_key'").Scan(&v); err == nil && v.Valid {
-			tok = v.String
-		}
-	}
-	s.embyTokenV, s.embyTokenAt, s.embyTokenSet = tok, time.Now(), true
-	return tok
+	s.embyCredsCache = emby.NewCreds(emby.CredsDeps{
+		OpenRO: s.openRO,
+		PsDB:   s.cfg.PsDB,
+		AuthDB: s.cfg.EmbyAuthDB,
+		NoEmby: s.cfg.NoEmby,
+		APIJSON: func(method, path string, timeout time.Duration) (int, any, error) {
+			return s.embyJSON(method, path, nil, nil, timeout)
+		},
+	})
+	return s.embyCredsCache
 }
 
-// embyUp probes /System/Info with a 2s timeout, cached for 30s.
-
-func (s *Server) embyUp() bool {
-	if s.cfg.NoEmby {
-		return false
-	}
-	s.embyUpMu.Lock()
-	defer s.embyUpMu.Unlock()
-	if s.embyUpSet && time.Since(s.embyUpAt) < 30*time.Second {
-		return s.embyUpV
-	}
-	ok := false
-	if _, _, err := s.embyAPI("GET", "/System/Info", nil, nil, 2*time.Second); err == nil {
-		ok = true
-	}
-	s.embyUpV, s.embyUpAt, s.embyUpSet = ok, time.Now(), true
-	return ok
-}
-
-func (s *Server) embyServerID() string {
-	if s.cfg.NoEmby {
-		return ""
-	}
-	s.embySIDMu.Lock()
-	defer s.embySIDMu.Unlock()
-	if s.embySIDV != "" {
-		return s.embySIDV
-	}
-	if s.embySIDSet && time.Since(s.embySIDAt) < 30*time.Second {
-		return ""
-	}
-	v := ""
-	if _, d, err := s.embyJSON("GET", "/System/Info", nil, nil, 2*time.Second); err == nil {
-		if m, ok := d.(map[string]any); ok {
-			v = orEmpty(m["Id"])
-		}
-	}
-	s.embySIDV, s.embySIDAt, s.embySIDSet = v, time.Now(), true
-	return v
-}
-
-func (s *Server) embyUserID() string {
-	s.embyUIDMu.Lock()
-	defer s.embyUIDMu.Unlock()
-	if s.embyUIDV != "" {
-		return s.embyUIDV
-	}
-	if _, d, err := s.embyJSON("GET", "/Users", nil, nil, 10*time.Second); err == nil {
-		if arr, ok := d.([]any); ok && len(arr) > 0 {
-			if m, ok := arr[0].(map[string]any); ok {
-				s.embyUIDV = orEmpty(m["Id"])
-			}
-		}
-	}
-	return s.embyUIDV
-}
-
-// embyUserToken reads the active user session token from authentication.db
-// (API keys cannot report playback progress).
-
-func (s *Server) embyUserToken() string {
-	s.embyUTokMu.Lock()
-	defer s.embyUTokMu.Unlock()
-	if s.embyUTokSet && time.Since(s.embyUTokAt) < 60*time.Second {
-		return s.embyUTokV
-	}
-	tok := ""
-	if db, err := s.openRO(s.cfg.EmbyAuthDB); err == nil {
-		var v sql.NullString
-		if err := db.QueryRow("select AccessToken from Tokens_2 where UserId=1 and IsActive=1 order by DateLastActivityInt desc limit 1").Scan(&v); err == nil && v.Valid {
-			tok = v.String
-		}
-	}
-	if tok == "" {
-		tok = s.embyToken()
-	}
-	s.embyUTokV, s.embyUTokAt, s.embyUTokSet = tok, time.Now(), true
-	return tok
-}
+func (s *Server) embyToken() string     { return s.embyCreds().Token() }
+func (s *Server) embyUp() bool          { return s.embyCreds().Up() }
+func (s *Server) embyServerID() string  { return s.embyCreds().ServerID() }
+func (s *Server) embyUserID() string    { return s.embyCreds().UserID() }
+func (s *Server) embyUserToken() string { return s.embyCreds().UserToken() }
 
 // ---- Emby DB helpers ----
 

@@ -9,6 +9,7 @@ import (
 
 	"mma/internal/admin"
 	"mma/internal/auth"
+	"mma/internal/emby"
 	"mma/internal/folder"
 	"mma/internal/gaps"
 	"mma/internal/hls"
@@ -97,28 +98,7 @@ type Server struct {
 	statsVal *Stats
 	statsAt  time.Time
 
-	embyTokenMu  sync.Mutex
-	embyTokenV   string
-	embyTokenAt  time.Time
-	embyTokenSet bool
-
-	embyUpMu  sync.Mutex
-	embyUpV   bool
-	embyUpAt  time.Time
-	embyUpSet bool
-
-	embySIDMu  sync.Mutex
-	embySIDV   string
-	embySIDAt  time.Time
-	embySIDSet bool
-
-	embyUIDMu sync.Mutex
-	embyUIDV  string
-
-	embyUTokMu  sync.Mutex
-	embyUTokV   string
-	embyUTokAt  time.Time
-	embyUTokSet bool
+	embyCredsCache *emby.Creds
 
 	homeC homeCache
 
