@@ -612,3 +612,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 20 个有测试的包全绿（server 63.1s，hls 0.006s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 53. 阶段 2：目录监听迁出（`internal/watch`）
+
+- 新增 `internal/watch`：`Service` + `Deps{Libraries, ResolveHostPath, ScanDir, IsExtraDir, IsSubtitle}`；`New(d, enabled)`、`Enabled`/`Running`/`SetEnabled`/`Start`/`Stop`/`Refresh`/`Status`/`Targets`/`LibForPath`/`ProcessPaths`，内部保留 fsnotify 监听循环、深度注册、事件合并、失败记录与延迟清扫。
+- server：`Catalog` 的 `watchMu/watchEnabled/watcher/watchStarted/watchEvents/watchLastAt/watchLastErr/watchRoots/watchFailed/watchFailMu/watchAddMu` 10 个字段合并为 `watch *watch.Service`；`ensureCatalog` 装配 Deps（`ScanDir` 回调 `c.scanFolder(lib, dir, true)`）；`catalog_watch.go` 只留薄包装；`export.go` 停监听改 `s.cat.watch.Stop()`；`catalog_scan_index.go` 改 `c.watch.Running()`；`catalog_test.go` 的 `processWatchPaths` 调用改为单参数。
+- `watch_test.go` 覆盖 Targets 合并/忽略规则与 ProcessPaths 回调。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 21 个有测试的包全绿（server 49.9s，watch 0.030s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
