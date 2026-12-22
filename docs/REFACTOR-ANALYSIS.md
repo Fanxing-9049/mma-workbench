@@ -628,3 +628,12 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 22 个有测试的包全绿（server 59.4s，access 0.018s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 55. 阶段 2：首页/历史/收藏查询迁出（`internal/home`）
+
+- `internal/catalog` 新增 `NumOf`/`CatFirst`（`numRe` 一并移入），server `catalog_media.go` 的 `numOf`/`catFirst` 改为委托。
+- 新增 `internal/home`：`Service` + `Deps{UserQueryMaps, CatQueryMaps, CatCount, ItemRowsByIDs, ItemMap, CatalogUsable}`；方法 `PlayHistory`/`Favorites`/`Latest`/`Continue`/`Hero`/`LibLatest`，内部用 `access.AppendLibFilter` 与 `userdata.LibAllowed`。
+- server：`catalog_media_home.go` 只剩 `homeSvc()` 装配与 6 个一行委托；`homeCachesClear` 留 server。
+- `home_test.go`：LibLatest 权限/去重、Latest 今日→本周回退与不可用分支。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 23 个有测试的包全绿（server 71.1s，home 0.011s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
