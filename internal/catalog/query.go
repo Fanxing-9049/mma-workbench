@@ -54,6 +54,39 @@ func QueryMaps(db *sql.DB, q string, args ...any) []map[string]any {
 	return out
 }
 
+// QueryMapsErr is QueryMaps but returns the query error instead of swallowing it.
+func QueryMapsErr(db *sql.DB, q string, args ...any) ([]map[string]any, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	rows, err := db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]any{}
+	for rows.Next() {
+		vals := make([]any, len(cols))
+		ptrs := make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			continue
+		}
+		m := make(map[string]any, len(cols))
+		for i, c := range cols {
+			m[c] = vals[i]
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // MapInt64 extracts an int64-ish column value from a row map.
 func MapInt64(m map[string]any, k string) (int64, bool) {
 	v, ok := m[k]

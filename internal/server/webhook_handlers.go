@@ -5,7 +5,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"mma/internal/store"
+	"mma/internal/webhook"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -65,10 +67,18 @@ func (s *Server) handleWebhookEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"events": out, "total": total})
 }
 
-// webhookLikeEscaper escapes LIKE wildcards so user search text matches literally.
-func webhookLikeEscape(s string) string {
-	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	return "%" + r.Replace(strings.ToLower(s)) + "%"
+func (s *Server) webhookLogFilter(q url.Values) webhook.LogFilter {
+	f := webhook.LogFilter{
+		Level: q.Get("level"), Category: q.Get("category"), Action: q.Get("action"),
+		Ok: q.Get("ok"), Q: q.Get("q"),
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("since")), 10, 64); err == nil && v > 0 {
+		f.Since = v
+	}
+	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("until")), 10, 64); err == nil && v > 0 {
+		f.Until = v
+	}
+	return f
 }
 
 func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
@@ -81,50 +91,13 @@ func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
 	if v, err := strconv.Atoi(strings.TrimSpace(q.Get("offset"))); err == nil && v > 0 {
 		offset = v
 	}
-	where := []string{"1=1"}
-	args := []any{}
-	if v := strings.ToLower(strings.TrimSpace(q.Get("level"))); v != "" {
-		where = append(where, "lower(level) = ?")
-		args = append(args, v)
-	}
-	if v := strings.ToLower(strings.TrimSpace(q.Get("category"))); v != "" {
-		where = append(where, "lower(category) like ? escape '\\'")
-		args = append(args, strings.ToLower(v)+"%")
-	}
-	if v := strings.ToLower(strings.TrimSpace(q.Get("action"))); v != "" {
-		where = append(where, "lower(action) like ? escape '\\'")
-		args = append(args, strings.ToLower(v)+"%")
-	}
-	if v := strings.TrimSpace(q.Get("ok")); v != "" {
-		if v == "1" || strings.EqualFold(v, "true") {
-			where = append(where, "ok = 1")
-		} else if v == "0" || strings.EqualFold(v, "false") {
-			where = append(where, "ok = 0")
-		}
-	}
-	if v := strings.TrimSpace(q.Get("q")); v != "" {
-		pat := webhookLikeEscape(v)
-		where = append(where, `(lower(message) like ? escape '\' or lower(endpoint) like ? escape '\' or lower(url) like ? escape '\' or lower(action) like ? escape '\' or lower(error) like ? escape '\')`)
-		args = append(args, pat, pat, pat, pat, pat)
-	}
-	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("since")), 10, 64); err == nil && v > 0 {
-		where = append(where, "ts >= ?")
-		args = append(args, v)
-	}
-	if v, err := strconv.ParseInt(strings.TrimSpace(q.Get("until")), 10, 64); err == nil && v > 0 {
-		where = append(where, "ts <= ?")
-		args = append(args, v)
-	}
-	cond := strings.Join(where, " and ")
 	if strings.EqualFold(strings.TrimSpace(q.Get("format")), "csv") {
 		st := s.ensureAuthStore()
 		if st == nil || st.db == nil {
 			writeErr(w, 500, "state db unavailable")
 			return
 		}
-		allArgs := append(append([]any{}, args...), 5000)
-		rows2, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
-			from webhook_delivery where `+cond+` order by id desc limit ?`, allArgs...)
+		rows2, err := webhook.LogExport(st.db, s.webhookLogFilter(q), 5000)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
@@ -149,12 +122,7 @@ func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
 	rows := []map[string]any{}
 	total := 0
 	if st := s.ensureAuthStore(); st != nil && st.db != nil {
-		_ = st.db.QueryRow(`select count(*) from webhook_delivery where `+cond, args...).Scan(&total)
-		listArgs := append(append([]any{}, args...), limit, offset)
-		if q2, err := queryMaps(st.db, `select id,ts,event_id,action,level,category,message,endpoint,url,ok,status,error,attempts,duration_ms
-			from webhook_delivery where `+cond+` order by id desc limit ? offset ?`, listArgs...); err == nil {
-			rows = q2
-		}
+		rows, total = webhook.LogList(st.db, s.webhookLogFilter(q), limit, offset)
 	}
 	writeJSON(w, 200, map[string]any{"items": rows, "total": total, "limit": limit, "offset": offset})
 }
@@ -225,46 +193,9 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, res)
 }
 
-// webhookRetryOne re-delivers one recorded delivery row. Returns a result map
-// with ok/status/error/duration_ms/event_id, or not_found/error on failure.
+// webhookRetryOne re-delivers one recorded delivery row.
 func (s *Server) webhookRetryOne(st *authStore, id int64) map[string]any {
-	rows, err := queryMaps(st.db, `select id,event_id,action,level,category,message,endpoint,url,payload from webhook_delivery where id = ?`, id)
-	if err != nil || len(rows) == 0 {
-		return map[string]any{"id": id, "ok": false, "not_found": true, "error": "投递记录不存在"}
-	}
-	row := rows[0]
-	rowURL := store.PyStr(row["url"])
-	_, _, eps := s.webhookConfig()
-	var ep *webhookEndpoint
-	for i := range eps {
-		if eps[i].URL == rowURL {
-			ep = &eps[i]
-			break
-		}
-	}
-	if ep == nil {
-		return map[string]any{"id": id, "ok": false, "error": "端点已不在配置中: " + rowURL}
-	}
-	var ev webhookEvent
-	if p := store.PyStr(row["payload"]); p != "" {
-		_ = json.Unmarshal([]byte(p), &ev)
-	}
-	if ev.Action == "" {
-		ev.Action = store.PyStr(row["action"])
-		ev.Level = store.PyStr(row["level"])
-		ev.Category = store.PyStr(row["category"])
-		ev.Message = store.PyStr(row["message"])
-	}
-	ev.ID = newEventID()
-	ev.TS = time.Now().Unix()
-	ev.Server = "MMA"
-	payload, err := json.Marshal(ev)
-	if err != nil {
-		return map[string]any{"id": id, "ok": false, "error": err.Error()}
-	}
-	ok, status, errText, durMs := s.webhookPost(*ep, ev, payload)
-	s.webhookRecord(ev, ep.Name, ep.URL, ok, status, errText, 1, durMs)
-	return map[string]any{"id": id, "ok": ok, "status": status, "error": errText, "duration_ms": durMs, "event_id": ev.ID}
+	return s.wh.RetryOne(st.db, id)
 }
 
 func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {
@@ -342,18 +273,5 @@ func (s *Server) webhookEndpointsForPayload() []map[string]any {
 // mergeWebhookSecrets fills empty secrets in incoming endpoints from the
 // previously stored ones (matched by URL) so the UI never has to echo secrets.
 func mergeWebhookSecrets(incoming, old []webhookEndpoint) []webhookEndpoint {
-	oldByURL := map[string]string{}
-	for _, ep := range old {
-		if ep.URL != "" && ep.Secret != "" {
-			oldByURL[ep.URL] = ep.Secret
-		}
-	}
-	for i := range incoming {
-		if incoming[i].Secret == "" {
-			if sec, ok := oldByURL[incoming[i].URL]; ok {
-				incoming[i].Secret = sec
-			}
-		}
-	}
-	return incoming
+	return webhook.MergeSecrets(incoming, old)
 }
