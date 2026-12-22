@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"mma/internal/admin"
 	"mma/internal/auth"
 	"mma/internal/folder"
 	"mma/internal/gaps"
@@ -70,6 +71,7 @@ type Server struct {
 	gaps   *gaps.Service
 	folder *folder.Service
 	libcfg *libcfg.Service
+	admin  *admin.Handler
 
 	// userWriteMu serializes writes to user data (state db) across handlers.
 	userWriteMu sync.Mutex
