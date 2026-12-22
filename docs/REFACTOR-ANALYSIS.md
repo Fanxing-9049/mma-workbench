@@ -472,3 +472,28 @@ web/
   - 视频代理使用独立 `mediaClient`（60s 响应头超时、独立连接池），与 strm302/控制面请求隔离。
   - 修复 ArtPlayer `type: undefined` 导致 `option.type require string` 报错（非 HLS 不再传 `type` 字段）。
 - 实测：4K HEVC `一世独尊` 首段 `seg_0.ts` 0.73s（439KB），`seg_1.ts` 0.27s，ffprobe 为 h264 1920×1080 + aac；`牧神记` MKV 播放信息返回 `h264/aac/mkv`；`安多` HEVC+TrueHD 直读失败后自动切 HLS，hls.js 起播并成功拖动到 30s。
+
+## 38. 阶段 2 收尾：大文件拆分（第二十七至三十八批，`refactor/v2`）
+
+目标：把 `internal/server` 单包里的巨型文件按职责拆成 200–400 行的单元，全部为纯移动（函数集合 diff 为空），API 与行为零变化；每批独立 `gofmt` / `go build` / `go vet` / `TMPDIR=/tmp go test ./internal/server` 验证后提交。
+
+- 缓存收口：`diskCache`（`server_caches.go`）收掉 Server 上最后的裸缓存字段 `diskMu/diskCache/diskAt/diskTTL`（commit `7118a32`）。
+- 文件拆分：
+  - `catalog_media.go`（1672 行）→ `catalog_media.go` / `catalog_media_home.go` / `catalog_media_shots.go` / `catalog_media_http.go`，再拆 `catalog_detail.go` / `catalog_play.go` / `catalog_action.go`
+  - `rbac.go`（1901 行）→ `rbac.go` / `auth_handlers.go` / `library_access.go` / `admin_users.go` / `admin_rbac.go`，再拆 `rbac_store.go` / `rbac_users.go`
+  - `catalog_scan.go` → `catalog_scan.go` / `catalog_scan_reconcile.go` / `catalog_scan_util.go`，再拆 `catalog_scan_index.go`
+  - `catalog.go` → `catalog.go` / `catalog_sync.go` / `catalog_fts.go` / `catalog_rescan.go` / `catalog_query.go` / `catalog_handlers.go`
+  - `gaps.go` → `gaps.go` / `gaps_handlers.go` / `gaps_batch.go`，再拆 `gaps_stats.go`
+  - `webhook.go` → `webhook.go` / `webhook_handlers.go` / `webhook_mdc.go` / `webhook_inbound.go`，再拆 `webhook_deliver.go`
+  - `emby_items.go` → `emby_items.go` / `emby_query.go` / `emby_series.go` / `emby_detail.go` / `emby_episodes.go` / `emby_image.go`
+  - `emby_extra.go` → `emby_extra.go` / `emby_similar.go` / `emby_persons.go`
+  - `routes.go` → `routes.go` / `routes_get.go` / `routes_postmap.go`，`routes_get.go` 再拆 `routes_get_main.go`
+  - `store.go` → `store.go` / `store_query.go` / `store_progress.go` / `store_stats.go`
+  - `features.go` → `features.go` / `features_meta.go` / `features_disks.go` / `features_sanitize.go`
+  - `folder.go` → `folder.go` / `folder_items.go` / `folder_play.go` / `folder_stream.go`
+  - `emby_sessions.go` → `emby_sessions.go` / `emby_resume.go` / `emby_actions.go`
+  - `emby_compat.go` → `emby_compat.go` / `emby_auth.go` / `emby_views.go`
+  - `emby_api.go` → `emby_api.go` / `emby_action.go`
+- 结果：非测试 Go 代码仍约 2.0 万行，但最大单文件从 1901 行降到 467 行（`admin_users.go`）；全量 `go test ./...` 12 个包全绿。
+- 阶段 2 仍未做（需要单独立项）：把 `internal/server` 整体拆成领域包（`Server` 结构体仍持有较多字段），前端阶段 4（Vue 3/严格类型）也未开始。
+
