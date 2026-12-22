@@ -11,6 +11,7 @@ import (
 	"mma/internal/auth"
 	"mma/internal/folder"
 	"mma/internal/gaps"
+	"mma/internal/hls"
 	"mma/internal/libcfg"
 	"mma/internal/store"
 	"mma/internal/webhook"
@@ -160,8 +161,7 @@ type Server struct {
 	mdcWatchMu   sync.Mutex
 	mdcWatchStop chan struct{}
 
-	hlsMu       sync.Mutex
-	hlsSessions map[string]*hlsSession
+	hls *hls.Manager
 
 	apiClient     *http.Client
 	rawClient     *http.Client
