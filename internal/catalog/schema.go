@@ -187,6 +187,24 @@ CREATE TABLE IF NOT EXISTS media_probe(
   probed_at INTEGER DEFAULT 0,
   error TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS item_override(
+  item_id INTEGER PRIMARY KEY,
+  public_id TEXT DEFAULT '',
+  kind TEXT DEFAULT '',
+  tmdb_id INTEGER DEFAULT 0,
+  title TEXT DEFAULT '',
+  original TEXT DEFAULT '',
+  overview TEXT DEFAULT '',
+  year INTEGER DEFAULT 0,
+  premiere_date INTEGER DEFAULT 0,
+  studio TEXT DEFAULT '',
+  runtime TEXT DEFAULT '',
+  genres TEXT DEFAULT '',
+  actors TEXT DEFAULT '',
+  poster_file TEXT DEFAULT '',
+  backdrop_file TEXT DEFAULT '',
+  updated_at INTEGER DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
 `
 

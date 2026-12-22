@@ -90,8 +90,14 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 	}
 	poster := itemPoster
 	backdrop := ""
-	if len(s.catQueryMaps("select 1 from artwork where item_id=? and kind='backdrop' limit 1", itemID)) > 0 {
+	if len(s.catQueryMaps("select 1 from artwork where item_id=? and kind='backdrop' limit 1", itemID)) > 0 || s.scrapeArtworkPath(pub, "backdrop") != "" {
 		backdrop = fmt.Sprintf("/api/emby/image?id=%s&kind=backdrop", pub)
+	}
+	tmdbScraped := false
+	tmdbID := int64(0)
+	if rows := s.catQueryMaps("select tmdb_id from item_override where item_id=? limit 1", itemID); len(rows) > 0 {
+		tmdbScraped = true
+		tmdbID = mapInt64Must(rows[0], "tmdb_id")
 	}
 	lib := mapStr(it, "lib")
 	var fav, played int64
@@ -122,7 +128,7 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		"num":  catFirst(mapStr(it, "num"), numOf(mapStr(it, "title"))),
 		"tags": jsonStrArr(mapStr(it, "tags")), "genres": jsonStrArr(mapStr(it, "genres")), "actors": jsonStrArr(mapStr(it, "actors")),
 		"path": primaryHost, "folder": filepath.Dir(primaryHost), "poster": poster, "backdrop": backdrop,
-		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "width": width, "height": height, "duration_ms": durationMs,
+		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "tmdb_scraped": tmdbScraped, "tmdb_id": tmdbID, "width": width, "height": height, "duration_ms": durationMs,
 		"original": mapStr(it, "original"), "series": mapStr(it, "series"), "label": mapStr(it, "label"), "publisher": mapStr(it, "publisher"),
 		"size": size, "versions": versions, "episode_mode": episodeMode,
 		"favorite": fav == 1, "played": played == 1,

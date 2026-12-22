@@ -6,7 +6,7 @@
 <title>MMA · 后台</title>
 <script>try{var _t=localStorage.getItem("mma_theme")||"system";if(_t==="dark"||(_t==="system"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"}catch(e){}</script>
 
-  <script type="module" crossorigin src="/admin/assets/index-XUUn2njw.js"></script>
+  <script type="module" crossorigin src="/admin/assets/index-CKV-qnBW.js"></script>
   <link rel="stylesheet" crossorigin href="/admin/assets/index-CZkvhIPu.css">
 </head>
 <body>
@@ -70,6 +70,14 @@
           </div>
         </div>
         <div id="adPlot" class="adplot"></div>
+        <div class="admdc" id="adTmdb" style="display:none">
+          <div class="admdc-head">
+            <b>TMDB</b><span id="adTmdbState" class="vt"></span>
+            <button class="btn primary" id="adTmdbBtn">补全缺失元数据</button>
+          </div>
+          <div class="admdc-meta" id="adTmdbMeta"></div>
+          <div class="admdc-err" id="adTmdbErr"></div>
+        </div>
         <div class="admdc" id="adMdc" style="display:none">
           <div class="admdc-head">
             <b>MDCNG</b><span id="adMdcState" class="vt"></span>

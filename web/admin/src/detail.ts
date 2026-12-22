@@ -303,8 +303,29 @@ export function adMdcClass(st){
   if (st === 0 || st === 1 || st === 3 || st === 4) return "vt mdc-run";
   return "vt mdc-none";
 }
+function adRenderTmdb(){
+  const d = ADETAIL, box = $("adTmdb"); if (!box) return;
+  if (!d || d.mdc_lib !== false){ box.style.display = "none"; return; }
+  box.style.display = "flex";
+  const stEl = $("adTmdbState"), metaEl = $("adTmdbMeta"), errEl = $("adTmdbErr"), btn = $("adTmdbBtn");
+  const missing = [];
+  if (!d.has_overview) missing.push("简介");
+  if (!d.has_poster) missing.push("海报");
+  if (!d.backdrop) missing.push("背景图");
+  if (d.tmdb_scraped){
+    stEl.className = "vt mdc-ok"; stEl.textContent = "已刮削" + (d.tmdb_id ? " #" + d.tmdb_id : "");
+  } else if (missing.length){
+    stEl.className = "vt mdc-none"; stEl.textContent = "缺 " + missing.join(" / ");
+  } else {
+    stEl.className = "vt mdc-ok"; stEl.textContent = "元数据完整";
+  }
+  metaEl.textContent = "只补缺失字段，不覆盖现有内容，不写媒体目录";
+  errEl.textContent = "";
+  if (btn){ btn.disabled = false; btn.textContent = d.tmdb_scraped ? "重新获取并补缺" : "补全缺失元数据"; }
+}
 function adRenderMdc(){
   const d = ADETAIL, box = $("adMdc"); if (!box) return;
+  adRenderTmdb();
   if (!deps.getCap().mdc || !d || d.mdc_lib !== true){ box.style.display = "none"; return; }
   box.style.display = "flex";
   const stEl = $("adMdcState"), metaEl = $("adMdcMeta"), errEl = $("adMdcErr");
@@ -450,6 +471,20 @@ function adStartJobPoll(jobId, id){
   AD_MDC_TIMER = setInterval(tick, 2000);
   tick();
 }
+async function adTmdbScrape(){
+  const d = ADETAIL; if (!d || d.mdc_lib !== false) return;
+  const btn = $("adTmdbBtn"); if (btn){ btn.disabled = true; btn.textContent = "刮削中…"; }
+  try {
+    const r = await api("/api/item/scrape", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id: d.id }) });
+    const labels = { overview:"简介", year:"年份", premiere_date:"首播日期", studio:"出品", runtime:"时长", original:"原名", genres:"类型", actors:"演员", poster:"海报", backdrop:"背景图" };
+    const filled = (r.filled || []).map(k => labels[k] || k).join("、") || "无新增字段";
+    toast(`TMDB 已匹配 ${r.matched && r.matched.title ? r.matched.title : ""}，补全：${filled}`);
+    await openAdminDetail(d.id);
+  } catch(e){
+    toast("TMDB 刮削失败：" + e.message, true);
+    if (btn){ btn.disabled = false; btn.textContent = "补全缺失元数据"; }
+  }
+}
 async function adMdcAdd(){
   const d = ADETAIL; if (!d || d.mdc_lib === false) return;
   const btn = $("adMdcAdd"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
@@ -488,6 +523,7 @@ export async function openAdminDetail(id){
   $("adBadges").innerHTML = ""; $("adMeta").innerHTML = ""; $("adPlot").textContent = "";
   $("adVersHead").textContent = ""; $("adVers").innerHTML = ""; $("adPath").textContent = "";
   if ($("adMdc")) $("adMdc").style.display = "none";
+  if ($("adTmdb")) $("adTmdb").style.display = "none";
   $("adFoot").textContent = "加载中…";
   $("adPoster").removeAttribute("src");
   try {
@@ -531,6 +567,7 @@ export function bindPlayer(){
   if ($("adMdcOpen")) $("adMdcOpen").onclick = () => { if (ADETAIL && ADETAIL.mdc_id) deps.openMdcDetail(ADETAIL.mdc_id); };
   if ($("adMdcRestart")) $("adMdcRestart").onclick = adMdcRestart;
   if ($("adMdcAdd")) $("adMdcAdd").onclick = adMdcAdd;
+  if ($("adTmdbBtn")) $("adTmdbBtn").onclick = adTmdbScrape;
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     const adm = $("admodal"), pm = $("pmodal");

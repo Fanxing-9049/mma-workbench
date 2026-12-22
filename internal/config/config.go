@@ -70,6 +70,14 @@ type Integrations struct {
 	Mdc  Mdc  `yaml:"mdc"`
 	Ps   Ps   `yaml:"ps"`
 	Smb  Smb  `yaml:"smb"`
+	Tmdb Tmdb `yaml:"tmdb"`
+}
+
+type Tmdb struct {
+	APIKey    string `yaml:"api_key"`
+	Language  string `yaml:"language"`
+	BaseURL   string `yaml:"base_url"`
+	ImageBase string `yaml:"image_base"`
 }
 
 type Emby struct {
@@ -256,6 +264,12 @@ func ApplyEnv(f *File) {
 	}
 	if v, ok := envSet("MMA_ACTOR_PHOTOS"); ok {
 		f.Integrations.Mdc.ActorPhotos = v
+	}
+	if v, ok := envSet("MMA_TMDB_API_KEY"); ok {
+		f.Integrations.Tmdb.APIKey = v
+	}
+	if v, ok := envSet("MMA_TMDB_LANGUAGE"); ok {
+		f.Integrations.Tmdb.Language = v
 	}
 	if v, ok := envSet("MMA_PS_URL"); ok {
 		f.Integrations.Ps.URL = v

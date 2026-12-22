@@ -864,3 +864,15 @@ web/
 - 测试：`access/cache_test.go` 接管原 `server_caches_test.go` 的两个用例（TTL 命中/过期、回填单槽位、失效、folder 懒构建）。
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 93.9s）。
 - 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
+
+## 84. 单条 TMDB 通用刮削（仅正经库，本地未推送）
+
+- 新增 `internal/scraper/tmdb.go`：TMDB v3 客户端（search/detail/图片下载）、`NormTitle`/`YearOf`/`PickResult`（名称全等 +100、包含 +60、年份 0 差 +30 / 1 差 +15 / 其它 -20、vote_count>50 +5，阈值 ≥50）、`SearchCandidates`（标题去括号年份 + 库顶层目录，不取 Season 子目录）。
+- 新增 `internal/server/item_scrape.go`：`POST /api/item/scrape`（`permMetadataEdit`），仅允许非 MDC 库；`scrapeKindFor` 按 season_no/series_key/目录 SxxExx/Season 判定 tv/movie；TMDB 结果写入 `data_dir/scrape/{public_id}.json`，图片只下载缺失的 poster/backdrop 到 `data_dir/artwork/{public_id}-{kind}.jpg`，不写媒体目录。
+- 新表 `item_override`（catalog schema）：保存 TMDB 结果；`applyOverrideTx` 只补空字段（title/original/overview/year/premiere_date/studio/runtime/genres/actors 与缺失海报/简介标记），`indexFolder` 扫描末尾重放 override，已有元数据/本地图优先不覆盖。
+- `catArtworkPath` 本地图找不到时回退 override 海报/背景图；详情返回 `tmdb_scraped`/`tmdb_id`，背景图检查包含 override。
+- 配置 `integrations.tmdb.api_key/language/base_url/image_base`，支持 `MMA_TMDB_API_KEY`/`MMA_TMDB_LANGUAGE`；`demo_empty/mma.yaml` 已写入 TMDB key。
+- 后台前端：详情弹窗非 MDC 条目显示 TMDB 区块（缺项提示 + 补全按钮）；查缺补漏工作台非 MDC 行新增「TMDB 补全」按钮。
+- 测试：`scraper/tmdb_test.go`、`server/item_scrape_test.go`（补缺、图片、重扫重放、MDC 库拒绝）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 98.8s）；构建部署 9216，实测 `斗破苍穹 (2017)/Season 1` 匹配 TMDB tv 79481 并补全简介等字段，JAV 条目返回 400 正经库限制。
+- 运行影响：本地修改未提交/未推送；线上 9216 已运行该构建。

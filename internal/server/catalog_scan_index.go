@@ -167,6 +167,11 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		_, _ = tx.Exec("delete from item_fts where rowid=?", itemID)
 	}
 	_, _ = tx.Exec("insert into item_fts(rowid,title,num) values(?,?,?)", itemID, title, num)
+	if c.s != nil {
+		if e := c.s.applyOverrideTx(tx, itemID); e != nil {
+			log.Printf("[catalog] apply override item %d: %v", itemID, e)
+		}
+	}
 	_, _ = tx.Exec("insert into scan_dir(library_id,rel_dir,dir_mtime,last_scan_at) values(?,?,?,?) on conflict(library_id,rel_dir) do update set dir_mtime=excluded.dir_mtime,last_scan_at=excluded.last_scan_at", libID, relDir, dirMtime, now)
 	if err := tx.Commit(); err != nil {
 		return false, err

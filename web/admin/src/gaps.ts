@@ -206,6 +206,7 @@ function gapRowHtml(it){
   } else if (it.mdc_state === "unlinked"){
     acts += ` <button class="btn primary" data-gapact="add" data-id="${esc(it.id)}">加入刮削</button>`;
   } else {
+    acts += ` <button class="btn primary" data-gapact="tmdb" data-id="${esc(it.id)}">TMDB 补全</button>`;
     acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
   }
   const err = it.mdc_error ? `<div class="sub" style="color:var(--bad);margin-top:3px" title="${esc(it.mdc_error)}">${esc(String(it.mdc_error).slice(0, 80))}</div>` : "";
@@ -269,6 +270,10 @@ async function gapAction(act, id, btn){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_add" }) });
       toast("已提交 MDCNG 刮削" + (r.job_id ? ` #${r.job_id}` : ""));
       if (r.job_id) gapPollJob(id, r.job_id);
+    } else if (act === "tmdb"){
+      const r = await api("/api/item/scrape", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id }) });
+      const filled = (r.filled || []).join(",") || "无新增";
+      toast(`TMDB 已补全：${filled}`);
     } else if (act === "restart"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_restart" }) });
       toast("已提交 MDC 重刮" + (r.mdc_id ? ` #${r.mdc_id}` : ""));
@@ -287,7 +292,7 @@ async function gapAction(act, id, btn){
 export async function renderGaps(){
   const c = $("content");
   c.innerHTML = `
-    <div class="pagehead"><div class="eyebrow">GAP WORKBENCH</div><div class="h1">查缺补漏工作台</div><div class="sub">索引库 + MDC 任务只读统计 · 未关联 MDC 的 JAV 只有手动点击才会加入刮削 · 非 MDC 库走 MMA 重扫</div></div>
+    <div class="pagehead"><div class="eyebrow">GAP WORKBENCH</div><div class="h1">查缺补漏工作台</div><div class="sub">索引库 + MDC 任务只读统计 · 未关联 MDC 的 JAV 只有手动点击才会加入刮削 · 非 MDC 库走 TMDB 刮削 / MMA 重扫</div></div>
     <div class="tiles" id="gapTiles"><div class="loading" style="grid-column:1/-1">加载中…</div></div>
     <div class="panel filterbar">
       <div class="statusTabs" id="gapTabs">${gapTabsHtml()}</div>

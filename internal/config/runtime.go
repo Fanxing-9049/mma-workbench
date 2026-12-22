@@ -40,6 +40,10 @@ type Config struct {
 	NoEmby             bool
 	AuthUser           string
 	AuthPass           string
+	TmdbAPIKey         string
+	TmdbLanguage       string
+	TmdbBaseURL        string
+	TmdbImageBase      string
 }
 
 // PathMapEntry maps a container/display path prefix to a host path prefix.
@@ -189,6 +193,10 @@ func ConfigToServer(f File, cfgPath, appDir string) Config {
 		NoEmby:             os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
 		AuthUser:           strings.TrimSpace(f.Auth.User),
 		AuthPass:           f.Auth.Pass,
+		TmdbAPIKey:         strings.TrimSpace(f.Integrations.Tmdb.APIKey),
+		TmdbLanguage:       strings.TrimSpace(f.Integrations.Tmdb.Language),
+		TmdbBaseURL:        strings.TrimSpace(f.Integrations.Tmdb.BaseURL),
+		TmdbImageBase:      strings.TrimSpace(f.Integrations.Tmdb.ImageBase),
 	}
 	if cfg.Host == "" {
 		cfg.Host = "0.0.0.0"

@@ -112,9 +112,15 @@ func (s *Server) catArtworkPathFile(pub, kind string, fid int64) string {
 				names = append(names, e.Name())
 			}
 		}
-		return nfopkg.FindPoster(folder, names)
+		if p := nfopkg.FindPoster(folder, names); p != "" {
+			return p
+		}
+		return s.scrapeArtworkPath(pub, "poster")
 	}
-	return nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"})
+	if p := nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"}); p != "" {
+		return p
+	}
+	return s.scrapeArtworkPath(pub, kind)
 }
 
 func (s *Server) catalogVersionPoster(pub string, fid int64, fallback string) (string, string) {
@@ -158,9 +164,15 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 				names = append(names, e.Name())
 			}
 		}
-		return nfopkg.FindPoster(folder, names)
+		if p := nfopkg.FindPoster(folder, names); p != "" {
+			return p
+		}
+		return s.scrapeArtworkPath(pub, "poster")
 	}
-	return nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"})
+	if p := nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"}); p != "" {
+		return p
+	}
+	return s.scrapeArtworkPath(pub, kind)
 }
 
 // ---- detail / play ----

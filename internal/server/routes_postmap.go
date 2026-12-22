@@ -22,4 +22,5 @@ var postRoutes = map[string]func(*Server, http.ResponseWriter, *http.Request){
 	"/api/notify/import-emby": (*Server).handleNotifyImportEmby,
 	"/api/notifications":      (*Server).handleNotifications,
 	"/api/gaps/batch/restart": (*Server).handleGapBatchRestart,
+	"/api/item/scrape":        (*Server).handleItemScrape,
 }

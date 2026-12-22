@@ -108,6 +108,7 @@ var apiRouteTable = []apiRoute{
 	{Method: http.MethodPost, Path: "/api/action", Perm: permMetadataEdit},
 	{Method: http.MethodGet, Path: "/api/mdc/task", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/gaps/batch/restart", Perm: permMetadataEdit},
+	{Method: http.MethodPost, Path: "/api/item/scrape", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/notify/test", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/notify/import-emby", Perm: permMetadataEdit},
 	{Method: http.MethodGet, Path: "/api/disks", Perm: permMetadataEdit},
