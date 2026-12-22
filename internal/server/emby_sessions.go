@@ -125,17 +125,6 @@ func (s *Server) embySessionProgress(w http.ResponseWriter, r *http.Request, ep 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-type embyClientSession struct {
-	ID, UserID, UserName                        string
-	DeviceID, DeviceName, Client, ClientVersion string
-	ItemID, ItemName, ItemType, SeriesName      string
-	IndexNumber, ParentIndexNumber              int
-	PositionTicks                               int64
-	IsPaused                                    bool
-	PlaySessionID                               string
-	UpdatedAt                                   time.Time
-}
-
 func (s *Server) embyTrackSession(r *http.Request, itemID, pub, ms string, ticks int64, stopped bool, body map[string]any) {
 	// Emby Web passes client/device metadata as query params on POST
 	// /Sessions/Playing* (not headers), so check both.
@@ -229,34 +218,9 @@ func (s *Server) embySessionsList(w http.ResponseWriter, r *http.Request) {
 	}
 	u := currentAuthUser(r)
 	isAdmin := u == nil || u.IsOwner || u.IsAdmin
-	now := time.Now()
-	out := []map[string]any{}
-	s.embySess.WithLock(func(sessMap map[string]*embyClientSession) {
-		for k, sess := range sessMap {
-			if now.Sub(sess.UpdatedAt) > time.Duration(active)*time.Second {
-				delete(sessMap, k)
-				continue
-			}
-			if !isAdmin && u != nil && sess.UserID != u.ID {
-				continue
-			}
-			np := map[string]any{
-				"Id": sess.ItemID, "Name": sess.ItemName, "Type": sess.ItemType,
-				"MediaType": "Video", "ServerId": s.embyCompatServerID(),
-				"SeriesName": sess.SeriesName, "IndexNumber": sess.IndexNumber, "ParentIndexNumber": sess.ParentIndexNumber,
-			}
-			out = append(out, map[string]any{
-				"Id": sess.ID, "UserId": sess.UserID, "UserName": sess.UserName,
-				"DeviceId": sess.DeviceID, "DeviceName": sess.DeviceName, "Client": sess.Client,
-				"ApplicationVersion": sess.ClientVersion, "LastActivityDate": embyDate(sess.UpdatedAt.Unix()),
-				"PlayableMediaTypes": []string{"Video"}, "SupportedCommands": []string{"Play", "Pause", "Stop", "Seek"},
-				"NowPlayingItem": np,
-				"PlayState": map[string]any{
-					"PositionTicks": sess.PositionTicks, "IsPaused": sess.IsPaused,
-					"PlayMethod": "DirectPlay", "CanSeek": true, "PlaySessionId": sess.PlaySessionID,
-				},
-			})
-		}
-	})
-	writeJSON(w, 200, out)
+	uid := ""
+	if u != nil {
+		uid = u.ID
+	}
+	writeJSON(w, 200, s.embySess.List(active, uid, isAdmin, s.embyCompatServerID(), time.Now()))
 }
