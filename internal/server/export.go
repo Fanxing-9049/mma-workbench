@@ -19,7 +19,9 @@ func (s *Server) Close() {
 	}
 	if s.cat != nil {
 		s.cat.stopScans()
-		s.cat.watch.Stop()
+		if s.cat.watch != nil {
+			s.cat.watch.Stop()
+		}
 		if s.cat.db != nil {
 			_ = s.cat.db.Close()
 		}
