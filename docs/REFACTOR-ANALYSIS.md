@@ -582,3 +582,10 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 17 个有测试的包全绿（server 78.3s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 49. 阶段 2 收尾：RBAC 数据层迁出（`internal/rbac`，`refactor/v2`）
+
+- 新增 `internal/rbac`：`Schema`、角色/权限常量（`RoleOwner/RoleAdmin/RoleUser`、`Perm*`、`AllPermissions`、`PermissionDescriptions`、`RolePermissions`、`BcryptCost`、`SessionTTL`）、`User`（`Can`/`PermissionList`）、`NewID`、`Seed`、`EnsureOwner`、`ScanUser`、`UserByID`、`UserByUsername`、`ResolveRoleID`、`RoleExists`、`ListUserIDs`、`CreateUser`、`UpdateUser`、`SetPasswordHash`、`SetPassword`、`RevokeSessions`、`DeleteUser`、`UserLibraries`、`SetLibraries`；`rbac_test.go` 覆盖建 owner→建/改用户→授权→重置密码→删除全链路。
+- server：`rbac.go` 常量/`AuthUser`/`rbacSchema` 改别名并保留 `authStore` 与 context 助手；`rbac_store.go` 的 `seedRBACLocked`/`ensureOwnerLocked` 改调 `rbac.Seed`/`rbac.EnsureOwner`；`rbac_users.go` 保留会话/审计/`authEnabled`，用户查询改调 `rbac`；`admin_users.go` 的用户 CRUD、角色校验、库授权改用 `rbac` 函数（HTTP 层仍在 server）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 18 个有测试的包全绿（server 57.1s，rbac 0.52s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
