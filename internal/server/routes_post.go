@@ -3,9 +3,9 @@ package server
 import (
 	"errors"
 	"fmt"
+	"mma/internal/httpapi"
 	"mma/internal/store"
 	"net/http"
-	"strconv"
 )
 
 func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
@@ -25,42 +25,10 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "missing libraries")
 		return
 	}
-	arr, ok := raw.([]any)
-	if !ok {
-		writeErr(w, 400, "bad libraries")
+	out, errMsg := s.libService().ParseLibraries(raw)
+	if errMsg != "" {
+		writeErr(w, 400, errMsg)
 		return
-	}
-	out := []Library{}
-	seen := map[string]bool{}
-	for _, x := range arr {
-		c, ok := s.cleanLib(x)
-		if !ok {
-			nm, src := "", ""
-			if m := store.AsMap(x); m != nil {
-				nm, src = store.PyStr(m["name"]), store.PyStr(m["source"])
-			} else {
-				nm = store.PyStr(x)
-			}
-			hint := ""
-			if src == "emby" {
-				hint = "（Emby 库路径必须在 115 媒体库 /Media/115/ 下）"
-			}
-			writeErr(w, 400, "无效媒体库: "+nm+hint)
-			return
-		}
-		if seen[c.Name] {
-			writeErr(w, 400, "duplicate name: "+c.Name)
-			return
-		}
-		if c.Source != "emby" {
-			rp := s.resolveHostPath(c.Path)
-			if !store.DirExists(rp) {
-				writeErr(w, 400, "路径不存在: "+rp)
-				return
-			}
-		}
-		seen[c.Name] = true
-		out = append(out, c)
 	}
 	if !s.saveLibraries(out) {
 		writeErr(w, 500, "write config failed")
@@ -138,39 +106,7 @@ func (s *Server) handleFeaturesPost(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, s.resolveFeatures())
 }
 
-func parseIDList(req map[string]any) ([]int64, bool) {
-	raw, ok := req["ids"]
-	if !ok || raw == nil {
-		if idv, has := req["id"]; has && idv != nil {
-			raw = []any{idv}
-		} else {
-			raw = []any{}
-		}
-	}
-	arr, ok := raw.([]any)
-	if !ok {
-		return nil, false
-	}
-	if len(arr) > 200 {
-		arr = arr[:200]
-	}
-	ids := make([]int64, 0, len(arr))
-	for _, x := range arr {
-		switch t := x.(type) {
-		case float64:
-			ids = append(ids, int64(t))
-		case string:
-			n, err := strconv.ParseInt(t, 10, 64)
-			if err != nil {
-				return nil, false
-			}
-			ids = append(ids, n)
-		default:
-			return nil, false
-		}
-	}
-	return ids, true
-}
+func parseIDList(req map[string]any) ([]int64, bool) { return httpapi.ParseIDList(req) }
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	body, tooBig := readBody(r, 16384)

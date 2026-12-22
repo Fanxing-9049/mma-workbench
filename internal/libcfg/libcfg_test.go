@@ -50,3 +50,28 @@ func TestCleanLibAndGetLibraries(t *testing.T) {
 	}
 	_ = os.RemoveAll(root)
 }
+
+func TestParseLibraries(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Config{EmbyMediaPrefix: "/Media/115/", EmbyMediaHost: root}
+	svc := NewService(func() config.Config { return cfg }, config.NewStore(filepath.Join(root, "cfg.json")))
+	if _, msg := svc.ParseLibraries("nope"); msg != "bad libraries" {
+		t.Fatalf("bad type msg=%q", msg)
+	}
+	libs, msg := svc.ParseLibraries([]any{map[string]any{"name": "A", "source": "folder", "path": root}})
+	if msg != "" || len(libs) != 1 || libs[0].Name != "A" {
+		t.Fatalf("ok case libs=%+v msg=%q", libs, msg)
+	}
+	if _, msg := svc.ParseLibraries([]any{
+		map[string]any{"name": "A", "source": "folder", "path": root},
+		map[string]any{"name": "A", "source": "folder", "path": root},
+	}); msg != "duplicate name: A" {
+		t.Fatalf("dup msg=%q", msg)
+	}
+	if _, msg := svc.ParseLibraries([]any{map[string]any{"name": "B", "source": "folder", "path": filepath.Join(root, "missing")}}); msg == "" {
+		t.Fatal("missing path accepted")
+	}
+	if _, msg := svc.ParseLibraries([]any{map[string]any{"name": "", "source": "folder", "path": root}}); msg == "" {
+		t.Fatal("empty name accepted")
+	}
+}

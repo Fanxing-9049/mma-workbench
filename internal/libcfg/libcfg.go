@@ -160,6 +160,45 @@ func (s *Service) CleanLib(x any) (config.Library, bool) {
 	return config.Library{Name: name, Source: src, Path: np, HomeRail: homeRail, EmbyPage: embyPage}, true
 }
 
+// ParseLibraries validates the raw "libraries" array from POST /api/libs.
+// It returns the cleaned list or a user-facing error message.
+func (s *Service) ParseLibraries(raw any) ([]config.Library, string) {
+	arr, ok := raw.([]any)
+	if !ok {
+		return nil, "bad libraries"
+	}
+	out := []config.Library{}
+	seen := map[string]bool{}
+	for _, x := range arr {
+		c, ok := s.CleanLib(x)
+		if !ok {
+			nm, src := "", ""
+			if m := store.AsMap(x); m != nil {
+				nm, src = store.PyStr(m["name"]), store.PyStr(m["source"])
+			} else {
+				nm = store.PyStr(x)
+			}
+			hint := ""
+			if src == "emby" {
+				hint = "（Emby 库路径必须在 115 媒体库 /Media/115/ 下）"
+			}
+			return nil, "无效媒体库: " + nm + hint
+		}
+		if seen[c.Name] {
+			return nil, "duplicate name: " + c.Name
+		}
+		if c.Source != "emby" {
+			rp := s.ResolveHostPath(c.Path)
+			if !store.DirExists(rp) {
+				return nil, "路径不存在: " + rp
+			}
+		}
+		seen[c.Name] = true
+		out = append(out, c)
+	}
+	return out, ""
+}
+
 func (s *Service) GetLibraries() []config.Library {
 	cfg := s.store.Load()
 	if raw, ok := cfg["libraries"]; ok && raw != nil {

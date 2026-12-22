@@ -8,9 +8,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -139,4 +141,79 @@ func Wrap(next http.Handler) http.Handler {
 			slog.Warn("slow request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration_ms", d.Milliseconds(), "rid", rid)
 		}
 	})
+}
+
+// ReadBody reads at most limit bytes; tooBig is true when the body exceeds limit.
+func ReadBody(r *http.Request, limit int64) (body []byte, tooBig bool) {
+	if r.ContentLength > limit {
+		return nil, true
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return nil, false
+	}
+	if int64(len(b)) > limit {
+		return nil, true
+	}
+	return b, false
+}
+
+// ParseJSONBody decodes a JSON object body; an empty body is an empty object.
+func ParseJSONBody(b []byte) (map[string]any, bool) {
+	if len(b) == 0 {
+		return map[string]any{}, true
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil || m == nil {
+		return nil, false
+	}
+	return m, true
+}
+
+// ParseLimit parses an integer query parameter, returning def when empty/bad.
+func ParseLimit(s string, def int) int {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+// ParseIDList extracts up to 200 integer ids from req["ids"] (or a single
+// req["id"]). Non-numeric elements make ok=false.
+func ParseIDList(req map[string]any) ([]int64, bool) {
+	raw, ok := req["ids"]
+	if !ok || raw == nil {
+		if idv, has := req["id"]; has && idv != nil {
+			raw = []any{idv}
+		} else {
+			raw = []any{}
+		}
+	}
+	arr, ok := raw.([]any)
+	if !ok {
+		return nil, false
+	}
+	if len(arr) > 200 {
+		arr = arr[:200]
+	}
+	ids := make([]int64, 0, len(arr))
+	for _, x := range arr {
+		switch t := x.(type) {
+		case float64:
+			ids = append(ids, int64(t))
+		case string:
+			n, err := strconv.ParseInt(t, 10, 64)
+			if err != nil {
+				return nil, false
+			}
+			ids = append(ids, n)
+		default:
+			return nil, false
+		}
+	}
+	return ids, true
 }

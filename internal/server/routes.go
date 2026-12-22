@@ -2,14 +2,11 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -89,43 +86,15 @@ func firstOr(q url.Values, key, def string) string {
 	return def
 }
 
-func parseLimit(s string, def int) int {
-	if strings.TrimSpace(s) == "" {
-		return def
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(s))
-	if err != nil {
-		return def
-	}
-	return n
-}
+func parseLimit(s string, def int) int { return httpapi.ParseLimit(s, def) }
 
 // readBody reads at most limit bytes; tooBig is true when the body exceeds limit.
 
 func readBody(r *http.Request, limit int64) (body []byte, tooBig bool) {
-	if r.ContentLength > limit {
-		return nil, true
-	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
-	if err != nil {
-		return nil, false
-	}
-	if int64(len(b)) > limit {
-		return nil, true
-	}
-	return b, false
+	return httpapi.ReadBody(r, limit)
 }
 
-func parseJSONBody(b []byte) (map[string]any, bool) {
-	if len(b) == 0 {
-		return map[string]any{}, true
-	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil || m == nil {
-		return nil, false
-	}
-	return m, true
-}
+func parseJSONBody(b []byte) (map[string]any, bool) { return httpapi.ParseJSONBody(b) }
 
 func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	u := r.URL.Path
