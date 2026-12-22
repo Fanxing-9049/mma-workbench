@@ -2,8 +2,8 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"mma/internal/emby"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -12,89 +12,23 @@ import (
 	"strings"
 )
 
-type embyDeviceProfile struct {
-	DirectPlayProfiles []struct {
-		Container  string `json:"Container"`
-		Type       string `json:"Type"`
-		VideoCodec string `json:"VideoCodec"`
-		AudioCodec string `json:"AudioCodec"`
-	} `json:"DirectPlayProfiles"`
-}
+type embyDeviceProfile = emby.DeviceProfile
 
 func parseEmbyDeviceProfile(r *http.Request) (*embyDeviceProfile, int64, bool) {
 	if r.Method != http.MethodPost {
 		return nil, 0, false
 	}
 	body, tooBig := readBody(r, 2<<20)
-	if tooBig || len(body) == 0 {
+	if tooBig {
 		return nil, 0, false
 	}
-	var wrapper struct {
-		DeviceProfile      embyDeviceProfile `json:"DeviceProfile"`
-		StartTimeTicks     int64             `json:"StartTimeTicks"`
-		StartPositionTicks int64             `json:"StartPositionTicks"`
-		IsPlayback         bool              `json:"IsPlayback"`
-		AutoOpenLiveStream bool              `json:"AutoOpenLiveStream"`
-	}
-	if json.Unmarshal(body, &wrapper) != nil {
-		return nil, 0, false
-	}
-	start := wrapper.StartTimeTicks
-	if start <= 0 {
-		start = wrapper.StartPositionTicks
-	}
-	playbackIntent := wrapper.IsPlayback || wrapper.AutoOpenLiveStream
-	if len(wrapper.DeviceProfile.DirectPlayProfiles) == 0 {
-		return nil, start, playbackIntent
-	}
-	return &wrapper.DeviceProfile, start, playbackIntent
+	return emby.ParseDeviceProfile(body)
 }
 
-func embyProfileListHas(list, val string) bool {
-	val = strings.ToLower(strings.TrimSpace(val))
-	if list == "" {
-		return true
-	}
-	for _, item := range strings.Split(list, ",") {
-		if strings.ToLower(strings.TrimSpace(item)) == val {
-			return true
-		}
-	}
-	return false
-}
+func embyProfileListHas(list, val string) bool { return emby.ProfileListHas(list, val) }
 
 func embyProfileDirectPlay(prof *embyDeviceProfile, container, vcodec, acodec string) bool {
-	if prof == nil {
-		return true
-	}
-	vc := strings.ToLower(strings.TrimSpace(vcodec))
-	if vc == "" {
-		return true
-	}
-	if vc == "h265" {
-		vc = "hevc"
-	}
-	ct := strings.ToLower(strings.TrimSpace(container))
-	if ct == "strm" || ct == "" {
-		ct = "mp4"
-	}
-	ac := strings.ToLower(strings.TrimSpace(acodec))
-	for _, p := range prof.DirectPlayProfiles {
-		if !strings.EqualFold(p.Type, "Video") {
-			continue
-		}
-		if !embyProfileListHas(p.Container, ct) {
-			continue
-		}
-		if !embyProfileListHas(p.VideoCodec, vc) {
-			continue
-		}
-		if ac != "" && p.AudioCodec != "" && !embyProfileListHas(p.AudioCodec, ac) {
-			continue
-		}
-		return true
-	}
-	return false
+	return emby.ProfileDirectPlay(prof, container, vcodec, acodec)
 }
 
 func (s *Server) embyPlaybackInfo(w http.ResponseWriter, r *http.Request, id string) {

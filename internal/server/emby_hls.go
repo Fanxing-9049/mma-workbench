@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mma/internal/emby"
 	"net/http"
 	"net/url"
 	"os"
@@ -14,45 +15,17 @@ import (
 	"time"
 )
 
-const embyHLSSegmentSeconds = 2.0
+const embyHLSSegmentSeconds = emby.HLSSegmentSeconds
 
-const embyHLSFirstSegmentSeconds = 1.0
+const embyHLSFirstSegmentSeconds = emby.HLSFirstSegmentSeconds
 
-func hlsSegStart(idx int) float64 {
-	if idx <= 0 {
-		return 0
-	}
-	return embyHLSFirstSegmentSeconds + float64(idx-1)*embyHLSSegmentSeconds
-}
+func hlsSegStart(idx int) float64 { return emby.HLSSegStart(idx) }
 
-func hlsSegIndex(sec float64) int {
-	if sec <= embyHLSFirstSegmentSeconds {
-		return 0
-	}
-	return 1 + int((sec-embyHLSFirstSegmentSeconds)/embyHLSSegmentSeconds)
-}
+func hlsSegIndex(sec float64) int { return emby.HLSSegIndex(sec) }
 
-func hlsSegCount(totalSec float64) int {
-	if totalSec <= 0 || totalSec <= embyHLSFirstSegmentSeconds {
-		return 1
-	}
-	return 1 + int(math.Ceil((totalSec-embyHLSFirstSegmentSeconds)/embyHLSSegmentSeconds))
-}
+func hlsSegCount(totalSec float64) int { return emby.HLSSegCount(totalSec) }
 
-func hlsSegDuration(idx int, totalSec float64) float64 {
-	start := hlsSegStart(idx)
-	dur := embyHLSSegmentSeconds
-	if idx == 0 {
-		dur = embyHLSFirstSegmentSeconds
-	}
-	if rem := totalSec - start; rem < dur {
-		dur = rem
-	}
-	if dur < 0 {
-		dur = 0
-	}
-	return dur
-}
+func hlsSegDuration(idx int, totalSec float64) float64 { return emby.HLSSegDuration(idx, totalSec) }
 
 func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id string) {
 	if !s.embyRequireAuth(w, r) {
