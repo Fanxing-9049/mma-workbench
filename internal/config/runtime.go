@@ -1,6 +1,7 @@
 package config
 
 import (
+	"mma/internal/store"
 	"os"
 	"path/filepath"
 	"sort"
@@ -199,4 +200,51 @@ func ConfigToServer(f File, cfgPath, appDir string) Config {
 		cfg.EmbyMediaHost = "/media/115/"
 	}
 	return cfg
+}
+
+// ApplySystemMap applies persisted "system" section overrides onto c.
+func ApplySystemMap(c *Config, m map[string]any) {
+	if v := strings.TrimSpace(store.PyStr(m["emby_url"])); v != "" {
+		c.EmbyURL = strings.TrimRight(v, "/")
+	}
+	if v := strings.TrimSpace(store.PyStr(m["emby_db"])); v != "" {
+		c.EmbyDB = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["emby_auth_db"])); v != "" {
+		c.EmbyAuthDB = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["emby_media_prefix"])); v != "" {
+		c.EmbyMediaPrefix = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["emby_media_host"])); v != "" {
+		c.EmbyMediaHost = v
+		if !strings.HasSuffix(c.EmbyMediaHost, "/") {
+			c.EmbyMediaHost += "/"
+		}
+	}
+	if v := strings.TrimSpace(store.PyStr(m["mdc_api"])); v != "" {
+		c.MdcAPI = strings.TrimRight(v, "/")
+	}
+	if v := strings.TrimSpace(store.PyStr(m["mdc_db"])); v != "" {
+		c.MdcDB = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["mdc_config"])); v != "" {
+		c.MdcConfig = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["actor_photos"])); v != "" {
+		c.ActorPhotos = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["ps_db"])); v != "" {
+		c.PsDB = v
+	}
+	if v := strings.TrimSpace(store.PyStr(m["path_map"])); v != "" {
+		pm := []PathMapEntry{}
+		for _, e := range ParseKVPairs(v, ";") {
+			pm = append(pm, PathMapEntry{Container: e.Name, Host: e.Host})
+		}
+		c.PathMap = pm
+	}
+	if v := strings.TrimSpace(store.PyStr(m["disks"])); v != "" {
+		c.Disks = ParseKVPairs(v, ";")
+	}
 }

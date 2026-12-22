@@ -20,51 +20,7 @@ func (s *Server) sysCfgSnapshot() map[string]any {
 	return m
 }
 
-func (s *Server) applySystemMap(m map[string]any) {
-	if v := strings.TrimSpace(store.PyStr(m["emby_url"])); v != "" {
-		s.cfg.EmbyURL = strings.TrimRight(v, "/")
-	}
-	if v := strings.TrimSpace(store.PyStr(m["emby_db"])); v != "" {
-		s.cfg.EmbyDB = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["emby_auth_db"])); v != "" {
-		s.cfg.EmbyAuthDB = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["emby_media_prefix"])); v != "" {
-		s.cfg.EmbyMediaPrefix = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["emby_media_host"])); v != "" {
-		s.cfg.EmbyMediaHost = v
-		if !strings.HasSuffix(s.cfg.EmbyMediaHost, "/") {
-			s.cfg.EmbyMediaHost += "/"
-		}
-	}
-	if v := strings.TrimSpace(store.PyStr(m["mdc_api"])); v != "" {
-		s.cfg.MdcAPI = strings.TrimRight(v, "/")
-	}
-	if v := strings.TrimSpace(store.PyStr(m["mdc_db"])); v != "" {
-		s.cfg.MdcDB = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["mdc_config"])); v != "" {
-		s.cfg.MdcConfig = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["actor_photos"])); v != "" {
-		s.cfg.ActorPhotos = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["ps_db"])); v != "" {
-		s.cfg.PsDB = v
-	}
-	if v := strings.TrimSpace(store.PyStr(m["path_map"])); v != "" {
-		pm := []PathMapEntry{}
-		for _, e := range config.ParseKVPairs(v, ";") {
-			pm = append(pm, PathMapEntry{Container: e.Name, Host: e.Host})
-		}
-		s.cfg.PathMap = pm
-	}
-	if v := strings.TrimSpace(store.PyStr(m["disks"])); v != "" {
-		s.cfg.Disks = config.ParseKVPairs(v, ";")
-	}
-}
+func (s *Server) applySystemMap(m map[string]any) { config.ApplySystemMap(&s.cfg, m) }
 
 func (s *Server) systemConfigPayload() map[string]any {
 	m := s.sysCfgSnapshot()
