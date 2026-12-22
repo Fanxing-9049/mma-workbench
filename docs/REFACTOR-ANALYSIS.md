@@ -800,3 +800,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 70.3s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 76. 阶段 2：Webhook 日志过滤与端点载荷迁出（`webhook.LogFilterFromQuery/EndpointPayloads`）
+
+- 新增 `internal/webhook/query.go`：`LogFilterFromQuery(q)`（level/category/action/ok/q 原样，since/until 仅取正的 int64）、`EndpointPayloads(eps)`（脱敏端点载荷，`secret_set` 标记，绝不回传 secret）。
+- server `webhook_handlers.go`：`webhookLogFilter` 改一行委托；`webhookEndpointsForPayload` 改为取配置后调 `EndpointPayloads`。
+- 测试：`webhook/query_test.go`（过滤参数与非法时间、脱敏载荷与 secret 不泄漏）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 51.7s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
