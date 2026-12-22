@@ -75,7 +75,7 @@ func (s *Server) catalogPlay(pub, ver, userKey string) (map[string]any, error) {
 		v["folder"] = filepath.Dir(mapStr(f, "host_path"))
 		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
-			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			se, ep, _ := catalog.EpisodeInfoOrPart(mapStr(f, "rel_path"))
 			if hasItemSeason && se > 0 {
 				se = itemSeason
 			}

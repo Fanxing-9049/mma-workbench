@@ -57,6 +57,7 @@ var apiRouteTable = []apiRoute{
 	{Method: http.MethodGet, Path: "/api/emby/playlist", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/emby/shots", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/emby/shot", Perm: permLibraryView},
+	{Method: http.MethodGet, Path: "/api/emby/epthumb", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/emby/actor", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/emby/overview", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/lib/items", Perm: permLibraryView},

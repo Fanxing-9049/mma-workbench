@@ -18,6 +18,7 @@ export function seriesGroups(d){
 }
 export function seriesThumb(d, v){
   if (v && v.poster && v.poster_scope === "version") return v.poster;
+  if (v && v.file_id && d && d.episode_mode) return "/api/emby/epthumb?id=" + encodeURIComponent(d.id) + "&fid=" + encodeURIComponent(v.file_id);
   return d.backdrop || d.poster || "";
 }
 export function seriesFileMeta(v){

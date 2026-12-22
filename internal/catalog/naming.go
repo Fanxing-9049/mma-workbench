@@ -15,7 +15,33 @@ var (
 	catEpisodeOnly = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])ep?[ ._-]*(\d{1,4})(?:[^0-9]|$)`)
 	catEpisodeCnRe = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
 	catEpisodeBare = regexp.MustCompile(`^(\d{1,4})(?:[^0-9]|$)`)
+	catPartRe      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:cd|disc|disk|part|pt)[ ._-]*(\d{1,3})(?:[^0-9]|$)`)
 )
+
+// EpisodeInfoOrPart falls back to multi-part movie markers when the file
+// name carries no SxxExx/EPxx/第N集 episode pattern.
+func EpisodeInfoOrPart(p string) (season, episode int, ok bool) {
+	if s, e, ok := EpisodeInfoLoose(p); ok {
+		return s, e, true
+	}
+	if n, ok := PartInfo(p); ok {
+		return 1, n, true
+	}
+	return 0, 0, false
+}
+
+// PartInfo recognizes multi-part movie markers (CD1, Disc 2, Part 3, PT4)
+// in a file name. Returns the 1-based part number.
+func PartInfo(p string) (int, bool) {
+	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+	if m := catPartRe.FindStringSubmatch(base); len(m) > 1 {
+		n, _ := strconv.Atoi(m[1])
+		if n > 0 {
+			return n, true
+		}
+	}
+	return 0, false
+}
 
 func isDigits(s string) bool {
 	if s == "" {

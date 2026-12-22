@@ -37,6 +37,9 @@ func FileLabel(f map[string]any, episodeMode bool) string {
 			}
 			return fmt.Sprintf("第%d集", e)
 		}
+		if n, ok := PartInfo(MapStr(f, "rel_path")); ok {
+			return fmt.Sprintf("第%d集", n)
+		}
 		if stem := strings.TrimSpace(VideoStem(filepath.Base(MapStr(f, "rel_path")))); stem != "" {
 			return stem
 		}
@@ -74,6 +77,28 @@ func SortEpisodeFiles(files []map[string]any) bool {
 	okMode := strict == len(files)
 	if !okMode && len(files) > 1 {
 		okMode = loose >= 2 && loose*2 >= len(files) && len(eps) >= 2
+	}
+	if !okMode && len(files) > 1 {
+		// Multi-part movie (CD1/CD2, Part 1/2, Disc 1...): every file must
+		// carry a part marker and the numbers must be distinct.
+		parts := map[int]bool{}
+		allParts := true
+		for _, f := range files {
+			if n, ok := PartInfo(MapStr(f, "rel_path")); ok {
+				parts[n] = true
+			} else {
+				allParts = false
+				break
+			}
+		}
+		if allParts && len(parts) == len(files) && len(parts) >= 2 {
+			sort.SliceStable(files, func(i, j int) bool {
+				ni, _ := PartInfo(MapStr(files[i], "rel_path"))
+				nj, _ := PartInfo(MapStr(files[j], "rel_path"))
+				return ni < nj
+			})
+			return true
+		}
 	}
 	if !okMode {
 		return false

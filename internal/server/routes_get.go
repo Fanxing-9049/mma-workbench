@@ -150,6 +150,10 @@ var getRoutesEarly = map[string]func(*Server, http.ResponseWriter, *http.Request
 		s.handleCatalogShot(w, r)
 		return
 	},
+	"/api/emby/epthumb": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleCatalogEpThumb(w, r)
+		return
+	},
 	"/api/emby/actor": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogActor(w, r)
 		return

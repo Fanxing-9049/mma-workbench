@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"mma/internal/catalog"
 	"path/filepath"
 	"time"
 )
@@ -72,7 +73,7 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		v["folder"] = filepath.Dir(host)
 		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
 		if episodeMode {
-			se, ep, _ := catalogEpisodeInfoLoose(mapStr(f, "rel_path"))
+			se, ep, _ := catalog.EpisodeInfoOrPart(mapStr(f, "rel_path"))
 			if hasItemSeason && se > 0 {
 				se = itemSeason
 			}
