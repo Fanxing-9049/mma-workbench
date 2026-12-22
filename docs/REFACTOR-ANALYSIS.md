@@ -718,3 +718,12 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿（server 54.4s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 66. 阶段 2：目录元数据读取迁出（`scanner.ReadFolderMeta`、`nfo.Strings/JSONStringArray`）
+
+- `internal/nfo/nfo.go` 新增 `Strings(m, key) []string` 与 `JSONStringArray(v any) string`；server `catalog_handlers.go` 的 `nfoStrings`/`jsonStringArray` 改一行委托。
+- `internal/scanner/folder_meta.go` 新增 `FolderMeta` 与 `ReadFolderMeta(folder, root, relDir)`：目录列表与视频排序、季目录回退父目录取 NFO/海报、标题/num/简介/年份/首播、nfo/dir/视频 mtime、tags/genres/actors JSON、itemSeason、seriesKey；无视频返回空 Videos。
+- server `catalog_scan_index.go` 的 `indexFolder` 头部约 90 行替换为一次 `scanner.ReadFolderMeta` 调用 + 局部变量绑定，DB 事务/文件合并/artwork/FTS/SSE 通知逻辑不动。
+- 测试：`scanner/folder_meta_test.go`（季目录父 NFO 回退、artwork、tags JSON、空目录、缺目录报错）；`nfo/nfo_test.go`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 48.8s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
