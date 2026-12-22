@@ -67,13 +67,6 @@ func (s *Server) catItemRowsByIDs(ids []int64) map[int64]map[string]any {
 	return out
 }
 
-func libAllowed(allowed map[string]bool, name string) bool {
-	if allowed == nil {
-		return true
-	}
-	return allowed[name]
-}
-
 // deleteUserDataForFiles removes user rows attached to catalog media file ids
 // that are being hard-deleted from the index.
 func (s *Server) deleteUserDataForFiles(ids []int64) {

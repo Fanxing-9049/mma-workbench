@@ -1,7 +1,6 @@
 package server
 
 import (
-	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -16,8 +15,7 @@ import (
 
 func (s *Server) notifyConfig() (enabled bool, token, chat, proxy, apiBase string) {
 	m := s.sysCfgSnapshot()
-	v := strings.ToLower(strings.TrimSpace(store.PyStr(m["notify_enabled"])))
-	enabled = v == "1" || v == "true" || v == "on"
+	enabled = notify.Enabled(m)
 	token = strings.TrimSpace(store.PyStr(m["tg_token"]))
 	chat = strings.TrimSpace(store.PyStr(m["tg_chat_id"]))
 	proxy = strings.TrimSpace(store.PyStr(m["tg_proxy"]))
@@ -41,18 +39,7 @@ func sendTGPhoto(token, chat, proxy, apiBase, photoPath, caption string) error {
 }
 
 func (s *Server) notifyEventEnabled(event string) bool {
-	m := s.sysCfgSnapshot()
-	key := "notify_new_item"
-	if event == "new_episode" {
-		key = "notify_new_episode"
-	}
-	if v, ok := m[key]; ok {
-		t := strings.ToLower(strings.TrimSpace(store.PyStr(v)))
-		if t == "0" || t == "false" || t == "off" {
-			return false
-		}
-	}
-	return true
+	return notify.EventEnabled(s.sysCfgSnapshot(), event)
 }
 
 func (s *Server) notifyLog(itemID int64, pubID, event, title string, ok bool, errText string) {
@@ -83,27 +70,7 @@ func (s *Server) notifyItemEvent(itemID int64, pubID, event, title, lib, num, po
 	if event == "new_episode" {
 		label = "新增集 / 新版本"
 	}
-	esc := func(s string) string {
-		s = strings.ReplaceAll(s, "&", "&amp;")
-		s = strings.ReplaceAll(s, "<", "&lt;")
-		s = strings.ReplaceAll(s, ">", "&gt;")
-		return s
-	}
-	lines := []string{fmt.Sprintf("🎬 <b>%s</b>", label), fmt.Sprintf("<b>标题</b>：%s", esc(title))}
-	if lib != "" {
-		lines = append(lines, fmt.Sprintf("<b>媒体库</b>：%s", esc(lib)))
-	}
-	if num != "" {
-		lines = append(lines, fmt.Sprintf("<b>编号</b>：%s", esc(num)))
-	}
-	if overview != "" {
-		overview = strings.TrimSpace(overview)
-		if len([]rune(overview)) > 180 {
-			overview = string([]rune(overview)[:180]) + "…"
-		}
-		lines = append(lines, esc(overview))
-	}
-	caption := strings.Join(lines, "\n")
+	caption := notify.ItemCaption(label, title, lib, num, overview)
 	var err error
 	m := s.sysCfgSnapshot()
 	sendPoster := strings.ToLower(strings.TrimSpace(store.PyStr(m["notify_send_poster"]))) != "0"
@@ -196,16 +163,7 @@ func (s *Server) handleNotifyImportEmby(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "读取失败: " + err.Error()})
 		return
 	}
-	token, chat := "", ""
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "TG_TOKEN=") {
-			token = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "TG_TOKEN=")), `"'`)
-		}
-		if strings.HasPrefix(line, "TG_CHAT_ID=") {
-			chat = strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "TG_CHAT_ID=")), `"'`)
-		}
-	}
+	token, chat := notify.ParseEmbyUserConf(string(b))
 	if token == "" || chat == "" {
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "user.conf 里没有找到 TG_TOKEN / TG_CHAT_ID"})
 		return

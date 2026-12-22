@@ -3,6 +3,7 @@ package server
 import (
 	"fmt"
 	"mma/internal/store"
+	"mma/internal/userdata"
 	"sort"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ func (s *Server) catalogPlayHistory(limit int, userKey string, allowed map[strin
 			continue
 		}
 		lib := mapStr(it, "lib")
-		if !libAllowed(allowed, lib) {
+		if !userdata.LibAllowed(allowed, lib) {
 			continue
 		}
 		total++
@@ -104,7 +105,7 @@ func (s *Server) catalogFavorites(page, size int, term, userKey string, allowed 
 		if it == nil {
 			continue
 		}
-		if !libAllowed(allowed, mapStr(it, "lib")) {
+		if !userdata.LibAllowed(allowed, mapStr(it, "lib")) {
 			continue
 		}
 		if term != "" {
@@ -233,7 +234,7 @@ func (s *Server) catalogHomeContinue(limit int, userKey string, allowed map[stri
 			continue
 		}
 		lib := mapStr(it, "lib")
-		if !libAllowed(allowed, lib) {
+		if !userdata.LibAllowed(allowed, lib) {
 			continue
 		}
 		total++

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/userdata"
 	"net/http"
 	"strconv"
 	"strings"
@@ -93,7 +94,7 @@ func (s *Server) embyFavoriteItems(w http.ResponseWriter, r *http.Request) {
 	rowsByID := s.catItemRowsByIDs(ids)
 	for _, fr := range favs {
 		it := rowsByID[mapInt64Must(fr, "item_id")]
-		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+		if it == nil || !userdata.LibAllowed(allowed, mapStr(it, "lib")) {
 			continue
 		}
 		row := s.embyRowByPublic(mapStr(it, "public_id"))

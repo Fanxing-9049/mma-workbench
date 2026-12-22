@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/userdata"
 	"net/http"
 	"sort"
 	"strings"
@@ -174,7 +175,7 @@ func (s *Server) embyRecommendations(w http.ResponseWriter, r *http.Request) {
 		if libName != "" && lib != libName {
 			continue
 		}
-		if !libAllowed(allowed, lib) {
+		if !userdata.LibAllowed(allowed, lib) {
 			continue
 		}
 		date := mapInt64Must(it, "date_created")

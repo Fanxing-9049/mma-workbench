@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/userdata"
 	"net/http"
 	"strings"
 )
@@ -77,7 +78,7 @@ func (s *Server) embyResume(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		it := rowsByID[mapInt64Must(pr, "item_id")]
-		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+		if it == nil || !userdata.LibAllowed(allowed, mapStr(it, "lib")) {
 			continue
 		}
 		row := s.embyRowByPublic(mapStr(it, "public_id"))
@@ -142,7 +143,7 @@ func (s *Server) embyNextUp(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		it := rowsByID[mapInt64Must(pr, "item_id")]
-		if it == nil || !libAllowed(allowed, mapStr(it, "lib")) {
+		if it == nil || !userdata.LibAllowed(allowed, mapStr(it, "lib")) {
 			continue
 		}
 		matched++
