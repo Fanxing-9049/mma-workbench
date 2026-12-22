@@ -558,3 +558,12 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿（server 70.2s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 46. 阶段 2 收尾：folder 域迁出（`internal/folder`，`refactor/v2`）
+
+- 新增 `internal/folder`：`Service` + `Deps{Libraries, ResolveHostPath, Progress, EmbyMediaHost}`；`ScanCache`/`ScanEntry`/`Item` 移入包内（原 `server/ttl_caches.go` 的 scanCache 段删除）。
+- 方法：`ScanLibrary`、`LibByName`、`ClearScan`、`LibraryItems`、`LibLookup`、`ItemVersions`、`Play`、`Detail`、`NfoList`、`FileBytes`、`PosterBytes`、`SrcForHostfile`、`DirectSrcForHostfile`、`ReadStrm`、`AllowedMediaFile`；`folder_test.go` 覆盖扫描/查找/版本/白名单。
+- `config.Library` 补 `json` tag，`server.Library` 改为 `= config.Library` 别名（JSON 输出键不变）。
+- server `folder.go`/`folder_items.go`/`folder_play.go`/`folder_stream.go` 变薄包装（`folderService()` 懒初始化，兼容零值 Server 测试）；`handleLibStream` 与 `nowUnix` 留在 server。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 16 个有测试的包全绿（server 92.6s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
