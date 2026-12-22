@@ -3,7 +3,6 @@ package server
 import (
 	"fmt"
 	"io"
-	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -11,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mma/internal/assets"
 	"mma/internal/store"
 	"mma/internal/web"
 )
@@ -21,17 +21,7 @@ func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request, name string)
 		writeErr(w, 404, "not found")
 		return
 	}
-	ct := "application/octet-stream"
-	switch filepath.Ext(name) {
-	case ".html":
-		ct = "text/html; charset=utf-8"
-	case ".js":
-		ct = "application/javascript; charset=utf-8"
-	case ".webmanifest":
-		ct = "application/manifest+json; charset=utf-8"
-	case ".png":
-		ct = "image/png"
-	}
+	ct := assets.AssetContentType(name)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.Header().Set("Cache-Control", "no-store")
@@ -63,25 +53,7 @@ func (s *Server) serveDist(w http.ResponseWriter, r *http.Request, app, rel stri
 		writeErr(w, 404, "not found")
 		return
 	}
-	ct := "application/octet-stream"
-	switch filepath.Ext(rel) {
-	case ".html":
-		ct = "text/html; charset=utf-8"
-	case ".js":
-		ct = "application/javascript; charset=utf-8"
-	case ".css":
-		ct = "text/css; charset=utf-8"
-	case ".svg":
-		ct = "image/svg+xml"
-	case ".png":
-		ct = "image/png"
-	case ".jpg", ".jpeg":
-		ct = "image/jpeg"
-	case ".webp":
-		ct = "image/webp"
-	case ".woff2":
-		ct = "font/woff2"
-	}
+	ct := assets.DistContentType(rel)
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -203,10 +175,7 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request, hp string) {
 		writeText(w, 404, "not found")
 		return
 	}
-	ct := mime.TypeByExtension(filepath.Ext(hp))
-	if ct == "" {
-		ct = "application/octet-stream"
-	}
+	ct := assets.FileContentType(hp, "application/octet-stream")
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 	w.Header().Set("Cache-Control", "max-age=3600")
@@ -251,49 +220,13 @@ func (s *Server) handleLocalStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	size := st.Size()
-	ctype := mime.TypeByExtension(filepath.Ext(hp))
-	if ctype == "" {
-		ctype = "video/mp4"
-	}
-	start, end, code := int64(0), size-1, 200
-	if rng := r.Header.Get("Range"); strings.HasPrefix(rng, "bytes=") {
-		spec := strings.TrimSpace(strings.Split(rng[6:], ",")[0])
-		a, b, _ := strings.Cut(spec, "-")
-		valid := true
-		if a == "" {
-			n, err := strconv.ParseInt(b, 10, 64)
-			if err != nil {
-				valid = false
-			} else {
-				start = size - n
-				if start < 0 {
-					start = 0
-				}
-			}
-		} else {
-			v, err := strconv.ParseInt(a, 10, 64)
-			if err != nil {
-				valid = false
-			} else {
-				start = v
-				if b != "" {
-					if e, err := strconv.ParseInt(b, 10, 64); err == nil && e < size-1 {
-						end = e
-					}
-				}
-			}
-		}
-		if !valid {
-			start, end = 0, size-1
-		} else {
-			if start > end || start >= size {
-				w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
-				w.Header().Set("Content-Length", "0")
-				w.WriteHeader(416)
-				return
-			}
-			code = 206
-		}
+	ctype := assets.FileContentType(hp, "video/mp4")
+	start, end, code := assets.ParseRange(r.Header.Get("Range"), size)
+	if code == 416 {
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", size))
+		w.Header().Set("Content-Length", "0")
+		w.WriteHeader(416)
+		return
 	}
 	length := end - start + 1
 	w.Header().Set("Content-Type", ctype)
