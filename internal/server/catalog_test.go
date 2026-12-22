@@ -318,7 +318,7 @@ func TestCatalogWatchTargetsCoalesce(t *testing.T) {
 	}
 	// Processing a batch indexes the folder once and keeps all files.
 	writeTestFile(t, filepath.Join(show, "S01E05.mkv"), "video-five")
-	c.processWatchPaths(nil, []string{filepath.Join(show, "S01E05.mkv"), filepath.Join(show, "S01E05.mkv")})
+	c.processWatchPaths([]string{filepath.Join(show, "S01E05.mkv"), filepath.Join(show, "S01E05.mkv")})
 	var n int
 	if err := c.db.QueryRow("select count(*) from media_file where host_path like '%S01E05.mkv'").Scan(&n); err != nil || n != 1 {
 		t.Fatalf("S01E05 rows = %d (err %v)", n, err)

@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"log"
 	"mma/internal/catalog"
+	"mma/internal/config"
 	"mma/internal/store"
+	"mma/internal/watch"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -52,17 +54,7 @@ type Catalog struct {
 
 	q *catalog.Reader
 
-	watchMu      sync.Mutex
-	watchEnabled bool
-	watcher      *catalogWatcher
-	watchStarted time.Time
-	watchEvents  int64
-	watchLastAt  time.Time
-	watchLastErr string
-	watchRoots   []string
-	watchFailed  map[string]string
-	watchFailMu  sync.Mutex
-	watchAddMu   sync.Mutex
+	watch *watch.Service
 }
 
 // ensureCatalog opens the catalog database once. It returns nil when catalog
@@ -70,16 +62,21 @@ type Catalog struct {
 func (s *Server) ensureCatalog() *Catalog {
 	s.catOnce.Do(func() {
 		c := &Catalog{
-			stopCh:       make(chan struct{}),
-			s:            s,
-			enabled:      s.cfg.CatalogEnabled,
-			started:      time.Now(),
-			ready:        make(chan struct{}),
-			libIDs:       map[string]int64{},
-			watchEnabled: s.cfg.CatalogWatch,
-			watchFailed:  map[string]string{},
+			stopCh:  make(chan struct{}),
+			s:       s,
+			enabled: s.cfg.CatalogEnabled,
+			started: time.Now(),
+			ready:   make(chan struct{}),
+			libIDs:  map[string]int64{},
 		}
 		s.cat = c
+		c.watch = watch.New(watch.Deps{
+			Libraries:       s.getLibraries,
+			ResolveHostPath: s.resolveHostPath,
+			ScanDir:         func(lib config.Library, dir string) { c.scanFolder(lib, dir, true) },
+			IsExtraDir:      isCatalogExtraDir,
+			IsSubtitle:      isSubtitleFile,
+		}, s.cfg.CatalogWatch)
 		if !c.enabled {
 			close(c.ready)
 			return
@@ -131,7 +128,7 @@ func (s *Server) StartCatalog() {
 		return
 	}
 	go c.bootstrap()
-	if c.watchEnabled {
+	if c.watch.Enabled() {
 		c.startWatch()
 	}
 	go func() {

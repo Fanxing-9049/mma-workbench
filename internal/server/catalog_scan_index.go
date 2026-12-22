@@ -306,7 +306,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 				"action": "episode_added", "id": pubID, "lib": lib.Name, "num": num, "name": title, "ts": now,
 			})
 		}
-		if c.watchEnabled && c.watcher != nil {
+		if c.watch.Running() {
 			if action == "added" {
 				c.s.catalogNotifyAdded(itemID, pubID, title, lib.Name, num, ov, "new_item")
 			} else if oldFileCount > 0 && len(videos) > oldFileCount {

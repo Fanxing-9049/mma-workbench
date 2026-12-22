@@ -19,9 +19,7 @@ func (s *Server) Close() {
 	}
 	if s.cat != nil {
 		s.cat.stopScans()
-		s.cat.watchMu.Lock()
-		s.cat.stopWatchLocked()
-		s.cat.watchMu.Unlock()
+		s.cat.watch.Stop()
 		if s.cat.db != nil {
 			_ = s.cat.db.Close()
 		}
