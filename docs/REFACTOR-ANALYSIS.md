@@ -792,3 +792,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 64.8s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 75. 阶段 2：Emby 兼容路径与 CORS 判定迁出（`emby.NormalizePath/PublicPath/CORSOriginAllowed`）
+
+- 新增 `internal/emby/compat.go`：`CompatVersion`（原 `embyCompatVersion` 常量）、`NormalizePath(raw)`（剥离多层 `/emby` 前缀并识别根级 Emby 路由）、`PublicPath(p)`（免鉴权路径表）、`CORSOriginAllowed(origin, host)`（仅 `emby-local://app` 与同源 http/https）。
+- server `emby_compat.go`：常量与 `normalizeEmbyPath`/`embyPublicPath` 改别名/一行委托，`embyCORS` 的 origin 判定改调 `emby.CORSOriginAllowed`；响应头与 OPTIONS 分支不变。
+- 测试：`emby/compat_test.go`（多层前缀/大小写/根级路由/非 Emby 路由、公开路径表、同源与伪造 origin）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 70.3s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
