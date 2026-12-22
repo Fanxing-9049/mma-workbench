@@ -2,43 +2,51 @@ package server
 
 import (
 	"log"
+	"mma/internal/access"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 )
 
+func (s *Server) accessSvc() *access.Service {
+	return access.New(access.Deps{
+		Granted: func(userID string, play bool) map[string]bool {
+			st := s.ensureAuthStore()
+			if st == nil || st.db == nil {
+				return nil
+			}
+			col := "can_view"
+			if play {
+				col = "can_play"
+			}
+			rows, err := st.db.Query(`select library_public_id from library_access where user_id=? and `+col+`=1`, userID)
+			if err != nil {
+				return map[string]bool{}
+			}
+			defer rows.Close()
+			granted := map[string]bool{}
+			for rows.Next() {
+				var pid string
+				if rows.Scan(&pid) == nil {
+					granted[pid] = true
+				}
+			}
+			return granted
+		},
+		LibraryRefs: func() []access.Ref {
+			refs := s.catalogLibraryRefs(false)
+			out := make([]access.Ref, 0, len(refs))
+			for _, r := range refs {
+				out = append(out, access.Ref{PublicID: r.PublicID, Name: r.Name, Enabled: r.Enabled})
+			}
+			return out
+		},
+		Libraries: s.getLibraries,
+	})
+}
+
 func (s *Server) allowedLibrariesForUser(u *AuthUser, play bool) map[string]bool {
-	if u == nil || u.IsAdmin || u.IsOwner {
-		return nil
-	}
-	st := s.ensureAuthStore()
-	if st == nil || st.db == nil {
-		return map[string]bool{}
-	}
-	col := "can_view"
-	if play {
-		col = "can_play"
-	}
-	rows, err := st.db.Query(`select library_public_id from library_access where user_id=? and `+col+`=1`, u.ID)
-	if err != nil {
-		return map[string]bool{}
-	}
-	defer rows.Close()
-	granted := map[string]bool{}
-	for rows.Next() {
-		var pid string
-		if rows.Scan(&pid) == nil {
-			granted[pid] = true
-		}
-	}
-	out := map[string]bool{}
-	for _, ref := range s.catalogLibraryRefs(false) {
-		if ref.Enabled && granted[ref.PublicID] {
-			out[ref.Name] = true
-		}
-	}
-	return out
+	return s.accessSvc().AllowedForUser(u, play)
 }
 
 func (s *Server) allowedLibraries(r *http.Request) map[string]bool {
@@ -50,65 +58,19 @@ func (s *Server) allowedPlayLibraries(r *http.Request) map[string]bool {
 }
 
 func (s *Server) canViewLibrary(u *AuthUser, lib string) bool {
-	if u == nil || u.IsAdmin || u.IsOwner {
-		return true
-	}
-	if lib == "" {
-		return false
-	}
-	allowed := s.allowedLibrariesForUser(u, false)
-	if allowed == nil {
-		return true
-	}
-	return allowed[lib]
+	return s.accessSvc().CanView(u, lib)
 }
 
 func (s *Server) canPlayLibrary(u *AuthUser, lib string) bool {
-	if u == nil || u.IsAdmin || u.IsOwner {
-		return true
-	}
-	if lib == "" {
-		return false
-	}
-	allowed := s.allowedLibrariesForUser(u, true)
-	if allowed == nil {
-		return true
-	}
-	return allowed[lib]
+	return s.accessSvc().CanPlay(u, lib)
 }
 
 func (s *Server) accessibleLibraryNames(u *AuthUser) []string {
-	if u == nil || u.IsAdmin || u.IsOwner {
-		libs := s.getLibraries()
-		out := make([]string, 0, len(libs))
-		for _, l := range libs {
-			out = append(out, l.Name)
-		}
-		return out
-	}
-	allowed := s.allowedLibrariesForUser(u, false)
-	out := make([]string, 0, len(allowed))
-	for name := range allowed {
-		out = append(out, name)
-	}
-	sort.Strings(out)
-	return out
+	return s.accessSvc().AccessibleNames(u)
 }
 
 func (s *Server) filteredLibraries(r *http.Request) []Library {
-	all := s.getLibraries()
-	u := currentAuthUser(r)
-	if u == nil || u.IsAdmin || u.IsOwner {
-		return all
-	}
-	allowed := s.allowedLibrariesForUser(u, false)
-	out := make([]Library, 0, len(all))
-	for _, l := range all {
-		if allowed[l.Name] {
-			out = append(out, l)
-		}
-	}
-	return out
+	return s.accessSvc().FilteredLibraries(currentAuthUser(r))
 }
 
 // itemAccessAllowed checks catalog item library ACL. For non-catalog items it

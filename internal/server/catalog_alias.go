@@ -2,6 +2,7 @@ package server
 
 import (
 	"database/sql"
+	"mma/internal/access"
 
 	"mma/internal/catalog"
 )
@@ -57,5 +58,5 @@ func mapInt64Must(m map[string]any, k string) int64 { return catalog.MapInt64Mus
 func mapStr(m map[string]any, k string) string { return catalog.MapStr(m, k) }
 
 func appendAllowedLibFilter(where []string, args []any, col string, allowed map[string]bool) ([]string, []any) {
-	return catalog.AppendAllowedLibFilter(where, args, col, allowed)
+	return access.AppendLibFilter(where, args, col, allowed)
 }
