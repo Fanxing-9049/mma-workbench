@@ -701,3 +701,12 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿（server 51.2s，scanner 0.017s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 64. 阶段 2：请求体解析与媒体库校验迁出（`internal/httpapi`、`internal/libcfg`）
+
+- `internal/httpapi/httpapi.go` 新增 `ReadBody`、`ParseJSONBody`、`ParseLimit`、`ParseIDList`（≤200 个 id，非数字元素直接失败，语义与原实现一致）。
+- `internal/libcfg` 新增 `Service.ParseLibraries(raw any) ([]config.Library, string)`：cleanLib、重名校验、非 emby 库目录存在性校验与原有错误文案（含 emby 提示）。
+- server：`routes.go` 的 `readBody`/`parseJSONBody`/`parseLimit` 改一行委托；`routes_post.go` 的 `parseIDList` 改委托，`handleLibsPost` 校验循环替换为一次 `ParseLibraries` 调用。
+- 测试：`httpapi_test.go` 新增请求辅助用例；`libcfg_test.go` 新增 `TestParseLibraries`（类型错/成功/重名/路径不存在/空名）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
