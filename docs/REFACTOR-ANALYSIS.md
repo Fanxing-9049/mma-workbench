@@ -710,3 +710,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 65. 阶段 2：扫描目录遍历器迁出（`scanner.WalkVideoDirs`）
+
+- `internal/scanner/scanutil.go` 新增 `WalkVideoDirs(root, maxDepth, stopped, onDir) (seen map[string]bool, aborted bool)`：跳过隐藏/额外目录、按深度剪枝、只上报直接含视频的目录、`rel` 用 `/` 且根为 `.`、`stopped()` 触发 `SkipAll` 并返回 `aborted`。
+- server `catalog_scan.go`：`scanLibrary` 的 `filepath.Walk`（深度 4）与 `scanFolder` 的 `filepath.Walk`（深度 3）都改为调用 `WalkVideoDirs`；状态计数、`scanDirUnchanged`、`indexFolder`、`reconcileMissing*`、空库保护逻辑不变。
+- `scanner_test`：`TestWalkVideoDirs`（隐藏/Trailers 跳过、嵌套季目录、深度 0、stopped 中止）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 28 个有测试的包全绿（server 54.4s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
