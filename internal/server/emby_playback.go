@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 	"mma/internal/emby"
+	"mma/internal/playback"
 	"net/http"
 	"net/url"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -132,71 +132,20 @@ func (s *Server) embyMediaSourcesForFiles(r *http.Request, embyID string, files 
 	return s.embyMediaSourcesForFilesProfile(r, embyID, files, nil, 0)
 }
 
+func (s *Server) playbackSvc() *playback.Service {
+	return playback.New(playback.Deps{
+		Probe:           s.mediaProbeCached,
+		ProbeStrm:       s.mediaProbeStrmCached,
+		SubtitleStreams: s.embySubtitleStreams,
+	})
+}
+
 func (s *Server) embyMediaSourcesForFilesProfile(r *http.Request, embyID string, files []embyEpisodeFile, prof *embyDeviceProfile, startTicks int64) []map[string]any {
-	out := []map[string]any{}
-	tok := embyTokenFromRequest(r)
+	pf := make([]playback.File, 0, len(files))
 	for _, ef := range files {
-		f := ef.file
-		fid := mapInt64Must(f, "id")
-		host := mapStr(f, "host_path")
-		pr := s.mediaProbeCached(fid, host)
-		if strings.HasSuffix(strings.ToLower(host), ".strm") {
-			pr = s.mediaProbeStrmCached(fid, host)
-		}
-		container := strings.TrimPrefix(filepath.Ext(host), ".")
-		if container == "" {
-			container = pr.Container
-		}
-		streams := []map[string]any{}
-		if pr.VCodec != "" {
-			streams = append(streams, map[string]any{
-				"Type": "Video", "Index": 0, "Codec": pr.VCodec, "Tag": pr.CodecTag,
-				"Width": pr.Width, "Height": pr.Height, "DisplayTitle": pr.VCodec,
-				"IsDefault": true,
-			})
-		}
-		if pr.ACodec != "" {
-			streams = append(streams, map[string]any{
-				"Type": "Audio", "Index": 1, "Codec": pr.ACodec, "DisplayTitle": pr.ACodec,
-				"IsDefault": true,
-			})
-		}
-		streams = append(streams, s.embySubtitleStreams(fid, embyID, tok)...)
-		streamURL := "/emby/Videos/" + url.PathEscape(embyID) + "/stream?Static=true&MediaSourceId=" + strconv.FormatInt(fid, 10)
-		if tok != "" {
-			streamURL += "&api_key=" + url.QueryEscape(tok)
-		}
-		direct := embyProfileDirectPlay(prof, container, pr.VCodec, pr.ACodec)
-		src := map[string]any{
-			"Id": strconv.FormatInt(fid, 10), "Name": filepath.Base(host), "Path": streamURL,
-			"Protocol": "Http", "Type": "Default", "Container": container,
-			"RequiredHttpHeaders": map[string]string{},
-			"Size":                mapInt64Must(f, "size"), "Bitrate": pr.Bitrate,
-			"SupportsDirectPlay": direct, "SupportsDirectStream": direct, "SupportsTranscoding": false,
-			"DirectStreamUrl": streamURL,
-			"RunTimeTicks":    pr.DurationMs * 10000,
-			"MediaStreams":    streams,
-		}
-		if !direct {
-			// apiClient.getUrl prepends /emby to relative names, so keep this
-			// relative path free of the /emby prefix. HLS playlists cover the
-			// whole timeline; clients seek to the resume position themselves.
-			transURL := "/Videos/" + url.PathEscape(embyID) + "/master.m3u8?MediaSourceId=" + strconv.FormatInt(fid, 10)
-			if startTicks > 0 {
-				transURL += "&StartTimeTicks=" + strconv.FormatInt(startTicks, 10)
-			}
-			if tok != "" {
-				transURL += "&api_key=" + url.QueryEscape(tok)
-			}
-			src["SupportsTranscoding"] = true
-			src["TranscodingUrl"] = transURL
-			src["TranscodingSubProtocol"] = "hls"
-			src["TranscodingContainer"] = "ts"
-			src["TranscodingMimeType"] = "application/x-mpegURL"
-		}
-		out = append(out, src)
+		pf = append(pf, playback.File{Item: ef.item, File: ef.file})
 	}
-	return out
+	return s.playbackSvc().SourcesForFilesProfile(embyID, pf, prof, startTicks, embyTokenFromRequest(r))
 }
 
 func (s *Server) embyResolveStreamFile(w http.ResponseWriter, r *http.Request, id string) string {
