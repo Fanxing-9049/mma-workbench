@@ -620,3 +620,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 21 个有测试的包全绿（server 49.9s，watch 0.030s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 54. 阶段 2：库访问控制迁出（`internal/access`）
+
+- 新增 `internal/access`：`Service` + `Deps{Granted, LibraryRefs, Libraries}`、`Ref{PublicID, Name, Enabled}`；`AllowedForUser`/`CanView`/`CanPlay`/`AccessibleNames`/`FilteredLibraries`，以及纯函数 `AppendLibFilter`（nil=全部、空 map=1=0、否则 `col in (?,...)` 排序参数）。
+- server：`library_access.go` 的 `accessSvc()` 懒装配（`Granted` 查 `library_access` 表，`LibraryRefs` 映射 `catalogLibraryRefs(false)`）；`allowedLibrariesForUser`/`canViewLibrary`/`canPlayLibrary`/`accessibleLibraryNames`/`filteredLibraries` 变一行委托；`catalog_alias.go` 的 `appendAllowedLibFilter` 委托 `access.AppendLibFilter`。请求级辅助（`allowedLibraries(r)`、`itemAccessAllowed`、`denyItemAccess`、`denyLibraryAccess`）仍留在 server。
+- `access_test.go` 覆盖管理员/普通用户/无授权库/空授权/过滤拼接。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 22 个有测试的包全绿（server 59.4s，access 0.018s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
