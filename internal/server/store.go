@@ -10,6 +10,7 @@ import (
 	"mma/internal/auth"
 	"mma/internal/folder"
 	"mma/internal/gaps"
+	"mma/internal/libcfg"
 	"mma/internal/store"
 	"mma/internal/webhook"
 
@@ -68,6 +69,7 @@ type Server struct {
 
 	gaps   *gaps.Service
 	folder *folder.Service
+	libcfg *libcfg.Service
 
 	// userWriteMu serializes writes to user data (state db) across handlers.
 	userWriteMu sync.Mutex
