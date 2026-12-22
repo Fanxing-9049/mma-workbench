@@ -3,10 +3,8 @@ package server
 import (
 	"database/sql"
 	"errors"
-	"golang.org/x/crypto/bcrypt"
+	"mma/internal/rbac"
 	"mma/internal/store"
-	"strings"
-	"time"
 )
 
 func (s *Server) ensureAuthStore() *authStore {
@@ -67,69 +65,10 @@ func (s *Server) setMetaDefault(db *sql.DB, k, v string) error {
 	return err
 }
 
-func (s *Server) seedRBACLocked(db *sql.DB) {
-	if db == nil {
-		return
-	}
-	now := time.Now().Unix()
-	for _, r := range []struct {
-		id, name, desc string
-		isAdmin        int
-	}{
-		{roleOwner, "系统所有者", "拥有全部权限，不可删除/禁用/降级", 1},
-		{roleAdmin, "管理员", "管理用户、媒体库与元数据，不能修改系统设置和所有者", 1},
-		{roleUser, "普通用户", "仅可浏览与播放被授权的媒体库", 0},
-	} {
-		_, _ = db.Exec(`insert into role(id,name,description,is_admin,is_system,created_at) values(?,?,?,?,1,?)
-			on conflict(id) do update set name=excluded.name, description=excluded.description, is_admin=excluded.is_admin, is_system=1`,
-			r.id, r.name, r.desc, r.isAdmin, now)
-	}
-	for _, p := range allPermissions {
-		_, _ = db.Exec(`insert into permission(key,description) values(?,?) on conflict(key) do update set description=excluded.description`,
-			p, permissionDescriptions[p])
-	}
-	for role, perms := range rolePermissions {
-		for _, p := range perms {
-			_, _ = db.Exec(`insert into role_permission(role_id,permission_key) values(?,?) on conflict do nothing`, role, p)
-		}
-	}
-	// Owner must always have every permission.
-	for _, p := range allPermissions {
-		_, _ = db.Exec(`insert into role_permission(role_id,permission_key) values(?,?) on conflict do nothing`, roleOwner, p)
-	}
-}
+func (s *Server) seedRBACLocked(db *sql.DB) { rbac.Seed(db) }
 
 func (s *Server) ensureOwnerLocked(db *sql.DB) (string, error) {
-	if db == nil {
-		return "", errors.New("state db unavailable")
-	}
-	var n int
-	if err := db.QueryRow(`select count(*) from users`).Scan(&n); err != nil {
-		return "", err
-	}
-	if n > 0 {
-		var id string
-		_ = db.QueryRow(`select id from users where is_owner=1 order by created_at,id limit 1`).Scan(&id)
-		return id, nil
-	}
-	user := strings.TrimSpace(s.cfg.AuthUser)
-	pass := s.cfg.AuthPass
-	if user == "" || pass == "" {
-		return "", nil
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(pass), bcryptCost)
-	if err != nil {
-		return "", err
-	}
-	id := newOpaqueID()
-	now := time.Now().Unix()
-	_, err = db.Exec(`insert into users(id,username,display_name,pw_hash,role_id,enabled,max_devices,is_owner,must_change_pw,created_at,updated_at)
-		values(?,?,?,?,?,1,2,1,0,?,?)`, id, user, user, string(hash), roleOwner, now, now)
-	if err != nil {
-		return "", err
-	}
-	_, _ = db.Exec(`insert or replace into meta(k,v) values('owner_user_id',?)`, id)
-	return id, nil
+	return rbac.EnsureOwner(db, s.cfg.AuthUser, s.cfg.AuthPass)
 }
 
 // ownerID returns the owner user id from the durable state db ("" if absent).

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"golang.org/x/crypto/bcrypt"
+	"mma/internal/rbac"
 	"mma/internal/store"
 	"net/http"
 	"strings"
@@ -61,16 +62,8 @@ func (s *Server) adminUserMap(db *sql.DB, u *AuthUser) map[string]any {
 		out["last_login_at"] = lastLogin
 		out["must_change_pw"] = must != 0
 		libs := []map[string]any{}
-		rows, err := db.Query(`select library_public_id,can_view,can_play from library_access where user_id=?`, u.ID)
-		if err == nil {
-			for rows.Next() {
-				var pid string
-				var cv, cp int
-				if rows.Scan(&pid, &cv, &cp) == nil {
-					libs = append(libs, map[string]any{"library_public_id": pid, "name": s.catalogLibraryNameByPublicID(pid), "can_view": cv != 0, "can_play": cp != 0})
-				}
-			}
-			rows.Close()
+		for pid, flags := range rbac.UserLibraries(db, u.ID) {
+			libs = append(libs, map[string]any{"library_public_id": pid, "name": s.catalogLibraryNameByPublicID(pid), "can_view": flags[0], "can_play": flags[1]})
 		}
 		out["libraries"] = libs
 	}
@@ -81,19 +74,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 	if id == "" {
 		switch r.Method {
 		case http.MethodGet:
-			rows, err := st.db.Query(`select u.id from users u order by u.is_owner desc, u.created_at, u.username`)
-			if err != nil {
-				writeErr(w, 500, err.Error())
-				return
-			}
-			var ids []string
-			for rows.Next() {
-				var x string
-				if rows.Scan(&x) == nil {
-					ids = append(ids, x)
-				}
-			}
-			rows.Close()
+			ids := rbac.ListUserIDs(st.db)
 			out := []map[string]any{}
 			for _, x := range ids {
 				if u, err := s.userByID(st.db, x); err == nil {
@@ -127,23 +108,6 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 	}
 }
 
-func resolveRoleID(db *sql.DB, v any) string {
-	raw := strings.TrimSpace(store.PyStr(v))
-	if raw == "" {
-		return roleUser
-	}
-	switch raw {
-	case roleOwner, roleAdmin, roleUser:
-		return raw
-	}
-	var id string
-	_ = db.QueryRow(`select id from role where id=? or name=? limit 1`, raw, raw).Scan(&id)
-	if id != "" {
-		return id
-	}
-	return raw
-}
-
 func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *authStore, actor *AuthUser) {
 	body, tooBig := readBody(r, 16384)
 	if tooBig {
@@ -161,7 +125,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, 400, "username and password required")
 		return
 	}
-	roleID := resolveRoleID(st.db, firstAny(req["role_id"], req["role"]))
+	roleID := rbac.ResolveRoleID(st.db, firstAny(req["role_id"], req["role"]))
 	if roleID == roleOwner {
 		writeErr(w, 400, "cannot create another owner")
 		return
@@ -170,9 +134,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, http.StatusForbidden, "admin can only create regular users")
 		return
 	}
-	var roleCount int
-	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
-	if roleCount == 0 {
+	if !rbac.RoleExists(st.db, roleID) {
 		writeErr(w, 400, "unknown role")
 		return
 	}
@@ -197,10 +159,9 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, 500, "hash failed")
 		return
 	}
-	id := newOpaqueID()
+	id := rbac.NewID()
 	now := time.Now().Unix()
-	_, err = st.db.Exec(`insert into users(id,username,display_name,pw_hash,role_id,enabled,max_devices,is_owner,must_change_pw,created_at,updated_at)
-		values(?,?,?,?,?,?,?,0,?,?,?)`, id, username, display, string(hash), roleID, enabled, maxDevices, pyTruthy(req["must_change_pw"]), now, now)
+	err = rbac.CreateUser(st.db, id, username, display, string(hash), roleID, enabled != 0, maxDevices, pyTruthy(req["must_change_pw"]), now)
 	if err != nil {
 		writeErr(w, 409, err.Error())
 		return
@@ -231,9 +192,9 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 	}
 	roleID := target.RoleID
 	if v, ok := req["role_id"]; ok {
-		roleID = resolveRoleID(st.db, v)
+		roleID = rbac.ResolveRoleID(st.db, v)
 	} else if v, ok := req["role"]; ok {
-		roleID = resolveRoleID(st.db, v)
+		roleID = rbac.ResolveRoleID(st.db, v)
 	}
 	if target.IsOwner && roleID != roleOwner {
 		writeErr(w, 400, "owner cannot be demoted")
@@ -247,9 +208,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, http.StatusForbidden, "admin can only modify regular users")
 		return
 	}
-	var roleCount int
-	_ = st.db.QueryRow(`select count(*) from role where id=?`, roleID).Scan(&roleCount)
-	if roleCount == 0 {
+	if !rbac.RoleExists(st.db, roleID) {
 		writeErr(w, 400, "unknown role")
 		return
 	}
@@ -277,8 +236,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		must = 1
 	}
 	now := time.Now().Unix()
-	_, err := st.db.Exec(`update users set display_name=?,role_id=?,enabled=?,max_devices=?,must_change_pw=?,updated_at=? where id=?`,
-		display, roleID, enabled, maxDevices, must, now, target.ID)
+	err := rbac.UpdateUser(st.db, target.ID, display, roleID, enabled != 0, maxDevices, must != 0, now)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -286,13 +244,13 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 	if pw := store.PyStr(req["password"]); pw != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
 		if err == nil {
-			_, _ = st.db.Exec(`update users set pw_hash=?, updated_at=? where id=?`, string(hash), now, target.ID)
+			rbac.SetPasswordHash(st.db, target.ID, string(hash), now)
 			// A password change must invalidate existing sessions.
-			_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0`, now, target.ID)
+			rbac.RevokeSessions(st.db, target.ID, now)
 		}
 	}
 	if enabled == 0 {
-		_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0`, now, target.ID)
+		rbac.RevokeSessions(st.db, target.ID, now)
 	}
 	nu, _ := s.userByID(st.db, target.ID)
 	s.audit(r, actor, "user_update", "user", target.ID, "role="+roleID+" enabled="+fmt.Sprint(enabled))
@@ -317,13 +275,7 @@ func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request, st *aut
 		return
 	}
 	now := time.Now().Unix()
-	_, _ = st.db.Exec(`delete from library_access where user_id=?`, target.ID)
-	_, _ = st.db.Exec(`delete from session_token where user_id=?`, target.ID)
-	_, _ = st.db.Exec(`delete from users where id=?`, target.ID)
-	_, _ = st.db.Exec(`delete from play_progress where user_key=?`, target.ID)
-	_, _ = st.db.Exec(`delete from play_history where user_key=?`, target.ID)
-	_, _ = st.db.Exec(`delete from item_user where user_key=?`, target.ID)
-	_, _ = st.db.Exec(`delete from media_user where user_key=?`, target.ID)
+	rbac.DeleteUser(st.db, target.ID)
 	s.audit(r, actor, "user_delete", "user", target.ID, target.Username)
 	writeJSON(w, 200, map[string]any{"ok": true, "deleted": target.ID, "at": now})
 }
@@ -367,8 +319,7 @@ func (s *Server) adminUserResetPW(w http.ResponseWriter, r *http.Request, st *au
 		return
 	}
 	now := time.Now().Unix()
-	_, _ = st.db.Exec(`update users set pw_hash=?,must_change_pw=1,updated_at=? where id=?`, string(hash), now, id)
-	_, _ = st.db.Exec(`update session_token set revoked_at=? where user_id=? and revoked_at=0`, now, id)
+	rbac.SetPassword(st.db, id, string(hash), true, now)
 	s.audit(r, actor, "user_reset_pw", "user", id, target.Username)
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
@@ -389,20 +340,7 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 	}
 	switch r.Method {
 	case http.MethodGet:
-		access := map[string][2]bool{}
-		rows, err := st.db.Query(`select library_public_id,can_view,can_play from library_access where user_id=?`, id)
-		if err != nil {
-			writeJSON(w, 200, map[string]any{"ok": true, "user_id": id, "libraries": []any{}})
-			return
-		}
-		for rows.Next() {
-			var pid string
-			var cv, cp int
-			if rows.Scan(&pid, &cv, &cp) == nil {
-				access[pid] = [2]bool{cv != 0, cp != 0}
-			}
-		}
-		rows.Close()
+		access := rbac.UserLibraries(st.db, id)
 		out := []map[string]any{}
 		for _, ref := range s.catalogLibraryRefs(false) {
 			a := access[ref.PublicID]
@@ -422,16 +360,7 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 		}
 		raw, _ := req["libraries"].([]any)
 		now := time.Now().Unix()
-		tx, err := st.db.Begin()
-		if err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(`delete from library_access where user_id=?`, id); err != nil {
-			writeErr(w, 500, err.Error())
-			return
-		}
+		grants := make([]rbac.LibraryGrant, 0, len(raw))
 		for _, x := range raw {
 			m := store.AsMap(x)
 			if m == nil {
@@ -445,18 +374,9 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 			if pid == "" {
 				continue
 			}
-			cv, cp := 0, 0
-			if pyTruthy(m["can_view"]) || pyTruthy(m["can_play"]) {
-				cv = 1
-			}
-			if pyTruthy(m["can_play"]) {
-				cp = 1
-			}
-			_, _ = tx.Exec(`insert into library_access(user_id,library_public_id,can_view,can_play,created_at)
-				values(?,?,?,?,?) on conflict(user_id,library_public_id) do update set can_view=excluded.can_view,can_play=excluded.can_play`,
-				id, pid, cv, cp, now)
+			grants = append(grants, rbac.LibraryGrant{PublicID: pid, CanView: pyTruthy(m["can_view"]) || pyTruthy(m["can_play"]), CanPlay: pyTruthy(m["can_play"])})
 		}
-		if err := tx.Commit(); err != nil {
+		if err := rbac.SetLibraries(st.db, id, grants, now); err != nil {
 			writeErr(w, 500, err.Error())
 			return
 		}

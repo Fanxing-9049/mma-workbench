@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"mma/internal/auth"
+	"mma/internal/rbac"
 	"net/http"
 	"strings"
 	"time"
@@ -24,68 +25,15 @@ func (s *Server) authEnabled() bool {
 }
 
 func (s *Server) userByID(db *sql.DB, id string) (*AuthUser, error) {
-	if db == nil || id == "" {
-		return nil, sql.ErrNoRows
-	}
-	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw
-		from users u left join role r on r.id=u.role_id where u.id=?`, id)
-	return scanAuthUser(db, row)
+	return rbac.UserByID(db, id)
 }
 
 func (s *Server) userByUsername(db *sql.DB, name string) (*AuthUser, string, error) {
-	if db == nil || strings.TrimSpace(name) == "" {
-		return nil, "", sql.ErrNoRows
-	}
-	row := db.QueryRow(`select u.id,u.username,u.display_name,u.role_id,r.name,r.is_admin,u.enabled,u.max_devices,u.is_owner,u.must_change_pw,u.pw_hash
-		from users u left join role r on r.id=u.role_id where u.username=? collate nocase`, strings.TrimSpace(name))
-	var hash string
-	u, err := scanAuthUserWithExtra(db, row, &hash)
-	return u, hash, err
+	return rbac.UserByUsername(db, name)
 }
 
 func scanAuthUser(db *sql.DB, row *sql.Row) (*AuthUser, error) {
-	return scanAuthUserWithExtra(db, row, nil)
-}
-
-func scanAuthUserWithExtra(db *sql.DB, row *sql.Row, hash *string) (*AuthUser, error) {
-	var u AuthUser
-	var roleName sql.NullString
-	var isAdmin, enabled, isOwner int
-	var maxDevices, mustChange int
-	var err error
-	if hash != nil {
-		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner, &mustChange, hash)
-	} else {
-		err = row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.RoleID, &roleName, &isAdmin, &enabled, &maxDevices, &isOwner, &mustChange)
-	}
-	if err != nil {
-		return nil, err
-	}
-	u.MustChangePW = mustChange != 0
-	u.RoleName = roleName.String
-	u.IsAdmin = isAdmin != 0
-	u.Enabled = enabled != 0
-	u.MaxDevices = maxDevices
-	u.IsOwner = isOwner != 0
-	u.Permissions = map[string]bool{}
-	if db != nil {
-		rows, err := db.Query(`select permission_key from role_permission where role_id=?`, u.RoleID)
-		if err == nil {
-			for rows.Next() {
-				var p string
-				if rows.Scan(&p) == nil {
-					u.Permissions[p] = true
-				}
-			}
-			rows.Close()
-		}
-	}
-	if u.IsOwner {
-		for _, p := range allPermissions {
-			u.Permissions[p] = true
-		}
-	}
-	return &u, nil
+	return rbac.ScanUser(db, row)
 }
 
 func sessionHash(tok string) string { return auth.HashToken(tok) }
