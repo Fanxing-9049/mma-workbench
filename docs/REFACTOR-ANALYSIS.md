@@ -808,3 +808,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 51.7s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 77. 阶段 2：字幕流 DTO 迁出（`emby.SubtitleStreams`）
+
+- 新增 `internal/emby/subtitles.go`：`SubtitleStreams(rows, fid, embyID, tok)`——空行返回 nil；Index 从 2 递增；codec 取 format 小写，空则扩展名，非 vtt/ass/ssa 一律 srt；DeliveryUrl `/emby/Videos/{id}/{fid}/Subtitles/{i}/Stream.vtt`（tok 非空加 `?api_key=`）；lang 空回退 `chi`，DisplayTitle 空回退 rel_path；首条 IsDefault。
+- server `emby_extra.go` 的 `embySubtitleStreams`：查询后直接 `return emby.SubtitleStreams(rows, fid, embyID, tok)`。
+- 测试：`emby/subtitles_test.go`（空行、默认值回退、codec 白名单、URL 带/不带 token、Index/IsDefault）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 68.0s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
