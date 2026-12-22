@@ -751,3 +751,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 99.4s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 70. 阶段 2：PlaybackInfo 解析迁出（`emby.ParsePlaybackInfo/PlaybackPosition`）
+
+- 新增 `internal/emby/playback_info.go`：`PlaybackInfo` 结构 + `ParsePlaybackInfo(d any)`（取 MediaSources[0] 的首个 Video/Audio 流，Codec/ACodec/Container/Width/Height/RunTimeTicks/Id/PlaySessionId）与 `PlaybackPosition(item any)`（UserData.PlaybackPositionTicks）。
+- server `emby_media.go` 的 `embyPlay`：内嵌 PlaybackInfo 响应解析约 40 行替换为 `emby.ParsePlaybackInfo` + 回填字段；第二次 Item 请求只保留 `emby.PlaybackPosition(item)`。
+- 测试：`emby/playback_info_test.go`（多流选取首个 Video/Audio、nil/畸形响应零值、位置三种类型）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 50.6s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
