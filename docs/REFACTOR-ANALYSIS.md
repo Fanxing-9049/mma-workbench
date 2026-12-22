@@ -550,3 +550,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿（server 87.2s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 45. 阶段 2 收尾：webhook 日志查询/重试迁出（`internal/webhook/log.go`，`refactor/v2`）
+
+- `internal/webhook` 新增 `LogFilter{Level,Category,Action,Ok,Q,Since,Until}` + `Where()`、`LikeEscape`、`LogList(db, f, limit, offset)`、`LogExport(db, f, max)`、`MergeSecrets(incoming, old)`、`Service.RetryOne(db, id)`（按原 URL 找端点、重建事件、`Post` + `record`）。
+- `internal/catalog` 新增 `QueryMapsErr(db, q, args...)`（保留错误的版本，供 CSV 导出使用）。
+- server `webhook_handlers.go`：`handleWebhookLog` 改调 `LogList`/`LogExport`，`webhookRetryOne` 改调 `s.wh.RetryOne`，`mergeWebhookSecrets` 改调 `webhook.MergeSecrets`；`webhook_log` 单测覆盖 `Where()` 参数顺序与 `MergeSecrets`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿（server 70.2s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
