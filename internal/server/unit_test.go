@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
 	"os"
@@ -45,8 +46,8 @@ func TestVerLabel(t *testing.T) {
 		{"ABC-123-1080p.mp4", 0, 480, "1080p"},
 	}
 	for _, c := range cases {
-		if got := verLabel(c.fn, c.w, c.h); got != c.want {
-			t.Errorf("verLabel(%q,%d,%d)=%q want %q", c.fn, c.w, c.h, got, c.want)
+		if got := nfopkg.VerLabel(c.fn, c.w, c.h); got != c.want {
+			t.Errorf("nfopkg.VerLabel(%q,%d,%d)=%q want %q", c.fn, c.w, c.h, got, c.want)
 		}
 	}
 }
@@ -54,54 +55,54 @@ func TestVerLabel(t *testing.T) {
 func TestNfoParsing(t *testing.T) {
 	e := newTestEnv(t, true)
 	folder := filepath.Join(e.mediaDir, "R+18", "JAV", "A", "ABC-001")
-	full := nfoFull(folder)
+	full := nfopkg.NfoFull(folder)
 	if full["title"] != "NFO Title A" || full["studio"] != "Studio A" || full["year"] != "2024" ||
 		full["premiered"] != "2024-05-01" || full["runtime"] != "120" || full["num"] != "ABC-001" {
-		t.Fatalf("nfoFull: %v", full)
+		t.Fatalf("nfopkg.NfoFull: %v", full)
 	}
 	// Element.text semantics: text before the first child element only (<br/> tail ignored)
 	if full["plot"] != "Line one" {
-		t.Fatalf("nfoFull plot: %q", full["plot"])
+		t.Fatalf("nfopkg.NfoFull plot: %q", full["plot"])
 	}
 	if g := full["genres"].([]string); len(g) != 2 || g[0] != "Drama" || g[1] != "Action" {
-		t.Fatalf("nfoFull genres: %v", full["genres"])
+		t.Fatalf("nfopkg.NfoFull genres: %v", full["genres"])
 	}
 	if a := full["actors"].([]string); len(a) != 2 || a[1] != "Actor B" {
-		t.Fatalf("nfoFull actors: %v", full["actors"])
+		t.Fatalf("nfopkg.NfoFull actors: %v", full["actors"])
 	}
 	if tg := full["tags"].([]string); len(tg) != 2 || tg[1] != "Tag2" {
-		t.Fatalf("nfoFull tags: %v", full["tags"])
+		t.Fatalf("nfopkg.NfoFull tags: %v", full["tags"])
 	}
-	if len(nfoFull(filepath.Join(e.mediaDir, "R+18", "JAV", "A", "ABC-002"))) != 0 {
-		t.Fatalf("nfoFull without nfo should be empty")
+	if len(nfopkg.NfoFull(filepath.Join(e.mediaDir, "R+18", "JAV", "A", "ABC-002"))) != 0 {
+		t.Fatalf("nfopkg.NfoFull without nfo should be empty")
 	}
 
-	// parseNfoFolder (regex-based, full plot text) mirrors parse_nfo_folder
-	got := parseNfoFolder(folder, "ABC-001")
+	// nfopkg.ParseNfoFolder (regex-based, full plot text) mirrors parse_nfo_folder
+	got := nfopkg.ParseNfoFolder(folder, "ABC-001")
 	if got == nil || got["file"] != "ABC-001.nfo" || got["plot"] != "Line oneLine two & more" ||
 		got["title"] != "NFO Title A" || got["premiered"] != "2024-05-01" || numInt(got["year"]) != 2024 {
-		t.Fatalf("parseNfoFolder: %v", got)
+		t.Fatalf("nfopkg.ParseNfoFolder: %v", got)
 	}
 	if g := got["genres"].([]string); len(g) != 2 || g[0] != "Drama" {
-		t.Fatalf("parseNfoFolder genres: %v", got["genres"])
+		t.Fatalf("nfopkg.ParseNfoFolder genres: %v", got["genres"])
 	}
-	if parseNfoFolder(filepath.Join(e.mediaDir, "R+18", "JAV", "A", "ABC-002"), "") != nil {
-		t.Fatalf("parseNfoFolder without nfo should be nil")
+	if nfopkg.ParseNfoFolder(filepath.Join(e.mediaDir, "R+18", "JAV", "A", "ABC-002"), "") != nil {
+		t.Fatalf("nfopkg.ParseNfoFolder without nfo should be nil")
 	}
 
 	// best/first merge across multiple nfo files
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.nfo"), []byte(`<movie><title>A</title><plot></plot><genre>G1</genre><premiered>2020-01-01</premiered><year>2020</year></movie>`))
 	writeFile(t, filepath.Join(dir, "b.nfo"), []byte(`<movie><title>B</title><plot>Best plot</plot></movie>`))
-	m := parseNfoFolder(dir, "")
+	m := nfopkg.ParseNfoFolder(dir, "")
 	if m["plot"] != "Best plot" || m["title"] != "B" || m["premiered"] != "2020-01-01" || numInt(m["year"]) != 2020 {
-		t.Fatalf("parseNfoFolder merge: %v", m)
+		t.Fatalf("nfopkg.ParseNfoFolder merge: %v", m)
 	}
 	if g := m["genres"].([]string); len(g) != 1 || g[0] != "G1" {
-		t.Fatalf("parseNfoFolder merge genres: %v", m["genres"])
+		t.Fatalf("nfopkg.ParseNfoFolder merge genres: %v", m["genres"])
 	}
 	// stem preference puts matching file first
-	m2 := parseNfoFolder(dir, "a")
+	m2 := nfopkg.ParseNfoFolder(dir, "a")
 	if m2["plot"] != "Best plot" {
 		t.Fatalf("stem preference: %v", m2)
 	}

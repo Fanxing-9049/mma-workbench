@@ -12,6 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"mma/internal/config"
+	"mma/internal/store"
 )
 
 // Config mirrors the resolved runtime configuration used by the server.
@@ -338,27 +339,7 @@ func asSlice(v any) []any {
 }
 
 // pyTruthy approximates Python truthiness for JSON-decoded values.
-func pyTruthy(v any) bool {
-	switch t := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return t
-	case float64:
-		return t != 0
-	case int:
-		return t != 0
-	case int64:
-		return t != 0
-	case string:
-		return t != ""
-	case []any:
-		return len(t) > 0
-	case map[string]any:
-		return len(t) > 0
-	}
-	return true
-}
+func pyTruthy(v any) bool { return store.PyTruthy(v) }
 
 func pyStr(v any) string {
 	switch t := v.(type) {

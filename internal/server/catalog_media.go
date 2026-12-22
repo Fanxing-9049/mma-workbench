@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
 	"os"
@@ -196,7 +197,7 @@ func catalogVersionTag(f map[string]any) string {
 	if vl := mapStr(f, "version_label"); vl != "" && vl != "默认" {
 		return vl
 	}
-	if tag := verLabel(base, int(mapInt64Must(f, "width")), int(mapInt64Must(f, "height"))); tag != "" && tag != "默认" {
+	if tag := nfopkg.VerLabel(base, int(mapInt64Must(f, "width")), int(mapInt64Must(f, "height"))); tag != "" && tag != "默认" {
 		return tag
 	}
 	low := strings.ToLower(base)
@@ -269,9 +270,9 @@ func (s *Server) catArtworkPathFile(pub, kind string, fid int64) string {
 				names = append(names, e.Name())
 			}
 		}
-		return findPoster(folder, names)
+		return nfopkg.FindPoster(folder, names)
 	}
-	return findArt(folder, []string{"fanart", "backdrop", "thumb"})
+	return nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"})
 }
 
 func (s *Server) catalogVersionPoster(pub string, fid int64, fallback string) (string, string) {
@@ -303,7 +304,7 @@ func preferPosterPath(p string) string {
 			names = append(names, e.Name())
 		}
 	}
-	if cand := findPoster(dir, names); cand != "" {
+	if cand := nfopkg.FindPoster(dir, names); cand != "" {
 		return cand
 	}
 	return p
@@ -341,9 +342,9 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 				names = append(names, e.Name())
 			}
 		}
-		return findPoster(folder, names)
+		return nfopkg.FindPoster(folder, names)
 	}
-	return findArt(folder, []string{"fanart", "backdrop", "thumb"})
+	return nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"})
 }
 
 // ---- detail / play ----

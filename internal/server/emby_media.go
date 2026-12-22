@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
 	"path/filepath"
@@ -21,7 +22,7 @@ func (s *Server) embyDetail(iid string) map[string]any {
 	folder := pyDirname(hp)
 	nfo := map[string]any{}
 	if folder != "" {
-		nfo = nfoFull(folder)
+		nfo = nfopkg.NfoFull(folder)
 	}
 	imgs := s.imagesLocal(row)
 	plot := strings.TrimSpace(mapStr(row, "Overview"))
@@ -54,7 +55,7 @@ func (s *Server) embyDetail(iid string) map[string]any {
 		}
 	}
 	backdrop := ""
-	if imgs["Backdrop"] != "" || findArt(folder, []string{"fanart", "backdrop", "thumb"}) != "" {
+	if imgs["Backdrop"] != "" || nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"}) != "" {
 		backdrop = "/api/emby/image?id=" + iid + "&kind=backdrop"
 	}
 	name := mapStr(row, "Name")

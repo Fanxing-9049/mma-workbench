@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,7 +88,7 @@ func catalogListSubs(videoPath string) []catalogSubFile {
 			continue
 		}
 		nm := e.Name()
-		if hasVideoExt(nm) {
+		if nfopkg.HasVideoExt(nm) {
 			videoStems = append(videoStems, strings.ToLower(strings.TrimSuffix(nm, filepath.Ext(nm))))
 			continue
 		}
@@ -167,7 +168,7 @@ func dirHasVideo(dir string) bool {
 		return false
 	}
 	for _, e := range ents {
-		if !e.IsDir() && hasVideoExt(e.Name()) {
+		if !e.IsDir() && nfopkg.HasVideoExt(e.Name()) {
 			return true
 		}
 	}

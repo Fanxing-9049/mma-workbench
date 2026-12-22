@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
 	"os"
@@ -49,7 +50,7 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 		rawPath := mapStr(rows[0], "Path")
 		folder := pyDirname(s.embyHost(rawPath))
 		stem := strings.TrimSuffix(pyBasename(rawPath), filepath.Ext(pyBasename(rawPath)))
-		nfo := parseNfoFolder(folder, stem)
+		nfo := nfopkg.ParseNfoFolder(folder, stem)
 		if nfo == nil {
 			return 400, map[string]any{"error": "目录里没有 NFO 文件"}
 		}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,9 +15,9 @@ func TestFindPosterPrefersPosterOverFanart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := filepath.Base(findPoster(dir, []string{"x-fanart.jpg", "x-poster.jpg"}))
+	got := filepath.Base(nfopkg.FindPoster(dir, []string{"x-fanart.jpg", "x-poster.jpg"}))
 	if got != "x-poster.jpg" {
-		t.Fatalf("findPoster = %q, want x-poster.jpg", got)
+		t.Fatalf("nfopkg.FindPoster = %q, want x-poster.jpg", got)
 	}
 	if got := filepath.Base(preferPosterPath(filepath.Join(dir, "x-fanart.jpg"))); got != "x-poster.jpg" {
 		t.Fatalf("preferPosterPath = %q", got)

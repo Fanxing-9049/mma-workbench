@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
 	"os"
@@ -253,7 +254,7 @@ func (s *Server) embyPosterBytes(iid string) ([]byte, string) {
 				for _, e := range ents {
 					names = append(names, e.Name())
 				}
-				if p := findPoster(folder, names); p != "" && store.FileExists(p) {
+				if p := nfopkg.FindPoster(folder, names); p != "" && store.FileExists(p) {
 					if b, err := os.ReadFile(p); err == nil {
 						return b, p
 					}
@@ -281,7 +282,7 @@ func (s *Server) embyImageBytes(iid, kind string) ([]byte, string) {
 		}
 		if hp == "" {
 			folder := pyDirname(s.mediaHostFile(mapStr(row, "Path")))
-			hp = findArt(folder, keys)
+			hp = nfopkg.FindArt(folder, keys)
 		}
 		if hp != "" && store.FileExists(hp) {
 			if b, err := os.ReadFile(hp); err == nil {

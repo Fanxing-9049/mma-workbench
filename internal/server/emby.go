@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"encoding/json"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
 	"path/filepath"
@@ -258,7 +259,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 		fn := pyBasename(rp)
 		lab := labelHint
 		if lab == "" {
-			lab = verLabel(fn, w, h)
+			lab = nfopkg.VerLabel(fn, w, h)
 		}
 		low := strings.ToLower(fn)
 		if size == 0 && !strings.HasSuffix(low, ".strm") {
@@ -289,7 +290,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 			}
 			sort.Strings(names)
 			for _, f := range names {
-				if !hasVideoExt(f) {
+				if !nfopkg.HasVideoExt(f) {
 					continue
 				}
 				var sz int64
@@ -309,7 +310,7 @@ func (s *Server) itemVersions(iid string, row map[string]any) []Version {
 					if hp == "" {
 						continue
 					}
-					lab := verLabel(hp, numInt(r["Width"]), numInt(r["Height"]))
+					lab := nfopkg.VerLabel(hp, numInt(r["Width"]), numInt(r["Height"]))
 					parent := pyBasename(pyDirname(hp))
 					if parent != "" && lab == "默认" {
 						lab = "默认 · " + parent

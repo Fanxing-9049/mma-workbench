@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
 	"path/filepath"
@@ -73,15 +74,15 @@ func (s *Server) folderDetail(libname, rel string) map[string]any {
 	}
 	_ = lib
 	folder := it.Folder
-	nfo := nfoFull(folder)
+	nfo := nfopkg.NfoFull(folder)
 	var names []string
 	if ents, err := os.ReadDir(folder); err == nil {
 		for _, e := range ents {
 			names = append(names, e.Name())
 		}
 	}
-	poster := findPoster(folder, names)
-	backdrop := findArt(folder, []string{"fanart", "backdrop", "thumb"})
+	poster := nfopkg.FindPoster(folder, names)
+	backdrop := nfopkg.FindArt(folder, []string{"fanart", "backdrop", "thumb"})
 	if backdrop == "" {
 		backdrop = poster
 	}
@@ -184,7 +185,7 @@ func (s *Server) libPosterBytes(libname, rel string) []byte {
 	for _, e := range ents {
 		names = append(names, e.Name())
 	}
-	p := findPoster(d, names)
+	p := nfopkg.FindPoster(d, names)
 	if p == "" {
 		return nil
 	}

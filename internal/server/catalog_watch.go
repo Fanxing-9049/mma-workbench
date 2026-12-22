@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 )
 
@@ -300,7 +301,7 @@ func (c *Catalog) watchTargets(paths []string) []string {
 			continue
 		}
 		low := strings.ToLower(base)
-		relevant := hasVideoExt(low) || strings.HasSuffix(low, ".nfo") || isSubtitleFile(low) ||
+		relevant := nfopkg.HasVideoExt(low) || strings.HasSuffix(low, ".nfo") || isSubtitleFile(low) ||
 			strings.HasSuffix(low, ".jpg") || strings.HasSuffix(low, ".jpeg") || strings.HasSuffix(low, ".png") || strings.HasSuffix(low, ".webp")
 		parent := filepath.Dir(p)
 		if err != nil {

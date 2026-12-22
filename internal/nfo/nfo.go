@@ -1,4 +1,4 @@
-package server
+package nfo
 
 import (
 	"encoding/xml"
@@ -12,6 +12,8 @@ import (
 	"strings"
 )
 
+var videoExt = []string{".strm", ".mp4", ".mkv", ".avi", ".wmv", ".mov", ".ts", ".m2ts", ".flv", ".rmvb"}
+
 var (
 	brRe    = regexp.MustCompile(`<br\s*/?>`)
 	parenRe = regexp.MustCompile(`\s*\([^)]*\)`)
@@ -23,11 +25,11 @@ var (
 	yearRe  = regexp.MustCompile(`<year>(\d{4})</year>`)
 )
 
-// nfoText reproduces xml.etree's Element.text semantics: only the character data
+// NfoText reproduces xml.etree's Element.text semantics: only the character data
 // before the first child element is captured (tail text of nested elements is ignored).
-type nfoText string
+type NfoText string
 
-func (t *nfoText) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
+func (t *NfoText) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	var buf strings.Builder
 	depth := 0
 	seenChild := false
@@ -48,7 +50,7 @@ func (t *nfoText) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 			depth++
 		case xml.EndElement:
 			if depth == 0 {
-				*t = nfoText(buf.String())
+				*t = NfoText(buf.String())
 				return nil
 			}
 			depth--
@@ -56,43 +58,43 @@ func (t *nfoText) UnmarshalXML(d *xml.Decoder, start xml.StartElement) error {
 	}
 }
 
-type nfoXML struct {
-	Title       nfoText   `xml:"title"`
-	Plot        nfoText   `xml:"plot"`
-	Outline     nfoText   `xml:"outline"`
-	Overview    nfoText   `xml:"overview"`
-	Studio      nfoText   `xml:"studio"`
-	Year        nfoText   `xml:"year"`
-	Premiered   nfoText   `xml:"premiered"`
-	ReleaseDate nfoText   `xml:"releasedate"`
-	Runtime     nfoText   `xml:"runtime"`
-	Num         nfoText   `xml:"num"`
-	Tags        []nfoText `xml:"tag"`
-	Genres      []nfoText `xml:"genre"`
+type NfoXML struct {
+	Title       NfoText   `xml:"title"`
+	Plot        NfoText   `xml:"plot"`
+	Outline     NfoText   `xml:"outline"`
+	Overview    NfoText   `xml:"overview"`
+	Studio      NfoText   `xml:"studio"`
+	Year        NfoText   `xml:"year"`
+	Premiered   NfoText   `xml:"premiered"`
+	ReleaseDate NfoText   `xml:"releasedate"`
+	Runtime     NfoText   `xml:"runtime"`
+	Num         NfoText   `xml:"num"`
+	Tags        []NfoText `xml:"tag"`
+	Genres      []NfoText `xml:"genre"`
 	Actors      []struct {
-		Name nfoText `xml:"name"`
+		Name NfoText `xml:"name"`
 	} `xml:"actor"`
 }
 
-func parseNfoFile(p string) (*nfoXML, error) {
+func ParseNfoFile(p string) (*NfoXML, error) {
 	b, err := os.ReadFile(p)
 	if err != nil {
 		return nil, err
 	}
-	var doc nfoXML
+	var doc NfoXML
 	if err := xml.Unmarshal(b, &doc); err != nil {
 		return nil, err
 	}
 	return &doc, nil
 }
 
-// nfoInfo returns (title, plot) of the first .nfo in files (for folder scanning).
-func nfoInfo(dir string, files []string) (string, string) {
+// NfoInfo returns (title, plot) of the first .nfo in files (for folder scanning).
+func NfoInfo(dir string, files []string) (string, string) {
 	for _, f := range files {
 		if !strings.HasSuffix(strings.ToLower(f), ".nfo") {
 			continue
 		}
-		doc, err := parseNfoFile(filepath.Join(dir, f))
+		doc, err := ParseNfoFile(filepath.Join(dir, f))
 		if err != nil {
 			return "", ""
 		}
@@ -101,8 +103,8 @@ func nfoInfo(dir string, files []string) (string, string) {
 	return "", ""
 }
 
-// nfoFull mirrors _nfo_full(folder): returns {} when there is no readable .nfo.
-func nfoFull(folder string) map[string]any {
+// NfoFull mirrors _nfo_full(folder): returns {} when there is no readable .nfo.
+func NfoFull(folder string) map[string]any {
 	ents, err := os.ReadDir(folder)
 	if err != nil {
 		return map[string]any{}
@@ -112,7 +114,7 @@ func nfoFull(folder string) map[string]any {
 		if !strings.HasSuffix(strings.ToLower(name), ".nfo") {
 			continue
 		}
-		doc, err := parseNfoFile(filepath.Join(folder, name))
+		doc, err := ParseNfoFile(filepath.Join(folder, name))
 		if err != nil {
 			return map[string]any{}
 		}
@@ -159,15 +161,15 @@ func nfoFull(folder string) map[string]any {
 	return map[string]any{}
 }
 
-func nfoClean(s string) string {
+func NfoClean(s string) string {
 	s = strings.ReplaceAll(s, "<![CDATA[", "")
 	s = strings.ReplaceAll(s, "]]>", "")
 	s = store.StripTags(s)
 	return strings.TrimSpace(html.UnescapeString(s))
 }
 
-// parseNfoFolder mirrors parse_nfo_folder(folder, stem): regex-based NFO reader used by nfo_push.
-func parseNfoFolder(folder, stem string) map[string]any {
+// ParseNfoFolder mirrors parse_nfo_folder(folder, stem): regex-based NFO reader used by nfo_push.
+func ParseNfoFolder(folder, stem string) map[string]any {
 	ents, err := os.ReadDir(folder)
 	if err != nil {
 		return nil
@@ -205,7 +207,7 @@ func parseNfoFolder(folder, stem string) map[string]any {
 		}
 		t := strings.ToValidUTF8(string(b), "\uFFFD")
 		if m := plotRe.FindStringSubmatch(t); m != nil {
-			out["plot"] = nfoClean(m[1])
+			out["plot"] = NfoClean(m[1])
 		}
 		genres := []string{}
 		for _, g := range genreRe.FindAllStringSubmatch(t, -1) {
@@ -215,7 +217,7 @@ func parseNfoFolder(folder, stem string) map[string]any {
 		}
 		out["genres"] = genres
 		if m := titleRe.FindStringSubmatch(t); m != nil {
-			out["title"] = nfoClean(m[1])
+			out["title"] = NfoClean(m[1])
 		}
 		if m := premRe.FindStringSubmatch(t); m != nil {
 			out["premiered"] = m[1]
@@ -233,7 +235,7 @@ func parseNfoFolder(folder, stem string) map[string]any {
 		if first == nil {
 			first = o
 		}
-		if pyTruthy(o["plot"]) {
+		if store.PyTruthy(o["plot"]) {
 			best = o
 			break
 		}
@@ -242,28 +244,28 @@ func parseNfoFolder(folder, stem string) map[string]any {
 	if out == nil {
 		out = first
 	}
-	if best != nil && first != nil && !sameNfo(best, first) {
+	if best != nil && first != nil && !SameNfo(best, first) {
 		if g, _ := out["genres"].([]string); len(g) == 0 {
 			if fg, ok := first["genres"].([]string); ok && len(fg) > 0 {
 				out["genres"] = fg
 			}
 		}
-		if !pyTruthy(out["premiered"]) && pyTruthy(first["premiered"]) {
+		if !store.PyTruthy(out["premiered"]) && store.PyTruthy(first["premiered"]) {
 			out["premiered"] = first["premiered"]
 		}
-		if !pyTruthy(out["year"]) && pyTruthy(first["year"]) {
+		if !store.PyTruthy(out["year"]) && store.PyTruthy(first["year"]) {
 			out["year"] = first["year"]
 		}
 	}
 	return out
 }
 
-func sameNfo(a, b map[string]any) bool {
+func SameNfo(a, b map[string]any) bool {
 	return a["file"] == b["file"]
 }
 
-// findPoster mirrors _find_poster(dirpath, files).
-func findPoster(dir string, files []string) string {
+// FindPoster mirrors _find_poster(dirpath, files).
+func FindPoster(dir string, files []string) string {
 	lower := make(map[string]string, len(files))
 	for _, f := range files {
 		lower[strings.ToLower(f)] = f
@@ -291,8 +293,8 @@ func findPoster(dir string, files []string) string {
 	return ""
 }
 
-// findArt mirrors _find_art(folder, keys): sorted directory listing.
-func findArt(folder string, keys []string) string {
+// FindArt mirrors _find_art(folder, keys): sorted directory listing.
+func FindArt(folder string, keys []string) string {
 	ents, err := os.ReadDir(folder)
 	if err != nil {
 		return ""
@@ -316,8 +318,8 @@ func findArt(folder string, keys []string) string {
 	return ""
 }
 
-// verLabel mirrors _ver_label(fn, w, h).
-func verLabel(fn string, w, h int) string {
+// VerLabel mirrors _ver_label(fn, w, h).
+func VerLabel(fn string, w, h int) string {
 	base := strings.TrimSuffix(filepath.Base(fn), filepath.Ext(fn))
 	base = strings.TrimSpace(parenRe.ReplaceAllString(base, ""))
 	if m := verRe.FindStringSubmatch(base); m != nil {
@@ -337,7 +339,7 @@ func verLabel(fn string, w, h int) string {
 	return "默认"
 }
 
-func hasVideoExt(name string) bool {
+func HasVideoExt(name string) bool {
 	ext := strings.ToLower(filepath.Ext(name))
 	for _, v := range videoExt {
 		if ext == v {

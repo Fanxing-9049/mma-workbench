@@ -2,6 +2,7 @@ package server
 
 import (
 	"io/fs"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
 	"path/filepath"
@@ -80,7 +81,7 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 					continue
 				}
 				names = append(names, e.Name())
-				if hasVideoExt(e.Name()) {
+				if nfopkg.HasVideoExt(e.Name()) {
 					vids = append(vids, e.Name())
 				}
 			}
@@ -95,8 +96,8 @@ func (s *Server) scanFolderLibrary(lib Library, limit int) map[string]any {
 				}
 				return strings.ToLower(vids[i]) < strings.ToLower(vids[j])
 			})
-			title, plot := nfoInfo(p, names)
-			poster := findPoster(p, names)
+			title, plot := nfopkg.NfoInfo(p, names)
+			poster := nfopkg.FindPoster(p, names)
 			var mt float64
 			if st, err := os.Stat(filepath.Join(p, vids[0])); err == nil {
 				mt = float64(st.ModTime().UnixNano()) / 1e9

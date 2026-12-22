@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"log"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
 	"path/filepath"
@@ -36,7 +37,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			continue
 		}
 		names = append(names, e.Name())
-		if hasVideoExt(e.Name()) {
+		if nfopkg.HasVideoExt(e.Name()) {
 			videos = append(videos, e.Name())
 		}
 	}
@@ -62,7 +63,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			}
 		}
 	}
-	nfo := nfoFull(metaDir)
+	nfo := nfopkg.NfoFull(metaDir)
 	nfoPath := findNfoFile(metaDir)
 	title := strings.TrimSpace(mapStr(nfo, "title"))
 	if title == "" {
@@ -81,8 +82,8 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		ov = strings.TrimSpace(mapStr(nfo, "outline"))
 	}
 	ov = store.CleanPlot(ov)
-	posterPath := findPoster(metaDir, metaNames)
-	backdropPath := findArt(metaDir, []string{"fanart", "backdrop", "thumb"})
+	posterPath := nfopkg.FindPoster(metaDir, metaNames)
+	backdropPath := nfopkg.FindArt(metaDir, []string{"fanart", "backdrop", "thumb"})
 	hasPoster := 0
 	if posterPath != "" {
 		hasPoster = 1
@@ -231,7 +232,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		}
 		if mid > 0 {
 			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,season_no=?,episode_no=?,is_primary=?,has_sub=?,strm_url=? where id=?`,
-				v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL, mid); e != nil {
+				v, hostPath, kind, sz, mt, container, nfopkg.VerLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL, mid); e != nil {
 				log.Printf("[catalog] update media_file %s: %v", hostPath, e)
 				continue
 			}
@@ -239,7 +240,7 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
 		} else {
 			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,season_no,episode_no,is_primary,has_sub,strm_url)
-				values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, verLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL).Scan(&mid); e != nil {
+				values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, nfopkg.VerLabel(v, 0, 0), epSeason, epNo, isPrimary, hasSub, strmURL).Scan(&mid); e != nil {
 				log.Printf("[catalog] insert media_file %s: %v", hostPath, e)
 				continue
 			}

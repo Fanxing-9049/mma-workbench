@@ -1,6 +1,7 @@
 package server
 
 import (
+	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"os"
 	"path/filepath"
@@ -81,14 +82,14 @@ func (s *Server) folderItemVersions(it *FolderItem) []map[string]any {
 	}
 	for _, e := range ents {
 		f := e.Name()
-		if !hasVideoExt(f) {
+		if !nfopkg.HasVideoExt(f) {
 			continue
 		}
 		hp := filepath.Join(folder, f)
 		if !store.FileExists(hp) {
 			continue
 		}
-		lab := verLabel(f, 0, 0)
+		lab := nfopkg.VerLabel(f, 0, 0)
 		kind := "local"
 		if strings.HasSuffix(strings.ToLower(f), ".strm") {
 			kind = "strm"
