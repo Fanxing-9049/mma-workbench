@@ -775,3 +775,12 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 53.1s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 73. 阶段 2：Items 查询解析与列表行 DTO 迁出（`emby.Filters/ParseListQuery/ListItem`、`scanner.DirHasNfoPoster`）
+
+- `internal/emby/list_query.go`：`Filters`（原 server `store.go` 的 `embyFilters` 常量表，server 改为别名 `embyFilters = emby.Filters`）、`ListQuery` + `ParseListQuery(q)`（lib/filter/q 去空白，未知 filter 回退 any，page 1..100000，size 1..60）、`ListItem(row, lib, folder, mdcID, mdcNumber, hasNfo, hasPosterFile)`。
+- `internal/scanner/scanutil.go` 新增 `DirHasNfoPoster(dir)`：任一 `.nfo` 与任一含 `poster` 的文件名（小写比较）。
+- server `emby_api.go` 的 `embyItems`：查询解析、目录 nfo/poster 探测、item map 组装三处替换为调用；SQL 与缓存键不变。
+- 测试：`emby/list_query_test.go`、`scanner/scanutil_test.go` 新增 `TestDirHasNfoPoster`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 57.7s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
