@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"mma/internal/emby"
 	nfopkg "mma/internal/nfo"
+	"mma/internal/scanner"
 	"mma/internal/store"
 	"net/url"
 	"os"
@@ -95,17 +97,8 @@ func (s *Server) embyOverview(force bool) map[string]any {
 // embyItems mirrors _emby_items(q): paged listing of Emby library items with 120s cache.
 
 func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
-	lib := strings.TrimSpace(q.Get("lib"))
-	f := q.Get("filter")
-	if f == "" {
-		f = "any"
-	}
-	if _, ok := embyFilters[f]; !ok {
-		f = "any"
-	}
-	term := strings.TrimSpace(q.Get("q"))
-	page := store.ParseClampedInt(q.Get("page"), 1, 1, 100000)
-	size := store.ParseClampedInt(q.Get("size"), 24, 1, 60)
+	lq := emby.ParseListQuery(q)
+	lib, f, term, page, size := lq.Lib, lq.Filter, lq.Term, lq.Page, lq.Size
 	if c := s.ensureCatalog(); c.usableNow() {
 		return 200, c.items(lib, f, term, page, size, allowed)
 	}
@@ -160,35 +153,14 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 	for _, r := range rows {
 		path := mapStr(r, "Path")
 		folder := pyDirname(s.embyHost(path))
-		hasNfo, hasPosterFile := false, false
-		if ents, err := os.ReadDir(folder); err == nil {
-			for _, e := range ents {
-				low := strings.ToLower(e.Name())
-				if strings.HasSuffix(low, ".nfo") {
-					hasNfo = true
-				}
-				if strings.Contains(low, "poster") {
-					hasPosterFile = true
-				}
-			}
-		}
+		hasNfo, hasPosterFile := scanner.DirHasNfoPoster(folder)
 		var mdcID any
 		mdcNumber := ""
 		if m := mp[filepath.Clean(folder)]; m != nil {
 			mdcID = m[0]
 			mdcNumber = store.PyStr(m[1])
 		}
-		img := mapStr(r, "Images")
-		overview := mapStr(r, "Overview")
-		items = append(items, map[string]any{
-			"id": mapStr(r, "Id"), "name": mapStr(r, "Name"), "path": path, "folder": folder,
-			"lib":          s.libOfPath(path, elibs),
-			"has_poster":   strings.Contains(img, "Primary"),
-			"has_overview": strings.TrimSpace(overview) != "",
-			"has_nfo":      hasNfo, "has_poster_file": hasPosterFile,
-			"mdc_id": mdcID, "mdc_number": mdcNumber,
-			"poster": "/api/emby/poster?id=" + mapStr(r, "Id"),
-		})
+		items = append(items, emby.ListItem(r, s.libOfPath(path, elibs), folder, mdcID, mdcNumber, hasNfo, hasPosterFile))
 	}
 	payload := store.JSONBytes(map[string]any{"total": total, "page": page, "size": size, "items": items, "sid": s.embyServerID()})
 	s.itemsC.Put(ck, payload)

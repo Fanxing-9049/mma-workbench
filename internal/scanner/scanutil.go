@@ -217,3 +217,22 @@ func WalkVideoDirs(root string, maxDepth int, stopped func() bool, onDir func(di
 	})
 	return seen, aborted
 }
+
+// DirHasNfoPoster reports whether dir directly contains any .nfo file and any
+// file whose lower-case name contains "poster".
+func DirHasNfoPoster(dir string) (hasNfo, hasPoster bool) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return false, false
+	}
+	for _, e := range ents {
+		low := strings.ToLower(e.Name())
+		if strings.HasSuffix(low, ".nfo") {
+			hasNfo = true
+		}
+		if strings.Contains(low, "poster") {
+			hasPoster = true
+		}
+	}
+	return hasNfo, hasPoster
+}

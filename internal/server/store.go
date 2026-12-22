@@ -42,13 +42,8 @@ var (
 		"no_meta":   "(metadata is null or metadata = '' or metadata = '{}')",
 		"error":     "(error_message is not null and error_message != '')",
 	}
-	missingKeys = []string{"invalid", "no_poster", "no_meta", "error"}
-	embyFilters = map[string]string{
-		"any":      "(Overview is null or Overview = '' or Images is null or Images = '' or Images not like '%Primary%')",
-		"overview": "(Overview is null or Overview = '')",
-		"poster":   "(Images is null or Images = '' or Images not like '%Primary%')",
-		"all":      "1=1",
-	}
+	missingKeys   = []string{"invalid", "no_poster", "no_meta", "error"}
+	embyFilters   = emby.Filters
 	videoExt      = []string{".strm", ".mp4", ".mkv", ".avi", ".wmv", ".mov", ".ts", ".m2ts", ".flv", ".rmvb"}
 	mdcOnlyRoutes = map[string]bool{
 		"/api/stats": true, "/api/tasks": true, "/api/ids": true, "/api/overview": true,

@@ -86,3 +86,18 @@ func TestWalkVideoDirs(t *testing.T) {
 		t.Fatal("stopped walk not aborted")
 	}
 }
+
+func TestDirHasNfoPoster(t *testing.T) {
+	dir := t.TempDir()
+	if nfo, poster := DirHasNfoPoster(dir); nfo || poster {
+		t.Fatalf("empty dir: %v %v", nfo, poster)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "tvshow.NFO"), []byte("x"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "Poster.jpg"), []byte("x"), 0o644)
+	if nfo, poster := DirHasNfoPoster(dir); !nfo || !poster {
+		t.Fatalf("filled dir: %v %v", nfo, poster)
+	}
+	if nfo, poster := DirHasNfoPoster(filepath.Join(dir, "missing")); nfo || poster {
+		t.Fatal("missing dir should return false")
+	}
+}
