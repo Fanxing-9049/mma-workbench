@@ -589,3 +589,10 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 18 个有测试的包全绿（server 57.1s，rbac 0.52s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 50. 阶段 2 收尾：admin HTTP 层迁出（`internal/admin`，`refactor/v2`）
+
+- 新增 `internal/admin`：`Handler` + `Deps{StateDB, CurrentUser, Audit, CatalogLibraryName, CatalogLibraryRefs, CatalogLibraryPublicIDByName}`，自带 JSON/body 小工具与 `firstAny`/`intVal`/`parseLimit`；`ServeAdmin` 路由 `/api/admin/{users,users/:id,users/:id/reset-pw,users/:id/libraries,roles,roles/:id/permissions,libraries,audit}`，用户 CRUD、角色权限、库授权、审计查询全部搬入（`admin_test.go` 走 httptest 全流程）。
+- server：`admin_users.go` 只剩 `adminHandler()`（懒初始化 + 闭包装配 `Deps`）与 `handleAdmin`；`admin_rbac.go` 保留 `firstAny`/`intVal`/`addStateColumn`（其他 handler 仍用）；`store.go` 新增 `admin *admin.Handler`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 19 个有测试的包全绿（server 49.7s，admin 1.37s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
