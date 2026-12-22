@@ -83,7 +83,7 @@ func (s *Server) webhookConfig() (enabled, allowPrivate bool, eps []webhookEndpo
 	// is handy for container deployments that manage config as a file. YAML
 	// endpoints are always active (unless their own enabled is false) and are
 	// independent of the admin UI's global toggle.
-	raw := s.cfgStore.load()
+	raw := s.cfgStore.Load()
 	switch yw := raw["webhooks"].(type) {
 	case []any:
 		eps = append(eps, parseYAMLWebhookList(yw)...)

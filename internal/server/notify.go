@@ -210,7 +210,7 @@ func (s *Server) handleNotifyImportEmby(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, 200, map[string]any{"ok": false, "error": "user.conf 里没有找到 TG_TOKEN / TG_CHAT_ID"})
 		return
 	}
-	err = s.cfgStore.update(func(d map[string]any) error {
+	err = s.cfgStore.Update(func(d map[string]any) error {
 		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}

@@ -107,7 +107,7 @@ func (s *Server) handleFeaturesPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v, present := req["mdc"]; present {
-		err := s.cfgStore.update(func(cfg map[string]any) error {
+		err := s.cfgStore.Update(func(cfg map[string]any) error {
 			feats := store.AsMap(cfg["features"])
 			if feats == nil {
 				feats = map[string]any{}

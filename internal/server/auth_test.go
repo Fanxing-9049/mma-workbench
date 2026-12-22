@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"mma/internal/config"
 	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
@@ -299,8 +300,8 @@ func TestConfigStoreYAML(t *testing.T) {
 	if err := os.WriteFile(p, []byte("server:\n  port: \"9212\"\nfeatures: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cs := &configStore{path: p}
-	if err := cs.update(func(d map[string]any) error {
+	cs := config.NewStore(p)
+	if err := cs.Update(func(d map[string]any) error {
 		d["libraries"] = []map[string]any{{"name": "A", "source": "folder", "path": "/av1/A"}}
 		return nil
 	}); err != nil {
@@ -313,7 +314,7 @@ func TestConfigStoreYAML(t *testing.T) {
 	if !strings.Contains(string(b), "libraries:") || !strings.Contains(string(b), "name: A") {
 		t.Fatalf("yaml not written: %s", b)
 	}
-	got := cs.load()
+	got := cs.Load()
 	if arr, ok := got["libraries"].([]any); !ok || len(arr) != 1 {
 		t.Fatalf("reload libraries = %#v", got["libraries"])
 	}

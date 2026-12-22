@@ -29,7 +29,7 @@ func setWebhookCfg(t *testing.T, s *Server, enabled, allowPrivate bool, eps []we
 	if allowPrivate {
 		ap = "1"
 	}
-	err := s.cfgStore.update(func(d map[string]any) error {
+	err := s.cfgStore.Update(func(d map[string]any) error {
 		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
@@ -369,7 +369,7 @@ func TestWebhookInbound(t *testing.T) {
 		t.Fatalf("disabled inbound = %d", code)
 	}
 	// Configure token.
-	if err := s.cfgStore.update(func(d map[string]any) error {
+	if err := s.cfgStore.Update(func(d map[string]any) error {
 		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
@@ -574,7 +574,7 @@ func TestWebhookLogFiltersAndRetry(t *testing.T) {
 func TestWebhookSilenceWindow(t *testing.T) {
 	s := newAuthServer(t, t.TempDir())
 	setSilence := func(v string) {
-		if err := s.cfgStore.update(func(d map[string]any) error {
+		if err := s.cfgStore.Update(func(d map[string]any) error {
 			sys := store.AsMap(d["system"])
 			if sys == nil {
 				sys = map[string]any{}
@@ -610,7 +610,7 @@ func TestWebhookSilenceWindow(t *testing.T) {
 
 func TestWebhookInboundTokenClear(t *testing.T) {
 	s := newAuthServer(t, t.TempDir())
-	if err := s.cfgStore.update(func(d map[string]any) error {
+	if err := s.cfgStore.Update(func(d map[string]any) error {
 		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}

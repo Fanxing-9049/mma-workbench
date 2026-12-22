@@ -11,7 +11,7 @@ import (
 
 // sysCfgSnapshot returns the persisted "system" section of mma.yaml.
 func (s *Server) sysCfgSnapshot() map[string]any {
-	d := s.cfgStore.load()
+	d := s.cfgStore.Load()
 	m := store.AsMap(d["system"])
 	if m == nil {
 		return map[string]any{}
@@ -167,7 +167,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	changedKeys := []string{}
-	err := s.cfgStore.update(func(d map[string]any) error {
+	err := s.cfgStore.Update(func(d map[string]any) error {
 		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}

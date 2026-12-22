@@ -10,6 +10,7 @@ import (
 	"mma/internal/auth"
 	"mma/internal/store"
 
+	"mma/internal/config"
 	_ "modernc.org/sqlite"
 )
 
@@ -59,7 +60,7 @@ type Features struct {
 // Server holds all state and implements the HTTP API.
 type Server struct {
 	cfg      Config
-	cfgStore *configStore
+	cfgStore *config.Store
 	prog     *progressStore
 
 	gap gapStore
@@ -179,7 +180,7 @@ func New(cfg Config) *Server {
 	setupLogging()
 	s := &Server{
 		cfg:          cfg,
-		cfgStore:     &configStore{path: cfg.ConfigFile},
+		cfgStore:     config.NewStore(cfg.ConfigFile),
 		prog:         &progressStore{path: cfg.ProgressFile},
 		feat:         Features{Source: "auto", Detected: map[string]bool{}},
 		dbs:          map[string]*sql.DB{},

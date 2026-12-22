@@ -1,13 +1,14 @@
 package server
 
 import (
+	"mma/internal/config"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
 func TestAllowedMediaFileRejectsEmptyRoot(t *testing.T) {
-	s := &Server{cfg: Config{}, cfgStore: &configStore{}}
+	s := &Server{cfg: Config{}, cfgStore: config.NewStore("")}
 	// With no configured roots, the old code resolved "" to the process cwd
 	// (and an empty root to "/"), allowing arbitrary local files.
 	if s.allowedMediaFile("/etc/passwd") {
@@ -28,7 +29,7 @@ func TestAllowedMediaFileUsesConfiguredRoot(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{cfg: Config{EmbyMediaHost: root}, cfgStore: &configStore{}}
+	s := &Server{cfg: Config{EmbyMediaHost: root}, cfgStore: config.NewStore("")}
 	if !s.allowedMediaFile(inside) {
 		t.Fatal("file under configured root should be allowed")
 	}

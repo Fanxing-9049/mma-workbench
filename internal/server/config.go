@@ -1,16 +1,12 @@
 package server
 
 import (
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
-	"gopkg.in/yaml.v3"
 	"mma/internal/config"
 	"mma/internal/store"
 )
@@ -215,115 +211,6 @@ func configToServer(f config.File, cfgPath, appDir string) Config {
 		cfg.EmbyMediaHost = "/media/115/"
 	}
 	return cfg
-}
-
-// ---- config file (mma_config.json) ----
-
-// configStore guards read-modify-write of mma_config.json.
-type configStore struct {
-	mu   sync.Mutex
-	path string
-}
-
-func (c *configStore) load() map[string]any {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.loadLocked()
-}
-
-func (c *configStore) loadLocked() map[string]any {
-	b, err := os.ReadFile(c.path)
-	if err != nil {
-		return map[string]any{}
-	}
-	var d map[string]any
-	if strings.EqualFold(filepath.Ext(c.path), ".json") {
-		if err := json.Unmarshal(b, &d); err != nil || d == nil {
-			return map[string]any{}
-		}
-		return d
-	}
-	if err := yaml.Unmarshal(b, &d); err != nil || d == nil {
-		if err := json.Unmarshal(b, &d); err != nil || d == nil {
-			return map[string]any{}
-		}
-	}
-	return d
-}
-
-func (c *configStore) save(d map[string]any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.saveLocked(d)
-}
-
-func (c *configStore) saveLocked(d map[string]any) error {
-	var (
-		b    []byte
-		mode = os.FileMode(0o600)
-		err  error
-	)
-	if strings.EqualFold(filepath.Ext(c.path), ".json") {
-		var buf strings.Builder
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err = enc.Encode(d); err != nil {
-			return err
-		}
-		b = []byte(buf.String())
-		mode = 0o644
-	} else {
-		if b, err = yaml.Marshal(d); err != nil {
-			return err
-		}
-	}
-	return atomicWriteFile(c.path, b, mode)
-}
-
-func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	tmp, err := os.CreateTemp(dir, ".mma-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		return fmt.Errorf("atomic rename %s: %w", path, err)
-	}
-	return nil
-}
-
-// update applies fn to the config map under the lock and saves the result.
-func (c *configStore) update(fn func(d map[string]any) error) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	d := c.loadLocked()
-	if err := fn(d); err != nil {
-		return err
-	}
-	return c.saveLocked(d)
 }
 
 // ---- Python-like helpers for untyped JSON maps ----

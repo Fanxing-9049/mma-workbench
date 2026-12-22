@@ -97,7 +97,7 @@ func (s *Server) handleCatalogWatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setCatalogWatchSetting(enabled bool) error {
-	return s.cfgStore.update(func(d map[string]any) error {
+	return s.cfgStore.Update(func(d map[string]any) error {
 		cat := store.AsMap(d["catalog"])
 		if cat == nil {
 			cat = map[string]any{}

@@ -27,7 +27,7 @@ func (s *Server) mdcDetect() map[string]bool {
 
 // resolveFeatures applies the precedence env MMA_MDC > config features.mdc > auto detection.
 func (s *Server) resolveFeatures() map[string]any {
-	cfg := s.cfgStore.load()
+	cfg := s.cfgStore.Load()
 	env := strings.ToLower(strings.TrimSpace(os.Getenv("MMA_MDC")))
 	det := s.mdcDetect()
 	var val *bool
@@ -110,7 +110,7 @@ func (s *Server) featuresInfo() map[string]any {
 	if c := s.ensureCatalog(); c != nil {
 		watchEnabled = c.watchRunning()
 	}
-	cfg := s.cfgStore.load()
+	cfg := s.cfgStore.Load()
 	return map[string]any{
 		"lib_card_fields": store.PyStr(cfg["lib_card_fields"]),
 		"version":         s.cfg.Version, "mdc": f.Mdc, "mdc_source": f.Source,

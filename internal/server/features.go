@@ -142,7 +142,7 @@ func (s *Server) cleanLib(x any) (Library, bool) {
 }
 
 func (s *Server) getLibraries() []Library {
-	cfg := s.cfgStore.load()
+	cfg := s.cfgStore.Load()
 	if raw, ok := cfg["libraries"]; ok && raw != nil {
 		if arr, isList := raw.([]any); isList {
 			out := []Library{}
@@ -189,7 +189,7 @@ func (s *Server) getLibraries() []Library {
 }
 
 func (s *Server) saveLibraries(libs []Library) bool {
-	err := s.cfgStore.update(func(d map[string]any) error {
+	err := s.cfgStore.Update(func(d map[string]any) error {
 		delete(d, "emby")
 		delete(d, "home")
 		d["libraries"] = libs
