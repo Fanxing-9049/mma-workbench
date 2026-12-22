@@ -669,3 +669,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 25 个有测试的包全绿（server 53.7s，catalog 1.2s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 60. 阶段 2：CDN 直链解析迁出（`internal/proxy`）
+
+- 新增 `internal/proxy`：`DirectUAOK(ua)`、`Cache` 接口、`Deps{Fetch, Cache, UserAgent}`、`Service.LocationCtx`/`LocationCachedCtx`（pickcode 作 key、force 刷新、302/301/303/307/308 取 Location、纯 HTTP 不跟随跳转）。
+- server：`proxy.go` 的 `directUAOK` 委托；`proxySvc()` 把 `s.fetchCtx`（rawClient）与 `&s.cdnC` 注入；`strm302Location*` 四个方法变一行委托；`cdnOpen`/`mediaTargetAllowed`/`handleEmbyMedia` 仍留 server。
+- `proxy_test.go`：UA 白名单、pickcode 缓存命中/强制刷新、UA 头传递、非法 URL。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 26 个有测试的包全绿（server 49.3s，proxy 0.004s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
