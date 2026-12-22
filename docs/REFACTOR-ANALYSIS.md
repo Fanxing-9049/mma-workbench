@@ -543,3 +543,10 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 44. 阶段 2 收尾：webhook 投递引擎迁出（`internal/webhook/deliver.go`，`refactor/v2`）
+
+- `internal/webhook` 新增 `Service`：`Deps{Config, AllowPrivate, Client, Record}`；持有投递队列（512）、并发信号量（8）、停止通道、60s 去重表；方法 `Deliver`/`Post`/`Close`，内部 `loop`/`deliverWithRetry`/`record`；HMAC 签名、私有地址校验、重试退避全部迁入。
+- server：`store.go` 删除 `webhookOnce/webhookQ/whSem/whStop/whDedupe`，新增 `wh *webhook.Service` 并在 `New` 里装配 `Deps`；`webhook_deliver.go` 只留 `emit`（环形缓存 + SSE + 调 `s.wh.Deliver`）、`webhookSilenceSec`/`webhookRingSuppressed`、`webhookRecord`（落 `webhook_delivery` 表）与 `webhookPost` 薄包装；`Close()` 改调 `s.wh.Close()`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿（server 87.2s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
