@@ -767,3 +767,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 73.3s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 72. 阶段 2：预启动分段计算迁出（`emby.PrestartSegment`）
+
+- 新增 `internal/emby/prestart.go`：`PrestartSegment(startTicks int64, runtimeTicks any) int`——startTicks 为负夹 0；RunTimeTicks（int64/float64）>0 且起点越过片尾时夹到 `total-0.05s`；最后取 `HLSSegIndex` 并下限 0。
+- server `emby_playback.go` 的 `embyPlaybackInfo`：`startSec` 夹取 + `hlsSegIndex` 约 15 行替换为一次 `emby.PrestartSegment(startTicks, src["RunTimeTicks"])`，随后 `s.hlsPrestart` 调用不变。
+- 测试：`emby/prestart_test.go`（零点/负值、片中位置、越过片尾 int64/float64、未知类型）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 53.1s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
