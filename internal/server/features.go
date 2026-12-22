@@ -25,6 +25,9 @@ func (s *Server) hostPathRoot(p string) (string, string, bool) {
 
 func (s *Server) embyHost(p string) string { return s.libService().EmbyHost(p) }
 
+// containerPath maps a host path back to its container/display prefix (e.g. /av1/...).
+func (s *Server) containerPath(p string) string { return s.libService().ContainerPath(p) }
+
 func (s *Server) resolveHostPath(p string) string { return s.libService().ResolveHostPath(p) }
 
 // ---- libraries ----

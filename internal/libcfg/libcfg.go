@@ -41,6 +41,38 @@ func (s *Service) HostPath(p string) string {
 	return h
 }
 
+// ContainerPath maps a host path back to the matching container/display prefix.
+// It is the inverse of HostPath and returns "" when no path_map entry matches.
+func (s *Service) ContainerPath(host string) string {
+	hp := strings.TrimSpace(strings.ReplaceAll(host, "\\", "/"))
+	if hp == "" {
+		return ""
+	}
+	bestC, bestH := "", ""
+	for _, m := range s.cfg().PathMap {
+		if strings.TrimSpace(m.Host) == "" || m.Container == "" {
+			continue
+		}
+		h := m.Host
+		if !strings.HasSuffix(h, "/") {
+			h += "/"
+		}
+		if !strings.HasPrefix(hp, h) {
+			continue
+		}
+		if len(h) > len(bestH) {
+			bestH, bestC = h, m.Container
+		}
+	}
+	if bestC == "" {
+		return ""
+	}
+	if !strings.HasSuffix(bestC, "/") {
+		bestC += "/"
+	}
+	return bestC + strings.TrimPrefix(hp, bestH)
+}
+
 // hostPathRoot returns the mapped host path and the matched host root prefix.
 func (s *Service) HostPathRoot(p string) (string, string, bool) {
 	if p == "" {

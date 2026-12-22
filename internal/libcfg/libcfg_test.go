@@ -109,3 +109,15 @@ func TestBuildItemsWhere(t *testing.T) {
 		t.Fatalf("no libs where=%q args=%v bad=%v", w, args, bad)
 	}
 }
+
+func TestContainerPath(t *testing.T) {
+	s := NewService(func() config.Config {
+		return config.Config{PathMap: []config.PathMapEntry{{Container: "/av1/", Host: "/vol1/1000/媒体库/115/"}}}
+	}, nil)
+	if got := s.ContainerPath("/vol1/1000/媒体库/115/R+18/JAV/A/x.mp4"); got != "/av1/R+18/JAV/A/x.mp4" {
+		t.Fatalf("ContainerPath = %q", got)
+	}
+	if got := s.ContainerPath("/other/x.mp4"); got != "" {
+		t.Fatalf("ContainerPath unmatched = %q", got)
+	}
+}

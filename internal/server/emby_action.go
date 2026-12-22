@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
@@ -117,24 +118,103 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 		}
 		return 200, map[string]any{"ok": true, "changed": changed, "nfo": nfo["file"], "empty_plot": plot == ""}
 
+	case "mdc_add":
+		if !s.mdcEnabled() {
+			return 400, map[string]any{"error": "MDCNG 未启用"}
+		}
+		it := s.catItemByPublic(iid)
+		if it == nil {
+			return 404, map[string]any{"error": "item not found"}
+		}
+		elig, info, linked := s.mdcItemState(it)
+		if !elig {
+			return 400, map[string]any{"error": "非 MDC 库"}
+		}
+		if linked {
+			return 409, map[string]any{"error": fmt.Sprintf("已关联 MDC 任务 #%d，请使用重刮", info.ID), "mdc_id": info.ID}
+		}
+		itemID := mapInt64Must(it, "id")
+		files := s.catQueryMaps(`select host_path from media_file where item_id=? order by is_primary desc, id`, itemID)
+		paths := []string{}
+		seen := map[string]bool{}
+		for _, f := range files {
+			mp := s.containerPath(mapStr(f, "host_path"))
+			if mp == "" || seen[mp] {
+				continue
+			}
+			seen[mp] = true
+			paths = append(paths, mp)
+		}
+		if len(paths) == 0 {
+			return 400, map[string]any{"error": "没有可提交的媒体文件"}
+		}
+		payload := map[string]any{
+			"pathes": paths, "target_folder": "", "link_mode": 3,
+			"delete_empty_parent_after_move": false, "job_mode": "scrape",
+			"metadata_dir_mode": "in_place",
+			"skip_options": map[string]any{
+				"skip_existing_nfo": false, "verify_local_metadata_before_skip": false,
+			},
+		}
+		code, text := s.mdcRequest("/api/manual-jobs", payload, "POST")
+		if code < 200 || code >= 300 {
+			return 502, map[string]any{"error": "MDCNG 创建任务失败", "code": code, "body": truncateRunes(text, 300)}
+		}
+		jobID := int64(0)
+		var resp map[string]any
+		if json.Unmarshal([]byte(text), &resp) == nil {
+			for _, k := range []string{"job_id", "id"} {
+				if v := numInt64(resp[k]); v > 0 {
+					jobID = v
+					break
+				}
+			}
+		}
+		if jobID == 0 {
+			if c2, t2 := s.mdcRequest("/api/manual-jobs?limit=1", nil, "GET"); c2 >= 200 && c2 < 300 {
+				var lr struct {
+					Data []map[string]any `json:"data"`
+				}
+				if json.Unmarshal([]byte(t2), &lr) == nil {
+					for _, row := range lr.Data {
+						if v := numInt64(row["id"]); v > jobID {
+							jobID = v
+						}
+					}
+				}
+			}
+		}
+		s.invalidateMdcDirs()
+		s.refreshMdcItemIndex()
+		return 200, map[string]any{"ok": true, "job_id": jobID, "paths": paths}
+
 	case "mdc_restart":
 		if !s.mdcEnabled() {
 			return 400, map[string]any{"error": "MDCNG 未启用"}
 		}
-		db, err := s.embyDB()
-		if err != nil {
-			return 500, map[string]any{"error": err.Error()}
+		var tid int64
+		folder := ""
+		if db, err := s.embyDB(); err == nil {
+			if rows, err := queryMaps(db, "select Path from MediaItems where Id = ?", iid); err == nil && len(rows) > 0 && mapStr(rows[0], "Path") != "" {
+				folder = pyDirname(s.embyHost(mapStr(rows[0], "Path")))
+			}
 		}
-		rows, err := queryMaps(db, "select Path from MediaItems where Id = ?", iid)
-		if err != nil || len(rows) == 0 || mapStr(rows[0], "Path") == "" {
-			return 404, map[string]any{"error": "item not found"}
+		if folder != "" {
+			if m := s.mdcDirMap()[filepath.Clean(folder)]; m != nil {
+				tid = numInt64(m[0])
+			}
 		}
-		folder := pyDirname(s.embyHost(mapStr(rows[0], "Path")))
-		m := s.mdcDirMap()[filepath.Clean(folder)]
-		if m == nil {
-			return 404, map[string]any{"error": "没有匹配到 MDC 任务"}
+		if tid == 0 {
+			it := s.catItemByPublic(iid)
+			if it == nil {
+				return 404, map[string]any{"error": "item not found"}
+			}
+			_, info, linked := s.mdcItemState(it)
+			if !linked {
+				return 404, map[string]any{"error": "没有匹配到 MDC 任务"}
+			}
+			tid = info.ID
 		}
-		tid := numInt64(m[0])
 		if mdb, err := s.mdcDB(); err == nil {
 			if r2, err := queryMaps(mdb, "select source_path from task where id = ?", tid); err == nil && len(r2) > 0 {
 				src := s.hostPath(mapStr(r2[0], "source_path"))
