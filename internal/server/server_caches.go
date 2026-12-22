@@ -194,3 +194,28 @@ func (c *folderStrmCache) Allowed(u string, build func() map[string]bool) bool {
 	}
 	return c.set[u]
 }
+
+// diskCache caches per-mount disk usage (15s TTL, 3s when a mount errored).
+type diskCache struct {
+	mu  sync.Mutex
+	v   []map[string]any
+	at  time.Time
+	ttl time.Duration
+}
+
+// Get returns the cached disk list when fresh.
+func (c *diskCache) Get() ([]map[string]any, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.v != nil && time.Since(c.at) < c.ttl {
+		return c.v, true
+	}
+	return nil, false
+}
+
+// Set stores a fresh disk list with its TTL.
+func (c *diskCache) Set(v []map[string]any, ttl time.Duration) {
+	c.mu.Lock()
+	c.v, c.at, c.ttl = v, time.Now(), ttl
+	c.mu.Unlock()
+}

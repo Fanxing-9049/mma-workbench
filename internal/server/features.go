@@ -495,13 +495,9 @@ func (s *Server) pathMapJSON() []map[string]any {
 // (an unresponsive fuse mount such as a hung cloud drive must not stall
 // /api/config) and the whole result is cached for 15s (3s if any disk errored).
 func (s *Server) disksInfo() []map[string]any {
-	s.diskMu.Lock()
-	if s.diskCache != nil && time.Since(s.diskAt) < s.diskTTL {
-		out := s.diskCache
-		s.diskMu.Unlock()
+	if out, ok := s.diskC.Get(); ok {
 		return out
 	}
-	s.diskMu.Unlock()
 	type usage struct {
 		total, used, free uint64
 		err               error
@@ -530,15 +526,11 @@ func (s *Server) disksInfo() []map[string]any {
 		}
 		out = append(out, map[string]any{"name": d.Name, "path": d.Host, "total": u.total, "used": u.used, "free": u.free})
 	}
-	s.diskMu.Lock()
-	s.diskCache = out
-	s.diskAt = time.Now()
+	ttl := 15 * time.Second
 	if hadErr {
-		s.diskTTL = 3 * time.Second
-	} else {
-		s.diskTTL = 15 * time.Second
+		ttl = 3 * time.Second
 	}
-	s.diskMu.Unlock()
+	s.diskC.Set(out, ttl)
 	return out
 }
 
