@@ -637,3 +637,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 23 个有测试的包全绿（server 71.1s，home 0.011s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 56. 阶段 2：Emby DTO 纯逻辑迁出（`internal/emby/dto.go`）
+
+- 新增 `internal/emby/dto.go`：`SeriesKeyOf`/`SeriesNameOf`/`SeasonNo`/`SeasonName`/`SeriesGroup{Key,Rows}`/`GroupSeries`/`Date`/`DateCreated`/`Page`/`TypesUnsupported`/`SortEpisodes`（依赖 `catalog.MapStr/MapInt64Must/SeriesKeyForItem/SeriesTitle`）。
+- server：`emby_dto.go` 的 `embySeriesGroup` 改为 `emby.SeriesGroup` 别名，`embyDate`/`embyDateCreated`/`embyPage`/`embyTypesUnsupported` 变一行委托；`emby_series.go` 的 `embySortEpisodes` 委托；6 处 `embySeriesGroup{rows:` 与 `g.rows`/`grp.rows` 改为导出字段 `Rows`。
+- `emby/dto_test.go` 覆盖日期/分页/类型过滤/排序/分组；Date 断言按本地时区（CST）比较。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 23 个有测试的包全绿（server 50.8s，emby 0.005s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
