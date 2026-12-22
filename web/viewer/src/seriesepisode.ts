@@ -1,7 +1,7 @@
 // @ts-nocheck
 import { $, esc, fmtBytes } from "../../shared/src/index";
 import {
-  seriesSeasonLabel, seriesBaseName, seriesThumb, seriesPct, seriesEpisodeCard,
+  seriesSeasonLabel, seriesBaseName, seriesThumb, seriesPct, seriesEpisodeCard, seriesRail, bindSeriesRails,
 } from "./serieshelpers";
 import { seriesBindNav } from "./seriesnav";
 import { mountHero } from "./detailmedia";
@@ -52,10 +52,11 @@ export function renderSeriesEpisode(d, groups, r, shots, rerender){
       </div>
       <div class="se-section">
         <h2>更多来自：${esc(seasonName)} <small>${g.versions.length} 集</small></h2>
-        <div class="se-row">${more}</div>
+        ${seriesRail(more)}
       </div>
     </div>
   </div>`;
   seriesBindNav(d, c, r, rerender);
+  bindSeriesRails(c);
   mountHero(c.querySelector("#seHero"), d, shots, hero);
 }

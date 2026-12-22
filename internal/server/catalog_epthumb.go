@@ -42,6 +42,9 @@ func (s *Server) catalogFileThumbFile(pub string, fid int64) string {
 	if hp == "" || !store.FileExists(hp) {
 		return ""
 	}
+	if lt := localEpisodeThumb(hp); lt != "" {
+		return lt
+	}
 	input := hp
 	isStrm := strings.HasSuffix(strings.ToLower(hp), ".strm")
 	if isStrm {
@@ -102,4 +105,44 @@ func (s *Server) handleCatalogEpThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeText(w, 404, "not found")
+}
+
+// localEpisodeThumb finds a scraped per-episode image next to the media file:
+// "<stem>-thumb.jpg" (Emby/Kodi convention), "<stem>.jpg", or "<stem>-poster.jpg".
+func localEpisodeThumb(hostPath string) string {
+	dir := filepath.Dir(hostPath)
+	base := filepath.Base(hostPath)
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	exts := []string{".jpg", ".jpeg", ".png", ".webp"}
+	for _, suf := range []string{"-thumb", "", "-poster", "-still"} {
+		for _, ext := range exts {
+			p := filepath.Join(dir, stem+suf+ext)
+			if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Size() > 0 {
+				return p
+			}
+		}
+	}
+	// Case-insensitive fallback scan of the directory.
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	low := strings.ToLower(stem)
+	for _, suf := range []string{"-thumb", "", "-poster", "-still"} {
+		for _, ext := range exts {
+			want := low + suf + ext
+			for _, e := range ents {
+				if e.IsDir() {
+					continue
+				}
+				if strings.ToLower(e.Name()) == want {
+					p := filepath.Join(dir, e.Name())
+					if st, err := os.Stat(p); err == nil && st.Size() > 0 {
+						return p
+					}
+				}
+			}
+		}
+	}
+	return ""
 }

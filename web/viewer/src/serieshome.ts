@@ -2,7 +2,7 @@
 import { $, esc } from "../../shared/src/index";
 import {
   seriesSeasonLabel, seriesBaseName, seriesThumb, seriesSeasonRoute,
-  seriesEpisodeRoute, seriesPct, seriesEpisodeCard,
+  seriesEpisodeRoute, seriesPct, seriesEpisodeCard, seriesRail, bindSeriesRails,
 } from "./serieshelpers";
 import { seriesBindActions } from "./seriesactions";
 import { seriesBindNav } from "./seriesnav";
@@ -55,21 +55,22 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
       ${curHtml}
       <div class="se-section">
         <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + " 集未看" : "共 " + vs.length + " 集"}</small></h2>
-        <div class="se-row">${row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>'}</div>
+        ${seriesRail(row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>')}
       </div>
       ${shotGalleryHtml(shots) ? `<div class="se-section"><h2>剧照 <small>${shots.length} 张</small></h2>${shotGalleryHtml(shots)}</div>` : ""}
       <div class="se-section">
         <h2>全部剧季 <small>共 ${groups.length} 季</small></h2>
-        <div class="se-row">${groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">
+        ${seriesRail(groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">
           <div class="se-season-img"><img src="${esc(d.poster || "")}" alt="" loading="lazy"><span class="se-badge">${g.versions.length}</span></div>
           <div class="se-season-title">${esc(seriesSeasonLabel(g.season))}</div>
           <div class="se-season-sub">${g.versions.length} 集</div>
-        </button>`).join("")}</div>
+        </button>`).join(""))}
       </div>
     </div>
   </div>`;
   seriesBindActions(d, c, rerender);
   seriesBindNav(d, c, r, rerender);
+  bindSeriesRails(c);
   mountHero(c.querySelector("#seHero"), d, shots, hero);
   adaptPoster(c.querySelector(".se-poster"));
   bindShotLightbox(c);

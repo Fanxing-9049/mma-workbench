@@ -53,3 +53,30 @@ export function seriesEpisodeCard(d, v, cur){
     <div class="se-card-sub">${esc(v.label || seriesBaseName(v.file))}${(!v.played && pct > 0) ? " · " + pct + "%" : ""}</div>
   </div>`;
 }
+
+// 横向剧集轨道（与首页轮播同样的左右箭头）
+export function seriesRail(inner, extra){
+  return `<div class="rwrap se-rwrap"><button class="rarrow prev" type="button" data-srail="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack se-row ${extra || ""}">${inner}</div></div><button class="rarrow next" type="button" data-srail="next" aria-label="往后">›</button></div>`;
+}
+export function bindSeriesRails(root){
+  if (!root) return;
+  root.querySelectorAll(".se-rwrap").forEach(w => {
+    const view = w.querySelector(".rview"), prev = w.querySelector(".rarrow.prev"), next = w.querySelector(".rarrow.next");
+    if (!view || !prev || !next) return;
+    const update = () => {
+      const max = Math.max(0, view.scrollWidth - view.clientWidth);
+      prev.disabled = view.scrollLeft <= 2;
+      next.disabled = view.scrollLeft >= max - 2;
+    };
+    const nudge = d => {
+      const max = Math.max(0, view.scrollWidth - view.clientWidth);
+      const step = Math.max(260, view.clientWidth - 120);
+      view.scrollLeft = Math.max(0, Math.min(max, view.scrollLeft + d * step));
+      update();
+    };
+    prev.onclick = () => nudge(-1);
+    next.onclick = () => nudge(1);
+    view.addEventListener("scroll", update, { passive: true });
+    requestAnimationFrame(update);
+  });
+}
