@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/emby"
 	"net/http"
 	"strings"
 )
@@ -68,24 +69,20 @@ func (s *Server) embyUsersRoute(w http.ResponseWriter, r *http.Request, rest str
 func (s *Server) embyViews(w http.ResponseWriter, r *http.Request) {
 	c := s.catUsable()
 	libs := s.filteredLibraries(r)
-	out := []map[string]any{}
+	rows := make([]emby.LibView, 0, len(libs))
 	for _, l := range libs {
 		pid := ""
 		if c != nil {
-			if rows := c.queryMaps("select public_id from library where name=? limit 1", l.Name); len(rows) > 0 {
-				pid = mapStr(rows[0], "public_id")
+			if rs := c.queryMaps("select public_id from library where name=? limit 1", l.Name); len(rs) > 0 {
+				pid = mapStr(rs[0], "public_id")
 			}
 		}
 		if pid == "" {
 			pid = embyLibID(l.Name)
 		}
-		out = append(out, map[string]any{
-			"Name": l.Name, "Id": "lib_" + pid, "Guid": "",
-			"Type": "CollectionFolder", "CollectionType": s.embyLibCollectionType(l.Name),
-			"ServerId": s.embyCompatServerID(), "ImageTags": map[string]any{}, "BackdropImageTags": []string{},
-		})
+		rows = append(rows, emby.LibView{Name: l.Name, PublicID: pid, CollectionType: s.embyLibCollectionType(l.Name)})
 	}
-	writeJSON(w, 200, map[string]any{"Items": out, "TotalRecordCount": len(out), "StartIndex": 0, "HasMore": false})
+	writeJSON(w, 200, emby.LibViews(rows, s.embyCompatServerID()))
 }
 
 // embyLibCollectionType resolves a library's CollectionType ("tvshows"/"movies"/"").
@@ -100,23 +97,13 @@ func (s *Server) embyLibCollectionType(name string) string {
 		}
 		return "movies"
 	}
-	m := map[string]string{}
 	rows := s.catQueryMaps(`select l.name as name,
 		coalesce(sum(case when coalesce(m.ec,0)>0 then 1 else 0 end),0) as sc,
 		coalesce(sum(case when coalesce(m.ec,0)=0 then 1 else 0 end),0) as mc
 		from item i join library l on l.id=i.library_id
 		left join (select item_id, sum(case when episode_no>0 then 1 else 0 end) as ec from media_file group by item_id) m on m.item_id=i.id
 		where i.deleted_at=0 and l.enabled=1 group by l.name`)
-	for _, row := range rows {
-		sc, mc := mapInt64Must(row, "sc"), mapInt64Must(row, "mc")
-		t := "movies"
-		if sc > 0 && mc == 0 {
-			t = "tvshows"
-		} else if sc > 0 && mc > 0 {
-			t = ""
-		}
-		m[mapStr(row, "name")] = t
-	}
+	m := emby.LibCollectionTypes(rows)
 	s.embyCache.SetLibTypes(m)
 	if t, ok := m[name]; ok {
 		return t

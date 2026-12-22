@@ -848,3 +848,11 @@ web/
 - 测试：`access/paths_test.go`（空行、首条优先、legacy 去重、URL 集合、回填计划与跳过数）。
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 94.9s）。
 - 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
+
+## 82. 阶段 2：Views 载荷与库类型分类迁出（`emby.LibViews/LibCollectionTypes`）
+
+- 新增 `internal/emby/views.go`：`LibView{Name,PublicID,CollectionType}` 与 `LibViews(libs, serverID)`（CollectionFolder、ImageTags/BackdropImageTags 空、Items/TotalRecordCount/StartIndex/HasMore 包装）；`LibCollectionTypes(rows)`（按 sc/mc 分类：仅剧集 tvshows、仅电影 movies、混合空串）。
+- server `emby_views.go`：`embyViews` 仅解析库列表与 PublicID/CollectionType 后调 `emby.LibViews`；`embyLibCollectionType` 的 SQL 与 5 分钟缓存不动，分类循环改调 `emby.LibCollectionTypes`。
+- 测试：`emby/views_test.go`（Views 字段与空列表、四类库分类）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 93.9s）。
+- 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
