@@ -908,3 +908,13 @@ web/
 - 测试：`TestGapBatchTMDBSkipsMDC`（批量调用 TMDB mock，验证 filled 与 overview 落库）。
 - 验证：`go vet`、全量 `go test ./...` 全绿（server 79.8s）；部署 9216 实测 `国漫 / 缺简介` 批量 2 条，斗破苍穹 Season 2/3 各补全 8 项。
 - 运行影响：本地未推送；线上 9216 已运行该构建。
+
+
+## 88. 合并李慕婉交付：mdc_add 后清缺项缓存 + MDC 索引首次构建等待（本地未推送）
+
+- 来源：worktree `/vol1/hermes/releases/mma-v2-fix-mdc-cache`，分支 `fix/mdc-gap-cache`，commit `8b1b4ff`（基于 `3bb7de0`），已 fast-forward 合入 `refactor/v2`。
+- `server_caches.go`：`mdcItemCache` 新增 `cond`，首次构建进行中时并发 `Get` 等待构建完成并共享结果，不再返回空索引；`Set` 广播唤醒；新增 `TestMdcItemCacheWaitsForInitialBuild`。
+- `mdc_item.go`：`mdcItemIndexTTL` 由 60s 调整为 5 分钟（stale-while-revalidate，减少重复构建）。
+- `emby_action.go`：`mdc_add` 成功后调用 `s.gapCacheClear()`，避免查缺补漏工作台继续显示旧关联状态。
+- 验证：目标测试、`go vet`、全量 `go test ./...` 全绿（server 73.8s）；构建部署 9216，`/healthz` ok。
+- 运行影响：本地未推送；线上 9216 已运行 `8b1b4ff`。
