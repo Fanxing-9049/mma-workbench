@@ -170,3 +170,50 @@ func DirHasVideo(dir string) bool {
 	}
 	return false
 }
+
+// WalkVideoDirs walks root and reports every directory that directly holds a
+// video file, descending at most maxDepth levels below root. Hidden and
+// extra directories (Trailers, extras, ...) are skipped. onDir receives the
+// absolute directory path, its slash-separated path relative to root ("." for
+// root itself) and its modification time. seen holds every reported rel path.
+// aborted is true when stopped() asked to stop mid-walk.
+func WalkVideoDirs(root string, maxDepth int, stopped func() bool, onDir func(dirpath, rel string, modTime int64)) (seen map[string]bool, aborted bool) {
+	seen = map[string]bool{}
+	baseDepth := strings.Count(filepath.ToSlash(root), "/")
+	filepath.Walk(root, func(dirpath string, info os.FileInfo, err error) error {
+		if stopped != nil && stopped() {
+			aborted = true
+			return filepath.SkipAll
+		}
+		if err != nil || info == nil || !info.IsDir() {
+			return nil
+		}
+		if dirpath != root {
+			base := filepath.Base(dirpath)
+			if strings.HasPrefix(base, ".") || IsExtraDir(base) {
+				return filepath.SkipDir
+			}
+		}
+		depth := strings.Count(filepath.ToSlash(dirpath), "/") - baseDepth
+		if depth > maxDepth {
+			return filepath.SkipDir
+		}
+		if !DirHasVideo(dirpath) {
+			return nil
+		}
+		rel, rerr := filepath.Rel(root, dirpath)
+		if rerr != nil {
+			return nil
+		}
+		if rel == "" {
+			rel = "."
+		}
+		rel = filepath.ToSlash(rel)
+		seen[rel] = true
+		if onDir != nil {
+			onDir(dirpath, rel, info.ModTime().Unix())
+		}
+		return nil
+	})
+	return seen, aborted
+}

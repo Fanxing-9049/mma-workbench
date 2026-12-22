@@ -3,8 +3,8 @@ package server
 import (
 	"fmt"
 	"log"
+	"mma/internal/scanner"
 	"mma/internal/store"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -81,52 +81,22 @@ func (c *Catalog) scanLibrary(lib Library, force bool) {
 		log.Printf("[catalog] scan %s done in %s (%d items)", lib.Name, time.Duration(dur)*time.Millisecond, items)
 	}()
 
-	baseDepth := strings.Count(filepath.ToSlash(root), "/")
-	seen := map[string]bool{}
 	var changed bool
-	filepath.Walk(root, func(dirpath string, info os.FileInfo, err error) error {
-		if c.scanStopped() {
-			return filepath.SkipAll
-		}
-		if err != nil || info == nil || !info.IsDir() {
-			return nil
-		}
-		if dirpath != root {
-			base := filepath.Base(dirpath)
-			if strings.HasPrefix(base, ".") || isCatalogExtraDir(base) {
-				return filepath.SkipDir
-			}
-		}
-		depth := strings.Count(filepath.ToSlash(dirpath), "/") - baseDepth
-		if depth > 4 {
-			return filepath.SkipDir
-		}
-		rel, rerr := filepath.Rel(root, dirpath)
-		if rerr != nil {
-			return nil
-		}
-		if rel == "" {
-			rel = "."
-		}
-		rel = filepath.ToSlash(rel)
-		if !dirHasVideo(dirpath) {
-			return nil
-		}
-		seen[rel] = true
+	seen, aborted := scanner.WalkVideoDirs(root, 4, c.scanStopped, func(dirpath, rel string, modTime int64) {
 		c.statusMu.Lock()
 		c.scannedDirs++
 		c.statusMu.Unlock()
-		if !force && c.scanDirUnchanged(libID, rel, info.ModTime().Unix()) {
-			return nil
+		if !force && c.scanDirUnchanged(libID, rel, modTime) {
+			return
 		}
 		if _, err := c.indexFolder(lib, libID, root, dirpath, rel, force, false); err != nil {
 			log.Printf("[catalog] index %s: %v", dirpath, err)
 		} else {
 			changed = true
 		}
-		return nil
 	})
-	if c.scanStopped() {
+	_ = aborted
+	if aborted || c.scanStopped() {
 		log.Printf("[catalog] scan %s aborted: server closing", lib.Name)
 		return
 	}
@@ -196,42 +166,23 @@ func (c *Catalog) scanFolder(lib Library, folder string, force bool) {
 	}
 	// A parent directory may have changed without holding videos itself:
 	// scan its subtree up to depth 3 and reconcile removed folders.
-	baseDepth := strings.Count(filepath.ToSlash(folder), "/")
-	seen := map[string]bool{}
 	changed := false
-	filepath.Walk(folder, func(dirpath string, info os.FileInfo, werr error) error {
-		if c.scanStopped() {
-			return filepath.SkipAll
-		}
-		if werr != nil || info == nil || !info.IsDir() {
-			return nil
-		}
-		if dirpath != folder {
-			base := filepath.Base(dirpath)
-			if strings.HasPrefix(base, ".") || isCatalogExtraDir(base) {
-				return filepath.SkipDir
-			}
-		}
-		if strings.Count(filepath.ToSlash(dirpath), "/")-baseDepth > 3 {
-			return filepath.SkipDir
-		}
-		if !dirHasVideo(dirpath) {
-			return nil
-		}
+	seen, aborted := scanner.WalkVideoDirs(folder, 3, c.scanStopped, func(dirpath, _ string, _ int64) {
 		r, e := filepath.Rel(root, dirpath)
 		if e != nil {
-			return nil
+			return
 		}
 		r = filepath.ToSlash(r)
 		if r == "" {
 			r = "."
 		}
-		seen[r] = true
 		if _, e := c.indexFolder(lib, libID, root, dirpath, r, force, true); e == nil {
 			changed = true
 		}
-		return nil
 	})
+	if aborted {
+		return
+	}
 	if c.scanStopped() {
 		return
 	}

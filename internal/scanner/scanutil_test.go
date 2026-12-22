@@ -50,3 +50,39 @@ func TestListSubsAndDirHelpers(t *testing.T) {
 		t.Fatal("ParsePremiereValue mismatch")
 	}
 }
+
+func TestWalkVideoDirs(t *testing.T) {
+	root := t.TempDir()
+	mk := func(rel string) {
+		p := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mk("Show A/S01E01.mkv")
+	mk("Show A/Trailers/t.mp4")
+	mk(".hidden/x.mkv")
+	mk("Show B/S01E01.mkv")
+	mk("Show C/Season 1/S01E01.mkv")
+	got := map[string]bool{}
+	seen, aborted := WalkVideoDirs(root, 4, nil, func(dirpath, rel string, _ int64) {
+		got[rel] = true
+	})
+	if aborted || len(seen) != 3 || !got["Show A"] || !got["Show B"] || !got["Show C/Season 1"] {
+		t.Fatalf("seen=%v aborted=%v", seen, aborted)
+	}
+	if seen["Show A/Trailers"] || seen[".hidden"] {
+		t.Fatalf("extra/hidden dir reported: %v", seen)
+	}
+	// maxDepth 0 only reports a root that directly holds a video.
+	if seen, _ := WalkVideoDirs(root, 0, nil, nil); len(seen) != 0 {
+		t.Fatalf("depth 0 seen=%v", seen)
+	}
+	// stopped aborts the walk.
+	if _, aborted := WalkVideoDirs(root, 4, func() bool { return true }, nil); !aborted {
+		t.Fatal("stopped walk not aborted")
+	}
+}
