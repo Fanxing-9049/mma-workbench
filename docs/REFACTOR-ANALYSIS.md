@@ -567,3 +567,10 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 16 个有测试的包全绿（server 92.6s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 47. 阶段 2 收尾：libcfg 域迁出（`internal/libcfg`，`refactor/v2`）
+
+- 新增 `internal/libcfg`：`Service` + `NewService(cfg func() config.Config, store *config.Store)`，迁入 `HostPath/HostPathRoot/EmbyHost/ResolveHostPath/DefaultLibraries/NormalizeLibPath/CleanLib/GetLibraries/SaveLibraries/LibsState/EmbyPageLibraries/EmbyLibsWhere/LibOfPath/EmbyLibName/FsRoots/DisplayToHost/FsBrowse`；`libcfg_test.go` 覆盖路径映射/穿越拒绝/库清洗与保存。
+- server `features.go` 变薄包装（`libService()` 懒初始化，`s.cfg` 以闭包传给包内，`cfgStore` 直接注入）；`server/store.go` 新增 `libcfg *libcfg.Service` 字段。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 17 个有测试的包全绿（server 57.2s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
