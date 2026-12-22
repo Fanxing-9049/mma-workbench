@@ -526,3 +526,13 @@ web/
 - 验证：`gofmt -l` 空，`go build`/`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./internal/catalog ./internal/server` 绿（catalog 2.4s、server 101s）。
 - 运行影响：无。所有改动只在本地 `refactor/v2` 分支，未 push、未发版；线上 9216 运行的是 `/vol1/hermes/tools/mma-go-standalone`（V1.02.9，PID 4120457，`/healthz` 返回 `{"ok":true}`），不读取该仓库。
 
+## 42. 阶段 2 收尾：查缺补漏整域迁出（`internal/gaps`，`refactor/v2`）
+
+- 新增 `internal/gaps`：`Deps{CatDB, CatalogItemMap, MdcEnabled, MdcDB, MdcTaskIDForItem, MdcCall, FileExists}` + `Service`（快照缓存、items 缓存、批量任务队列全部收进结构体，不再挂 `Server`）。
+- `gaps.go`：`NewService`/`CacheClear`/`TriggerRefresh`/`GetSnapshot`/`IsRefreshing`/`BuildMdcIndex`/`ComputeStats`/`SyncMdcTablesFor`/`Items`/`Stats`/`StatInt`。
+- `batch.go`：`BatchItem`/`BatchJob`（导出字段）、`StartBatch`/`RunBatch`/`BatchSnapshot`/`BatchList`/`SeedBatchJob`/`BatchJobCount`。
+- `gaps_test.go`：服务实例隔离与 `StatInt` 单测。
+- server 侧：`store.go` 字段 `gap gapStore` → `gaps *gaps.Service`，`New` 里用闭包装配 `Deps`；`server/gaps.go` 只剩 `gapRelFromTarget` + 4 个薄包装；`gaps_stats.go` 删除；`gaps_batch.go` 只留 `mdcCall`/`mdcTaskIDForItem`/两个 HTTP handler（改调 `s.gaps.BatchSnapshot/BatchList`）；`userdata_test.go` 改用 `SeedBatchJob`/`BatchJobCount`。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 14 个有测试的包全绿（server 50.7s、gaps 0.015s）。
+- 运行影响：无（仅本地分支，线上 9216 二进制未动）。
+
