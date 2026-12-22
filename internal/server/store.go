@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"fmt"
+	"mma/internal/access"
 	"net/http"
 	"sync"
 	"time"
@@ -113,8 +114,8 @@ type Server struct {
 	cdnC cdnCache
 
 	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
-	strmIdxC    strmIndexCache
-	folderStrmC folderStrmCache
+	strmIdxC    access.StrmIndexCache
+	folderStrmC access.FolderStrmCache
 
 	// transcodeSem bounds concurrent ffmpeg processes (transcode + HLS).
 	transcodeMu  sync.Mutex

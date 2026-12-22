@@ -856,3 +856,11 @@ web/
 - 测试：`emby/views_test.go`（Views 字段与空列表、四类库分类）。
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 93.9s）。
 - 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
+
+## 83. 阶段 2：strm 索引缓存与 folder strm 缓存下沉（`access.StrmIndexCache/FolderStrmCache`）
+
+- 新增 `internal/access/cache.go`：`StrmIndexCache`（60s TTL、`Get/Set`、`BeginBackfill/EndBackfill` 单槽位回填互斥、`Invalidate`）与 `FolderStrmCache`（60s TTL、`Allowed(u, build)` 懒构建）；TTL 常量导出为 `StrmIndexCacheTTL`/`FolderStrmCacheTTL`。
+- server：`server_caches.go` 删除两个缓存类型（只保留 overview/mdc/disk 缓存）；`store.go` 字段类型改为 `access.StrmIndexCache`/`access.FolderStrmCache`；`library_access.go` 的 `strmURLIndex`/`backfillStrmURLs`/`folderStrmURLAllowed` 调用方式不变。
+- 测试：`access/cache_test.go` 接管原 `server_caches_test.go` 的两个用例（TTL 命中/过期、回填单槽位、失效、folder 懒构建）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 93.9s）。
+- 运行影响：无（仅本地修改，未推送，线上 9216 未动）。
