@@ -735,3 +735,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 62.7s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 68. 阶段 2：入库行组装迁出（`scanner.ArtworkRows/SubtitleRows/StaleFiles`）
+
+- 新增 `internal/scanner/index_rows.go`：`ArtworkRow`/`ArtworkRows(folder, poster, backdrop)`（相对 folder 的路径，失败回退文件名，缺文件 mtime=0）、`SubtitleRow`/`SubtitleRows(subs)`（格式扩展名与 mtime）、`StaleFile`/`StaleFiles(oldByRel, keep)`（按 rel 排序的差集）。
+- server `catalog_scan_index.go` 的 `indexFolder`：字幕写入循环、过期 media_file 删除循环、artwork 重建循环分别改为遍历上述纯函数结果，SQL 语句不变。
+- 测试：`scanner/index_rows_test.go`（季目录 ../poster.jpg、缺图 mtime=0、字幕格式/mtime、差集排序）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 75.1s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
