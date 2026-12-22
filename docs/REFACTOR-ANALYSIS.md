@@ -536,3 +536,10 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 14 个有测试的包全绿（server 50.7s、gaps 0.015s）。
 - 运行影响：无（仅本地分支，线上 9216 二进制未动）。
 
+## 43. 阶段 2 收尾：webhook 纯逻辑 + 系统设置应用迁出（`refactor/v2`）
+
+- 新增 `internal/webhook`：`Event`/`Endpoint`/`Result`、`RetryDelays`、`NewClient`、`LevelRank`、`ParseYAMLList`、`ParseEndpoints`、`EndpointMatches`、`AnyMatch`、`NewEventID`；`webhook_test.go` 覆盖匹配规则与解析默认值。server 的 `webhook.go` 用类型别名 + 薄包装保持调用点/测试不变，`webhookConfig`/`emit`/投递/去重仍在 server（依赖 `cfgStore`/`emit`/authStore）。
+- `internal/config`：`ApplySystemMap(c *Config, m map[string]any)`；server 的 `applySystemMap` 改一行委托。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 15 个有测试的包全绿。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
