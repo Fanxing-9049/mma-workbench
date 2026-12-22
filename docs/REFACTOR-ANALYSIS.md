@@ -661,3 +661,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 25 个有测试的包全绿（server 117.6s，assets 0.007s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 59. 阶段 2：版本/集标签纯逻辑迁出（`internal/catalog/versions.go`）
+
+- 新增 `internal/catalog/versions.go`：`VideoStem`、`ItemFolderSeason`、`FileLabel`、`IsShowItem`、`SortEpisodeFiles`、`VersionNum`、`VersionTag`、`VersionUserState`、`PreferPosterPath`（`ItemFolderRel` 已存在于 `catalog/gaps.go`，复用）。
+- server：`catalog_media.go` 删除对应函数体，保留同名一行委托；删掉未使用的 `catEpisodeCnLoose` 与 `regexp` 依赖。
+- `catalog/versions_test.go` 覆盖版本标签/编号、集标签、排序与普通文件判定、用户状态百分比、海报路径修复。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 25 个有测试的包全绿（server 53.7s，catalog 1.2s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
