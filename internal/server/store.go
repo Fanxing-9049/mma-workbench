@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mma/internal/auth"
+	"mma/internal/gaps"
 	"mma/internal/store"
 
 	"mma/internal/config"
@@ -63,7 +64,7 @@ type Server struct {
 	cfgStore *config.Store
 	prog     *progressStore
 
-	gap gapStore
+	gaps *gaps.Service
 
 	// userWriteMu serializes writes to user data (state db) across handlers.
 	userWriteMu sync.Mutex
@@ -188,6 +189,27 @@ func New(cfg Config) *Server {
 		events:       newEventHub(),
 	}
 	s.initHTTPClients()
+	s.gaps = gaps.NewService(gaps.Deps{
+		CatDB: func() *sql.DB {
+			c := s.catUsable()
+			if c == nil {
+				return nil
+			}
+			return c.db
+		},
+		CatalogItemMap: func(m map[string]any) map[string]any {
+			c := s.catUsable()
+			if c == nil {
+				return m
+			}
+			return c.catalogItemMap(m)
+		},
+		MdcEnabled:       s.mdcEnabled,
+		MdcDB:            s.mdcDB,
+		MdcTaskIDForItem: s.mdcTaskIDForItem,
+		MdcCall:          s.mdcCall,
+		FileExists:       store.FileExists,
+	})
 	s.ensureAuthStore()
 	s.startMdcTaskWatch()
 	// Legacy catalogs may still have media_file.strm_url empty; fill it once in

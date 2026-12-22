@@ -52,12 +52,8 @@ func TestGapStateIsPerServer(t *testing.T) {
 	t.Cleanup(a.Close)
 	t.Cleanup(b.Close)
 	a.gapCacheClear()
-	a.gap.batchMu.Lock()
-	a.gap.batchJobs = map[string]*gapBatchJob{"x": {ID: "x", Status: "done"}}
-	a.gap.batchMu.Unlock()
-	b.gap.batchMu.Lock()
-	n := len(b.gap.batchJobs)
-	b.gap.batchMu.Unlock()
+	a.gaps.SeedBatchJob("x")
+	n := b.gaps.BatchJobCount()
 	if n != 0 {
 		t.Fatalf("server b sees server a batch jobs: %d", n)
 	}

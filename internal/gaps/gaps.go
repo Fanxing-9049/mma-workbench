@@ -1,0 +1,389 @@
+package gaps
+
+import (
+	"database/sql"
+	"fmt"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"mma/internal/catalog"
+)
+
+// Deps are the runtime hooks the gap workbench needs from the server.
+type Deps struct {
+	CatDB            func() *sql.DB
+	CatalogItemMap   func(map[string]any) map[string]any
+	MdcEnabled       func() bool
+	MdcDB            func() (*sql.DB, error)
+	MdcTaskIDForItem func(pub string) (int64, string, string)
+	MdcCall          func(method, path string, payload any) (int, string)
+	FileExists       func(string) bool
+}
+
+const (
+	SnapshotTTL   = 10 * time.Minute
+	ItemsCacheTTL = 5 * time.Minute
+	ItemsCacheMax = 64
+)
+
+type snapshot struct {
+	idx   *catalog.GapMdcIndex
+	stats map[string]any
+	at    time.Time
+	stale bool
+}
+
+type itemsCacheEntry struct {
+	at  time.Time
+	val map[string]any
+}
+
+// Service owns all per-server gap-workbench state: snapshot cache, item
+// cache and batch jobs. Previously package globals shared across Servers.
+type Service struct {
+	deps Deps
+
+	snapMu     sync.RWMutex
+	cur        *snapshot
+	refreshing bool
+	again      bool
+
+	buildMu sync.Mutex
+
+	tablesMu    sync.Mutex
+	tablesReady bool
+
+	itemsMu sync.Mutex
+	items   map[string]itemsCacheEntry
+
+	batchMu    sync.Mutex
+	batchJobs  map[string]*BatchJob
+	batchOrder []string
+	batchSeq   int64
+}
+
+// NewService builds a gap workbench bound to deps.
+func NewService(d Deps) *Service { return &Service{deps: d} }
+
+func (s *Service) catDB() *sql.DB {
+	if s.deps.CatDB == nil {
+		return nil
+	}
+	return s.deps.CatDB()
+}
+
+// CacheClear marks the snapshot stale and schedules a refresh.
+func (s *Service) CacheClear() {
+	s.itemsMu.Lock()
+	s.items = nil
+	s.itemsMu.Unlock()
+	s.snapMu.Lock()
+	has := s.cur != nil
+	if has {
+		s.cur.stale = true
+	}
+	if s.refreshing {
+		s.again = true
+	}
+	s.snapMu.Unlock()
+	if has {
+		s.TriggerRefresh(false)
+	}
+}
+
+// BuildMdcIndex reads the MDC task table and indexes it by rel_dir / number.
+func (s *Service) BuildMdcIndex() *catalog.GapMdcIndex {
+	empty := &catalog.GapMdcIndex{Rel: map[string]catalog.GapTaskInfo{}, Num: map[string]catalog.GapTaskInfo{}}
+	if s.deps.MdcEnabled != nil && !s.deps.MdcEnabled() {
+		return empty
+	}
+	if s.deps.MdcDB == nil {
+		return empty
+	}
+	db, err := s.deps.MdcDB()
+	if err != nil {
+		log.Printf("[gaps] mdc db: %v", err)
+		return empty
+	}
+	return catalog.BuildGapIndex(db)
+}
+
+// TriggerRefresh starts an async snapshot rebuild when the cache is stale.
+func (s *Service) TriggerRefresh(force bool) {
+	s.snapMu.Lock()
+	if s.refreshing {
+		s.snapMu.Unlock()
+		return
+	}
+	cur := s.cur
+	if !force && cur != nil && !cur.stale && time.Since(cur.at) < SnapshotTTL {
+		s.snapMu.Unlock()
+		return
+	}
+	s.refreshing = true
+	s.snapMu.Unlock()
+	go s.doRefresh()
+}
+
+func (s *Service) doRefresh() {
+	for {
+		snap := func() *snapshot {
+			s.buildMu.Lock()
+			defer s.buildMu.Unlock()
+			return s.buildSnapshot()
+		}()
+		s.snapMu.Lock()
+		s.cur = snap
+		if s.again {
+			s.again = false
+			s.refreshing = true
+			s.snapMu.Unlock()
+			continue
+		}
+		s.refreshing = false
+		s.snapMu.Unlock()
+		return
+	}
+}
+
+func (s *Service) buildSnapshot() *snapshot {
+	start := time.Now()
+	idx := s.BuildMdcIndex()
+	stats := s.ComputeStats(idx)
+	s.SyncMdcTablesFor(idx)
+	snap := &snapshot{idx: idx, stats: stats, at: time.Now()}
+	log.Printf("[gaps] snapshot built in %s", time.Since(start).Round(time.Millisecond))
+	return snap
+}
+
+func (s *Service) GetSnapshot(force bool) *snapshot {
+	s.snapMu.RLock()
+	cur := s.cur
+	s.snapMu.RUnlock()
+	if cur == nil {
+		s.TriggerRefresh(true)
+		for i := 0; i < 6000; i++ {
+			time.Sleep(50 * time.Millisecond)
+			s.snapMu.RLock()
+			cur = s.cur
+			s.snapMu.RUnlock()
+			if cur != nil {
+				return cur
+			}
+		}
+		return &snapshot{stats: map[string]any{"ts": time.Now().Unix()}, at: time.Now()}
+	}
+	s.TriggerRefresh(force)
+	return cur
+}
+
+// IsRefreshing reports whether a snapshot rebuild is in flight.
+func (s *Service) IsRefreshing() bool {
+	s.snapMu.RLock()
+	defer s.snapMu.RUnlock()
+	return s.refreshing
+}
+
+// ComputeStats computes the counters for the current snapshot.
+func (s *Service) ComputeStats(idx *catalog.GapMdcIndex) map[string]any {
+	db := s.catDB()
+	if db == nil {
+		return map[string]any{"ts": time.Now().Unix()}
+	}
+	return catalog.ComputeGapStats(db, idx)
+}
+
+func (s *Service) ensureTables() {
+	db := s.catDB()
+	if db == nil {
+		return
+	}
+	_, _ = db.Exec(`create table if not exists mdc_rel(rel text primary key, task_id integer, status integer, error text)`)
+	_, _ = db.Exec(`create table if not exists mdc_num(num text primary key, task_id integer, status integer, error text)`)
+}
+
+// SyncMdcTablesFor mirrors the MDC index into the catalog-side lookup tables.
+func (s *Service) SyncMdcTablesFor(idx *catalog.GapMdcIndex) {
+	db := s.catDB()
+	if db == nil || idx == nil {
+		return
+	}
+	s.tablesMu.Lock()
+	defer s.tablesMu.Unlock()
+	s.ensureTables()
+	tx, err := db.Begin()
+	if err != nil {
+		log.Printf("[gaps] begin: %v", err)
+		return
+	}
+	defer tx.Rollback()
+	_, _ = tx.Exec("delete from mdc_rel")
+	_, _ = tx.Exec("delete from mdc_num")
+	insRel, err := tx.Prepare("insert or replace into mdc_rel(rel,task_id,status,error) values(?,?,?,?)")
+	if err != nil {
+		return
+	}
+	for rel, info := range idx.Rel {
+		_, _ = insRel.Exec(rel, info.ID, info.Status, info.ErrMsg)
+	}
+	insRel.Close()
+	insNum, err := tx.Prepare("insert or replace into mdc_num(num,task_id,status,error) values(?,?,?,?)")
+	if err != nil {
+		return
+	}
+	for nn, info := range idx.Num {
+		_, _ = insNum.Exec(nn, info.ID, info.Status, info.ErrMsg)
+	}
+	insNum.Close()
+	if err := tx.Commit(); err != nil {
+		log.Printf("[gaps] commit: %v", err)
+		return
+	}
+	s.tablesReady = true
+}
+
+func (s *Service) count(q string, args ...any) int64 {
+	db := s.catDB()
+	if db == nil {
+		return 0
+	}
+	var n int64
+	if err := db.QueryRow(q, args...).Scan(&n); err != nil {
+		log.Printf("[gaps] count: %v", err)
+	}
+	return n
+}
+
+// Stats returns the cached snapshot counters plus freshness metadata.
+func (s *Service) Stats(force bool) map[string]any {
+	snap := s.GetSnapshot(force)
+	out := make(map[string]any, len(snap.stats)+3)
+	for k, v := range snap.stats {
+		out[k] = v
+	}
+	out["refreshing"] = s.IsRefreshing()
+	out["built_at"] = snap.at.Unix()
+	return out
+}
+
+// StatInt reads an integer counter out of a stats map.
+func StatInt(stats map[string]any, key string) int64 {
+	switch v := stats[key].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case float64:
+		return int64(v)
+	}
+	return 0
+}
+
+func (s *Service) itemsCachePut(key string, out map[string]any) {
+	s.itemsMu.Lock()
+	if s.items == nil {
+		s.items = map[string]itemsCacheEntry{}
+	}
+	if len(s.items) >= ItemsCacheMax {
+		s.items = map[string]itemsCacheEntry{}
+	}
+	s.items[key] = itemsCacheEntry{at: time.Now(), val: out}
+	s.itemsMu.Unlock()
+}
+
+// Items returns one page of gap-workbench filtered items.
+func (s *Service) Items(lib, filter, term string, page, size int) map[string]any {
+	key := fmt.Sprintf("%s|%s|%s|%d|%d", lib, filter, term, page, size)
+	s.itemsMu.Lock()
+	if e, ok := s.items[key]; ok && time.Since(e.at) < ItemsCacheTTL {
+		val := e.val
+		s.itemsMu.Unlock()
+		return val
+	}
+	s.itemsMu.Unlock()
+	var snap *snapshot
+	if strings.HasPrefix(filter, "mdc_") {
+		snap = s.GetSnapshot(false)
+	}
+	where := []string{"i.deleted_at=0", "l.enabled=1"}
+	args := []any{}
+	if lib != "" {
+		where = append(where, "l.name=?")
+		args = append(args, lib)
+	}
+	switch filter {
+	case "poster":
+		where = append(where, "i.has_poster=0")
+	case "overview":
+		where = append(where, "i.has_overview=0")
+	case "any":
+		where = append(where, "(i.has_poster=0 or i.has_overview=0)")
+	case "mdc_unlinked":
+		where = append(where, catalog.GapJavCond, "not "+catalog.GapLinkedCond)
+	case "mdc_linked":
+		where = append(where, catalog.GapJavCond, catalog.GapLinkedCond)
+	case "mdc_failed":
+		where = append(where, catalog.GapJavCond, catalog.GapFailedCond)
+	}
+	ftsFrom := "item i join library l on l.id=i.library_id"
+	if term != "" {
+		if len([]rune(term)) >= 3 {
+			q := `"` + strings.ReplaceAll(term, `"`, "") + `"`
+			ftsFrom = "item_fts f cross join item i on i.id=f.rowid cross join library l on l.id=i.library_id"
+			where = append(where, "f.item_fts match ?")
+			args = append(args, q)
+		} else {
+			like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
+			where = append(where, "(i.title like ? or i.num like ?)")
+			args = append(args, like, like)
+		}
+	}
+	wq := strings.Join(where, " and ")
+	var total int64
+	override := int64(-1)
+	hasStats := false
+	if snap != nil {
+		_, hasStats = snap.stats["total"]
+	}
+	if snap != nil && hasStats && lib == "" && term == "" {
+		switch filter {
+		case "mdc_unlinked":
+			override = StatInt(snap.stats, "mdc_unlinked")
+		case "mdc_linked":
+			override = StatInt(snap.stats, "mdc_linked")
+		case "mdc_failed":
+			override = StatInt(snap.stats, "mdc_failed")
+		}
+	}
+	if override >= 0 {
+		total = override
+		if total == 0 {
+			out := map[string]any{"total": int64(0), "page": page, "size": size, "items": []map[string]any{}, "filter": filter}
+			s.itemsCachePut(key, out)
+			return out
+		}
+	} else {
+		total = s.count("select count(*) from "+ftsFrom+" where "+wq, args...)
+	}
+	db := s.catDB()
+	if db == nil {
+		return map[string]any{"total": 0, "page": page, "size": size, "items": []map[string]any{}, "filter": filter}
+	}
+	args2 := append(append([]any{}, args...), size, (page-1)*size)
+	rows := catalog.QueryMaps(db, `select i.*, l.name as lib,
+		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
+		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
+	items := make([]map[string]any, 0, len(rows))
+	for _, r := range rows {
+		if s.deps.CatalogItemMap != nil {
+			items = append(items, s.deps.CatalogItemMap(r))
+		} else {
+			items = append(items, r)
+		}
+	}
+	out := map[string]any{"total": total, "page": page, "size": size, "items": items, "filter": filter}
+	s.itemsCachePut(key, out)
+	return out
+}
