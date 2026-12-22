@@ -109,6 +109,7 @@ var apiRouteTable = []apiRoute{
 	{Method: http.MethodGet, Path: "/api/mdc/task", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/gaps/batch/restart", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/gaps/batch/episodes", Perm: permMetadataEdit},
+	{Method: http.MethodPost, Path: "/api/gaps/batch/tmdb", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/item/scrape", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/item/scrape/episodes", Perm: permMetadataEdit},
 	{Method: http.MethodPost, Path: "/api/notify/test", Perm: permMetadataEdit},

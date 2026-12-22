@@ -898,3 +898,13 @@ web/
 - 测试：`server/item_scrape_episodes_test.go`（TMDB mock：本地 NFO 优先、只补空字段、重扫重放 override、二次刮削 filled=0）。
 - 验证：`gofmt`/`go vet`/全量 `go test ./...` 全绿（server 123.7s）；部署 9216 实测 `一斩苍穹` 2/2 集补全（TMDB 303287），`一伞烟雨` 24 集中 2 集补全（TMDB 261011），详情返回分集简介；批量接口对 `国漫` 2 条执行正常（无新增时跳过）。
 - 运行影响：本地未推送；线上 9216 已运行该构建。
+
+
+## 87. 整剧 TMDB 手动批量补全（工作台，本地未推送）
+
+- 重构 `item_scrape.go`：抽出 `scrapeItemTMDB(it) (map[string]any, int, string)`，HTTP 处理 `handleItemScrape` 只做参数解析/鉴权/写响应；新增 `itemScrapeForBatch(pub)` 供批量回调。
+- `gaps.Deps` 新增 `ItemScrape`；新增 `StartTMDDBatch/RunTMDDBatch`（`POST /api/gaps/batch/tmdb`，filter 仅 `poster/overview/any`，默认 30/上限 100，2 并发；跳过 MDC 条目；`BatchJob.Kind="tmdb"`，`Filled` 记补全条目数）。
+- 前端工作台：`缺海报/缺简介/缺任一` 筛选下新增「批量TMDB补全」按钮；进度面板与 toast 支持 `kind=tmdb`。
+- 测试：`TestGapBatchTMDBSkipsMDC`（批量调用 TMDB mock，验证 filled 与 overview 落库）。
+- 验证：`go vet`、全量 `go test ./...` 全绿（server 79.8s）；部署 9216 实测 `国漫 / 缺简介` 批量 2 条，斗破苍穹 Season 2/3 各补全 8 项。
+- 运行影响：本地未推送；线上 9216 已运行该构建。

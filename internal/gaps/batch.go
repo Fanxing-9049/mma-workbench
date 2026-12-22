@@ -227,6 +227,114 @@ func (s *Service) StartEpisodeBatch(lib, filter, q string, limit int) (BatchJob,
 	return cp, 200, ""
 }
 
+// StartTMDDBatch queues a manual TMDB metadata fill for gap items.
+// Only non-MDC (mainstream) items are eligible; MDC items are skipped.
+func (s *Service) StartTMDDBatch(lib, filter, q string, limit int) (BatchJob, int, string) {
+	if s.deps.ItemScrape == nil {
+		return BatchJob{}, 400, "TMDB 补全未启用"
+	}
+	switch filter {
+	case "poster", "overview", "any":
+	default:
+		return BatchJob{}, 400, "该筛选不支持批量 TMDB 补全"
+	}
+	if limit <= 0 {
+		limit = 30
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	s.batchMu.Lock()
+	for _, id := range s.batchOrder {
+		if j := s.batchJobs[id]; j != nil && j.Status == "running" && j.Kind == "tmdb" &&
+			j.Lib == lib && j.Filter == filter && j.Q == q {
+			s.batchMu.Unlock()
+			return BatchJob{}, 409, "已有相同条件的批量 TMDB 补全任务进行中"
+		}
+	}
+	s.batchMu.Unlock()
+
+	d := s.Items(lib, filter, q, 1, limit)
+	raw, _ := d["items"].([]map[string]any)
+	items := make([]BatchItem, 0, len(raw))
+	for _, it := range raw {
+		gi := BatchItem{ID: catalog.GapStr(it["id"]), Name: catalog.GapStr(it["name"]), Num: catalog.GapStr(it["num"])}
+		if catalog.GapStr(it["mdc_state"]) != "non_mdc" {
+			gi.Action, gi.Reason = "skipped", "仅正经库可 TMDB 补全"
+		} else {
+			gi.Action = "queued"
+		}
+		items = append(items, gi)
+	}
+	s.batchMu.Lock()
+	if s.batchJobs == nil {
+		s.batchJobs = map[string]*BatchJob{}
+	}
+	s.batchSeq++
+	id := fmt.Sprintf("t%d", time.Now().UnixNano())
+	job := &BatchJob{
+		ID: id, Kind: "tmdb", Lib: lib, Filter: filter, Q: q, Limit: limit,
+		Matched: int(catalog.GapInt(d["total"])), Status: "running",
+		Total: len(items), Items: items, StartedAt: time.Now().Unix(),
+	}
+	s.batchJobs[id] = job
+	s.batchOrder = append(s.batchOrder, id)
+	s.batchPruneLocked()
+	cp := batchSnapshotLocked(job)
+	s.batchMu.Unlock()
+	go s.RunTMDDBatch(id)
+	return cp, 200, ""
+}
+
+// RunTMDDBatch fills missing show-level metadata from TMDB for a queued job.
+func (s *Service) RunTMDDBatch(id string) {
+	s.batchMu.Lock()
+	j := s.batchJobs[id]
+	if j == nil {
+		s.batchMu.Unlock()
+		return
+	}
+	items := append([]BatchItem(nil), j.Items...)
+	s.batchMu.Unlock()
+	sem := make(chan struct{}, 2)
+	var wg sync.WaitGroup
+	for i := range items {
+		it := &items[i]
+		if it.Action != "queued" {
+			s.batchUpdate(id, func(j *BatchJob) { j.Skipped++; j.Done++ })
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			filled, errMsg := s.deps.ItemScrape(it.ID)
+			s.batchUpdate(id, func(j *BatchJob) {
+				j.Done++
+				it.FinishedAt = time.Now().Unix()
+				if errMsg != "" {
+					it.Action, it.Reason = "failed", errMsg
+					j.Failed++
+				} else if filled <= 0 {
+					it.Action, it.Reason = "skipped", "无新增字段"
+					j.Skipped++
+				} else {
+					it.Action, it.Reason = "filled", fmt.Sprintf("补全 %d 项", filled)
+					j.Filled++
+				}
+				j.Items = replaceBatchItem(j.Items, *it)
+			})
+		}()
+	}
+	wg.Wait()
+	s.batchUpdate(id, func(j *BatchJob) {
+		j.Status = "done"
+		j.FinishedAt = time.Now().Unix()
+	})
+	s.CacheClear()
+}
+
 // RunEpisodeBatch fills missing episode plots for a queued job.
 func (s *Service) RunEpisodeBatch(id string) {
 	s.batchMu.Lock()

@@ -23,6 +23,7 @@ var postRoutes = map[string]func(*Server, http.ResponseWriter, *http.Request){
 	"/api/notifications":        (*Server).handleNotifications,
 	"/api/gaps/batch/restart":   (*Server).handleGapBatchRestart,
 	"/api/gaps/batch/episodes":  (*Server).handleGapBatchEpisodes,
+	"/api/gaps/batch/tmdb":      (*Server).handleGapBatchTmdb,
 	"/api/item/scrape":          (*Server).handleItemScrape,
 	"/api/item/scrape/episodes": (*Server).handleItemScrapeEpisodes,
 }

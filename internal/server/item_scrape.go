@@ -96,50 +96,22 @@ func jsonNames(v any) string {
 	return string(b)
 }
 
-// handleItemScrape fills missing metadata for one non-MDC (mainstream) item
+// scrapeItemTMDB fills missing metadata for one non-MDC (mainstream) item
 // from TMDB. Adult/MDC libraries are rejected: those stay on MDCNG.
-func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, 405, "method not allowed")
-		return
-	}
+func (s *Server) scrapeItemTMDB(it map[string]any) (map[string]any, int, string) {
 	c := s.catUsable()
 	if c == nil || c.db == nil {
-		writeErr(w, 503, "catalog not ready")
-		return
-	}
-	body, tooBig := readBody(r, 16384)
-	if tooBig {
-		writeErr(w, 413, "请求过大")
-		return
-	}
-	req, ok := parseJSONBody(body)
-	if !ok {
-		writeErr(w, 400, "请求格式错误")
-		return
-	}
-	id := orEmpty(req["id"])
-	if id == "" {
-		writeErr(w, 400, "缺少 id")
-		return
-	}
-	it := s.catItemByPublic(id)
-	if it == nil {
-		writeErr(w, 404, "未找到条目")
-		return
+		return nil, 503, "catalog not ready"
 	}
 	if elig, _, _ := s.mdcItemState(it); elig {
-		writeErr(w, 400, "TMDB 刮削只针对正经库（MDC 库请用 MDCNG）")
-		return
+		return nil, 400, "TMDB 刮削只针对正经库（MDC 库请用 MDCNG）"
 	}
 	if strings.TrimSpace(s.cfg.TmdbAPIKey) == "" {
-		writeErr(w, 400, "未配置 TMDB API Key")
-		return
+		return nil, 400, "未配置 TMDB API Key"
 	}
 	itemID := mapInt64Must(it, "id")
 	if itemID == 0 {
-		writeErr(w, 500, "条目缺少 id")
-		return
+		return nil, 500, "条目缺少 id"
 	}
 	relDir := mapStr(it, "rel_dir")
 	title := strings.TrimSpace(mapStr(it, "title"))
@@ -197,13 +169,11 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 		if searchErr != nil {
 			msg = "TMDB 请求失败: " + searchErr.Error()
 		}
-		writeErr(w, 404, msg)
-		return
+		return nil, 404, msg
 	}
 	detail, err := tmdb.Detail(hitKind, hit.ID)
 	if err != nil {
-		writeErr(w, 502, "TMDB 详情获取失败: "+err.Error())
-		return
+		return nil, 502, "TMDB 详情获取失败: " + err.Error()
 	}
 	warnings := []string{}
 	posterPath := detail.PosterPath
@@ -214,7 +184,10 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 	if backdropPath == "" {
 		backdropPath = hit.BackdropPath
 	}
-	pub := id
+	pub := mapStr(it, "public_id")
+	if pub == "" {
+		pub = mapStr(it, "pub")
+	}
 	posterFile := ""
 	backdropFile := ""
 	hasPoster := mapInt64Must(it, "has_poster") > 0 || s.catArtworkPath(pub, "poster") != ""
@@ -301,8 +274,7 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 
 	scrapeDir := filepath.Join(s.scrapeDataDir(), "scrape")
 	if err := os.MkdirAll(scrapeDir, 0o755); err != nil {
-		writeErr(w, 500, "创建刮削目录失败: "+err.Error())
-		return
+		return nil, 500, "创建刮削目录失败: " + err.Error()
 	}
 	record := map[string]any{
 		"public_id":     pub,
@@ -328,8 +300,7 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 
 	tx, err := c.db.Begin()
 	if err != nil {
-		writeErr(w, 500, "数据库事务失败")
-		return
+		return nil, 500, "数据库事务失败"
 	}
 	defer tx.Rollback()
 	_, err = tx.Exec(`insert into item_override(item_id, public_id, kind, tmdb_id, title, original, overview, year, premiere_date, studio, runtime, genres, actors, poster_file, backdrop_file, updated_at)
@@ -342,16 +313,13 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 			poster_file=excluded.poster_file, backdrop_file=excluded.backdrop_file, updated_at=excluded.updated_at`,
 		itemID, pub, hitKind, hit.ID, displayTitle, orig, overview, yr, premiere, studio, runtimeStr, genresJSON, actorsJSON, posterFile, backdropFile, now)
 	if err != nil {
-		writeErr(w, 500, "保存刮削结果失败: "+err.Error())
-		return
+		return nil, 500, "保存刮削结果失败: " + err.Error()
 	}
 	if err := s.applyOverrideTx(tx, itemID); err != nil {
-		writeErr(w, 500, "应用刮削结果失败: "+err.Error())
-		return
+		return nil, 500, "应用刮削结果失败: " + err.Error()
 	}
 	if err := tx.Commit(); err != nil {
-		writeErr(w, 500, "提交刮削结果失败")
-		return
+		return nil, 500, "提交刮削结果失败"
 	}
 	c.invalidateItemsCache()
 	s.invalidateStats()
@@ -388,7 +356,7 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 	if !hasBackdrop && (backdropFile != "" || s.scrapeArtworkPath(pub, "backdrop") != "") {
 		filled = append(filled, "backdrop")
 	}
-	writeJSON(w, 200, map[string]any{
+	return map[string]any{
 		"ok":       true,
 		"item":     pub,
 		"kind":     hitKind,
@@ -398,5 +366,59 @@ func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
 		"poster":   posterFile != "",
 		"backdrop": backdropFile != "",
 		"warnings": warnings,
-	})
+	}, 200, ""
+}
+
+// handleItemScrape handles POST /api/item/scrape {id}.
+func (s *Server) handleItemScrape(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, 405, "method not allowed")
+		return
+	}
+	c := s.catUsable()
+	if c == nil || c.db == nil {
+		writeErr(w, 503, "catalog not ready")
+		return
+	}
+	body, tooBig := readBody(r, 16384)
+	if tooBig {
+		writeErr(w, 413, "请求过大")
+		return
+	}
+	req, ok := parseJSONBody(body)
+	if !ok {
+		writeErr(w, 400, "请求格式错误")
+		return
+	}
+	id := orEmpty(req["id"])
+	if id == "" {
+		writeErr(w, 400, "缺少 id")
+		return
+	}
+	it := s.catItemByPublic(id)
+	if it == nil {
+		writeErr(w, 404, "未找到条目")
+		return
+	}
+	resp, code, msg := s.scrapeItemTMDB(it)
+	if code != 200 {
+		writeErr(w, code, msg)
+		return
+	}
+	writeJSON(w, 200, resp)
+}
+
+func (s *Server) itemScrapeForBatch(pub string) (int, string) {
+	it := s.catItemByPublic(pub)
+	if it == nil {
+		return 0, "条目不存在"
+	}
+	resp, code, msg := s.scrapeItemTMDB(it)
+	if code != 200 {
+		return 0, msg
+	}
+	if arr, ok := resp["filled"].([]string); ok {
+		return len(arr), ""
+	}
+	return 0, ""
 }

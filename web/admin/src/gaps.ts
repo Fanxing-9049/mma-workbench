@@ -40,6 +40,8 @@ function gapSyncBatchBtn(){
   if (b) b.style.display = gapBatchVisible() ? "" : "none";
   const be = $("gapBatchEp");
   if (be) be.style.display = G.filter === "ep_plot" ? "" : "none";
+  const bt = $("gapBatchTmdb");
+  if (bt) bt.style.display = ["poster","overview","any"].includes(G.filter) ? "" : "none";
 }
 function setGapFilter(f){
   G.filter = f; G.page = 1; G.items = []; G.total = 0;
@@ -59,9 +61,12 @@ function renderGapBatch(j){
   const head = $("gapBatchHead"), fill = $("gapBatchFill"), list = $("gapBatchItems");
   if (head){
     const epJob = j.kind === "episodes";
+    const tmdbJob = j.kind === "tmdb";
     head.innerHTML = (epJob
       ? `批量补分集简介 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 补全 ${fmtNum(j.filled)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`
-      : `批量重刮 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 提交 ${fmtNum(j.submitted)} · 重扫 ${fmtNum(j.rescanned)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`) +
+      : (tmdbJob
+        ? `批量 TMDB 补全 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 补全 ${fmtNum(j.filled)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`
+        : `批量重刮 <b>${j.status === "running" ? "进行中" : "已完成"}</b> · 完成 ${fmtNum(j.done)}/${fmtNum(j.total)} · 提交 ${fmtNum(j.submitted)} · 重扫 ${fmtNum(j.rescanned)} · 跳过 ${fmtNum(j.skipped)} · 失败 ${fmtNum(j.failed)}`)) +
       (j.matched > j.total ? ` <span style="color:var(--dim)">（当前筛选共 ${fmtNum(j.matched)} 条，本轮处理前 ${fmtNum(j.limit)} 条）</span>` : "");
   }
   if (fill) fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
@@ -88,6 +93,7 @@ async function startGapBatchPoll(id){
         await loadGapStats(true);
         await loadGapItems();
         if (j.kind === "episodes") toast(`批量补分集简介完成：补全 ${j.filled || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
+        else if (j.kind === "tmdb") toast(`批量 TMDB 补全完成：补全 ${j.filled || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
         else toast(`批量重刮完成：重扫 ${j.rescanned || 0} · 跳过 ${j.skipped || 0} · 失败 ${j.failed || 0}`);
       }
     } catch(e){ /* 轮询失败等下一次 */ }
@@ -111,6 +117,24 @@ async function gapBatchStart(){
     toast("批量重刮失败：" + e.message, true);
   } finally {
     if (btn){ btn.disabled = false; btn.textContent = "批量重刮"; }
+  }
+}
+async function gapBatchTmdbStart(){
+  if (!confirm("将用 TMDB 为当前筛选的缺失条目补全整剧元数据（最多 50 条，最多 2 个并发；只补空字段，不覆盖现有内容，不写媒体目录；仅正经库，MDC 库会跳过）。确定开始吗？")) return;
+  const btn = $("gapBatchTmdb"); if (btn){ btn.disabled = true; btn.textContent = "提交中…"; }
+  try {
+    const r = await api("/api/gaps/batch/tmdb", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({ lib:G.lib, filter:G.filter, q:G.q, limit:50 })
+    });
+    GAP_BATCH_ID = r.id;
+    renderGapBatch(r);
+    toast("批量 TMDB 补全已开始");
+    startGapBatchPoll(r.id);
+  } catch(e){
+    toast("批量 TMDB 补全失败：" + e.message, true);
+  } finally {
+    if (btn){ btn.disabled = false; btn.textContent = "批量TMDB补全"; }
   }
 }
 async function gapBatchEpStart(){
@@ -330,6 +354,7 @@ export async function renderGaps(){
         <select class="sel" id="gapLib"></select>
         <input id="gapQ" class="search" placeholder="搜索番号 / 名称…" value="${esc(G.q)}">
         <button class="btn" id="gapBatch" style="display:none" title="批量重刮当前筛选：最多 2 个并发，未关联 MDC / 源文件不存在会跳过">批量重刮</button>
+        <button class="btn" id="gapBatchTmdb" style="display:none" title="用 TMDB 批量补整剧元数据：最多 2 个并发，只补空字段，仅正经库">批量TMDB补全</button>
         <button class="btn" id="gapBatchEp" style="display:none" title="用 TMDB 批量补分集简介：最多 2 个并发，只补空字段，仅正经库">批量补分集简介</button>
         <button class="btn" id="gapRefresh">刷新统计</button>
       </div>
@@ -358,6 +383,7 @@ export async function renderGaps(){
   });
   if ($("gapBatch")) $("gapBatch").onclick = () => gapBatchStart();
   if ($("gapBatchEp")) $("gapBatchEp").onclick = () => gapBatchEpStart();
+  if ($("gapBatchTmdb")) $("gapBatchTmdb").onclick = () => gapBatchTmdbStart();
   if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true); };
   await Promise.all([loadGapStats(), loadGapItems()]);
   stopGapBatchPoll();

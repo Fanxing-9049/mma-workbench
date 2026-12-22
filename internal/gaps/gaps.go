@@ -21,6 +21,7 @@ type Deps struct {
 	MdcCall          func(method, path string, payload any) (int, string)
 	FileExists       func(string) bool
 	EpisodeFill      func(pub string) (int, string)
+	ItemScrape       func(pub string) (int, string)
 }
 
 const (

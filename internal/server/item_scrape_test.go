@@ -73,3 +73,50 @@ func TestItemScrapeTMDBOnlyMainstream(t *testing.T) {
 		t.Fatalf("expected MDC rejection, got %d %v", code, resp)
 	}
 }
+
+func TestGapBatchTMDBSkipsMDC(t *testing.T) {
+	srv, _ := setupCatalogTestServer(t, false)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/search/movie"):
+			_, _ = w.Write([]byte(`{"results":[{"id":42,"title":"其他影片","release_date":"2025-02-03","overview":"TMDB简介","vote_count":200}]}`))
+		case r.URL.Path == "/movie/42":
+			_, _ = w.Write([]byte(`{"id":42,"title":"其他影片","overview":"TMDB简介","release_date":"2025-02-03","poster_path":"/p.jpg"}`))
+		case strings.HasPrefix(r.URL.Path, "/img/"):
+			_, _ = w.Write([]byte("xxxx"))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer up.Close()
+	srv.cfg.TmdbAPIKey = "test-key"
+	srv.cfg.TmdbBaseURL = up.URL
+	srv.cfg.TmdbImageBase = up.URL + "/img"
+
+	code, job := postJSON(t, srv, "/api/gaps/batch/tmdb", map[string]any{"lib": "测试库", "filter": "overview", "limit": 10})
+	if code != 200 || job["kind"] != "tmdb" {
+		t.Fatalf("batch start status=%d resp=%v", code, job)
+	}
+	id := orEmpty(job["id"])
+	var done map[string]any
+	for i := 0; i < 50; i++ {
+		_, st := getJSON(t, srv, "/api/gaps/batch/status?id="+id)
+		if st["status"] != "running" {
+			done = st
+			break
+		}
+	}
+	if done == nil || done["status"] != "done" {
+		t.Fatalf("batch did not finish: %v", done)
+	}
+	if f, _ := done["filled"].(float64); f < 1 {
+		t.Fatalf("expected at least 1 filled, got %v", done)
+	}
+	var overview string
+	if err := srv.cat.db.QueryRow("select overview from item where rel_dir='其他影片' limit 1").Scan(&overview); err != nil {
+		t.Fatal(err)
+	}
+	if overview != "TMDB简介" {
+		t.Fatalf("overview not filled: %q", overview)
+	}
+}
