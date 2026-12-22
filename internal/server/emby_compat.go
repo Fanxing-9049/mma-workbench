@@ -3,48 +3,17 @@ package server
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"mma/internal/emby"
 	"net/http"
-	"path"
 	"strings"
 	"time"
 )
 
-const embyCompatVersion = "4.8.11.0"
+const embyCompatVersion = emby.CompatVersion
 
-// normalizeEmbyPath strips /emby prefixes and reports whether the request is
-// an Emby compatibility path (either /emby/... or a root-level Emby route).
+func normalizeEmbyPath(raw string) (string, bool) { return emby.NormalizePath(raw) }
 
-func normalizeEmbyPath(raw string) (string, bool) {
-	p := path.Clean("/" + strings.TrimLeft(raw, "/"))
-	was := false
-	for len(p) >= 5 && strings.EqualFold(p[:5], "/emby") && (len(p) == 5 || p[5] == '/') {
-		was = true
-		p = p[5:]
-		if p == "" {
-			p = "/"
-		}
-	}
-	if !was {
-		pl := strings.ToLower(p)
-		switch {
-		case pl == "/items", strings.HasPrefix(pl, "/items/"),
-			strings.HasPrefix(pl, "/users/"), strings.HasPrefix(pl, "/system/"),
-			strings.HasPrefix(pl, "/videos/"), strings.HasPrefix(pl, "/shows/"),
-			strings.HasPrefix(pl, "/sessions/"), strings.HasPrefix(pl, "/web/"):
-			was = true
-		}
-	}
-	return p, was
-}
-
-func embyPublicPath(p string) bool {
-	switch strings.ToLower(p) {
-	case "/", "/system/ping", "/system/info/public", "/system/configuration/public", "/users/public", "/users/authenticatebyname",
-		"/web/manifest.json", "/web/index.html", "/web/strings/en-us.json":
-		return true
-	}
-	return false
-}
+func embyPublicPath(p string) bool { return emby.PublicPath(p) }
 
 func setEmbyAuthCookie(w http.ResponseWriter, tok string) {
 	if tok == "" {
@@ -121,8 +90,7 @@ func embyCORS(w http.ResponseWriter, r *http.Request) bool {
 		// Only same-origin pages and the native emby-local://app shell may read
 		// credentialed responses. Reflecting arbitrary origins allowed any site
 		// to read API responses with the emby token cookie attached.
-		allowed = origin == "emby-local://app" ||
-			origin == "http://"+r.Host || origin == "https://"+r.Host
+		allowed = emby.CORSOriginAllowed(origin, r.Host)
 		if allowed {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
