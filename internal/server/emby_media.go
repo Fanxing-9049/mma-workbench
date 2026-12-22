@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/emby"
 	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
@@ -138,50 +139,25 @@ func (s *Server) embyPlay(iid, ver string) (map[string]any, error) {
 			if err != nil {
 				return
 			}
-			dm, _ := d.(map[string]any)
-			ms := map[string]any{}
-			if arr, ok := dm["MediaSources"].([]any); ok && len(arr) > 0 {
-				ms, _ = arr[0].(map[string]any)
-			}
-			if ms == nil {
-				ms = map[string]any{}
-			}
-			streams, _ := ms["MediaStreams"].([]any)
-			v, a := map[string]any{}, map[string]any{}
-			for _, st := range streams {
-				sm, _ := st.(map[string]any)
-				if sm == nil {
-					continue
-				}
-				if sm["Type"] == "Video" && len(v) == 0 {
-					v = sm
-				}
-				if sm["Type"] == "Audio" && len(a) == 0 {
-					a = sm
-				}
-			}
-			codec = orEmpty(v["Codec"])
-			acodec = orEmpty(a["Codec"])
+			info := emby.ParsePlaybackInfo(d)
+			codec = info.Codec
+			acodec = info.ACodec
 			if width == 0 {
-				width = numInt(v["Width"])
+				width = info.Width
 			}
 			if height == 0 {
-				height = numInt(v["Height"])
+				height = info.Height
 			}
 			if container == "" {
-				container = orEmpty(ms["Container"])
+				container = info.Container
 			}
-			msid = orEmpty(ms["Id"])
-			session = orEmpty(dm["PlaySessionId"])
+			msid = info.MediaSourceID
+			session = info.PlaySessionID
 			if dur == 0 {
-				dur = numInt64(ms["RunTimeTicks"])
+				dur = info.DurationTicks
 			}
 			if _, item, err := s.embyJSON("GET", "/Users/"+uid+"/Items/"+iid, nil, nil, 6*time.Second); err == nil {
-				if im, ok := item.(map[string]any); ok {
-					if ud, ok := im["UserData"].(map[string]any); ok {
-						embyPos = numInt64(ud["PlaybackPositionTicks"])
-					}
-				}
+				embyPos = emby.PlaybackPosition(item)
 			}
 		}()
 	}
