@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/catalog"
 	nfopkg "mma/internal/nfo"
 	"mma/internal/store"
 	"net/url"
@@ -14,25 +15,12 @@ import (
 )
 
 var (
-	numRe             = regexp.MustCompile(`^([A-Za-z0-9]+-\d+)`)
 	catEpisodeCnLoose = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
 )
 
-func numOf(name string) string {
-	if m := numRe.FindStringSubmatch(strings.TrimSpace(name)); len(m) > 1 {
-		return m[1]
-	}
-	return ""
-}
+func numOf(name string) string { return catalog.NumOf(name) }
 
-func catFirst(a ...string) string {
-	for _, s := range a {
-		if s != "" {
-			return s
-		}
-	}
-	return ""
-}
+func catFirst(a ...string) string { return catalog.CatFirst(a...) }
 
 func urlQ(s string) string { return url.QueryEscape(s) }
 

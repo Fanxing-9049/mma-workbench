@@ -136,3 +136,23 @@ func EpisodeInfo(p string) (season, episode int, ok bool) {
 	}
 	return 0, 0, false
 }
+
+var numRe = regexp.MustCompile(`^([A-Za-z0-9]+-\d+)`)
+
+// NumOf extracts the leading episode code (e.g. "S01E03") from a name.
+func NumOf(name string) string {
+	if m := numRe.FindStringSubmatch(strings.TrimSpace(name)); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+// CatFirst returns the first non-empty string.
+func CatFirst(a ...string) string {
+	for _, s := range a {
+		if s != "" {
+			return s
+		}
+	}
+	return ""
+}
