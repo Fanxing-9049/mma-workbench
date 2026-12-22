@@ -141,6 +141,13 @@ func ComputeGapStats(db *sql.DB, idx *GapMdcIndex) map[string]any {
 		coalesce(sum(case when i.has_poster=0 or i.has_overview=0 then 1 else 0 end),0)
 		from item i join library l on l.id=i.library_id where i.deleted_at=0 and l.enabled=1`).Scan(&total, &noPoster, &noOverview, &missingAny)
 
+	var epTotal, epNoPlot, itemsNoEpPlot int64
+	_ = db.QueryRow(`select count(*),
+		coalesce(sum(case when coalesce(mf.ep_plot,'')='' then 1 else 0 end),0),
+		count(distinct case when coalesce(mf.ep_plot,'')='' then i.id end)
+		from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
+		where i.deleted_at=0 and l.enabled=1 and (coalesce(mf.season_no,0)>0 or coalesce(mf.episode_no,0)>0)`).Scan(&epTotal, &epNoPlot, &itemsNoEpPlot)
+
 	var javTotal, linked, failed int64
 	rows, err := db.Query(`select coalesce(i.num,''), l.name, coalesce(i.rel_dir,'')
 		from item i join library l on l.id=i.library_id
@@ -170,15 +177,18 @@ func ComputeGapStats(db *sql.DB, idx *GapMdcIndex) map[string]any {
 		rows.Close()
 	}
 	return map[string]any{
-		"total":           total,
-		"no_poster":       noPoster,
-		"no_overview":     noOverview,
-		"missing_any":     missingAny,
-		"jav_total":       javTotal,
-		"mdc_linked":      linked,
-		"mdc_unlinked":    javTotal - linked,
-		"mdc_failed":      failed,
-		"mdc_task_failed": idx.FailedTasks,
-		"ts":              time.Now().Unix(),
+		"total":            total,
+		"no_poster":        noPoster,
+		"no_overview":      noOverview,
+		"missing_any":      missingAny,
+		"episode_total":    epTotal,
+		"no_ep_plot":       epNoPlot,
+		"items_no_ep_plot": itemsNoEpPlot,
+		"jav_total":        javTotal,
+		"mdc_linked":       linked,
+		"mdc_unlinked":     javTotal - linked,
+		"mdc_failed":       failed,
+		"mdc_task_failed":  idx.FailedTasks,
+		"ts":               time.Now().Unix(),
 	}
 }

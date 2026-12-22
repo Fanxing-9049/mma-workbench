@@ -3,6 +3,7 @@ package server
 import (
 	"database/sql"
 	"log"
+	nfopkg "mma/internal/nfo"
 	"mma/internal/scanner"
 	"path/filepath"
 	"time"
@@ -113,6 +114,10 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 		subs := fe.Subs
 		container := fe.Container
 		epSeason, epNo := fe.EpSeason, fe.EpNo
+		epTitle, epPlot := "", ""
+		if epNo > 0 || epSeason > 0 {
+			epTitle, epPlot = nfopkg.EpisodeMeta(hostPath)
+		}
 		sz, mt := fe.Size, fe.Mtime
 		mid := oldByRel[relKey]
 		if mid == 0 {
@@ -132,16 +137,16 @@ func (c *Catalog) indexFolder(lib Library, libID int64, root, folder, relDir str
 			}
 		}
 		if mid > 0 {
-			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,season_no=?,episode_no=?,is_primary=?,has_sub=?,strm_url=? where id=?`,
-				v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL, mid); e != nil {
+			if _, e := tx.Exec(`update media_file set rel_path=?,host_path=?,kind=?,size=?,mtime=?,container=?,version_label=?,season_no=?,episode_no=?,is_primary=?,has_sub=?,strm_url=?,ep_title=?,ep_plot=? where id=?`,
+				v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL, epTitle, epPlot, mid); e != nil {
 				log.Printf("[catalog] update media_file %s: %v", hostPath, e)
 				continue
 			}
 			_, _ = tx.Exec("delete from media_probe where media_file_id=? and probed_mtime<>?", mid, mt)
 			_, _ = tx.Exec("delete from subtitle where media_file_id=?", mid)
 		} else {
-			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,season_no,episode_no,is_primary,has_sub,strm_url)
-				values(?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL).Scan(&mid); e != nil {
+			if e := tx.QueryRow(`insert into media_file(item_id,rel_path,host_path,kind,size,mtime,container,version_label,season_no,episode_no,is_primary,has_sub,strm_url,ep_title,ep_plot)
+				values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) returning id`, itemID, v, hostPath, kind, sz, mt, container, fe.VersionLabel, epSeason, epNo, isPrimary, hasSub, strmURL, epTitle, epPlot).Scan(&mid); e != nil {
 				log.Printf("[catalog] insert media_file %s: %v", hostPath, e)
 				continue
 			}

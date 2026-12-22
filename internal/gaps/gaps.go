@@ -318,6 +318,8 @@ func (s *Service) Items(lib, filter, term string, page, size int) map[string]any
 		where = append(where, "i.has_poster=0")
 	case "overview":
 		where = append(where, "i.has_overview=0")
+	case "ep_plot":
+		where = append(where, "exists(select 1 from media_file mf where mf.item_id=i.id and (coalesce(mf.season_no,0)>0 or coalesce(mf.episode_no,0)>0) and coalesce(mf.ep_plot,'')='')")
 	case "any":
 		where = append(where, "(i.has_poster=0 or i.has_overview=0)")
 	case "mdc_unlinked":
@@ -373,12 +375,17 @@ func (s *Service) Items(lib, filter, term string, page, size int) map[string]any
 	}
 	args2 := append(append([]any{}, args...), size, (page-1)*size)
 	rows := catalog.QueryMaps(db, `select i.*, l.name as lib,
-		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path
+		(select mf.host_path from media_file mf where mf.item_id=i.id order by mf.is_primary desc, mf.id limit 1) as host_path,
+		(select count(*) from media_file mf where mf.item_id=i.id and (coalesce(mf.season_no,0)>0 or coalesce(mf.episode_no,0)>0)) as ep_count,
+		(select count(*) from media_file mf where mf.item_id=i.id and (coalesce(mf.season_no,0)>0 or coalesce(mf.episode_no,0)>0) and coalesce(mf.ep_plot,'')='') as ep_no_plot
 		from `+ftsFrom+` where `+wq+` order by i.sort_title, i.id limit ? offset ?`, args2...)
 	items := make([]map[string]any, 0, len(rows))
 	for _, r := range rows {
 		if s.deps.CatalogItemMap != nil {
-			items = append(items, s.deps.CatalogItemMap(r))
+			m := s.deps.CatalogItemMap(r)
+			m["ep_count"] = catalog.GapInt(r["ep_count"])
+			m["ep_no_plot"] = catalog.GapInt(r["ep_no_plot"])
+			items = append(items, m)
 		} else {
 			items = append(items, r)
 		}

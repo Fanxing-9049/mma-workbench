@@ -22,7 +22,7 @@ func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
 	lib := strings.TrimSpace(firstOr(r.URL.Query(), "lib", ""))
 	f := firstOr(r.URL.Query(), "filter", "any")
 	switch f {
-	case "all", "poster", "overview", "any", "mdc_unlinked", "mdc_linked", "mdc_failed":
+	case "all", "poster", "overview", "ep_plot", "any", "mdc_unlinked", "mdc_linked", "mdc_failed":
 	default:
 		f = "any"
 	}

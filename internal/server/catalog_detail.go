@@ -81,8 +81,13 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 			v["season"] = se
 			v["episode"] = ep
 			v["episode_code"] = fmt.Sprintf("S%02dE%02d", se, ep)
-			// Per-episode metadata comes from the scraped sibling "<stem>.nfo".
-			title, plot := nfo.EpisodeMeta(host)
+			// Per-episode metadata is indexed from the scraped sibling
+			// "<stem>.nfo" during scan; fall back to reading it on demand for
+			// rows not backfilled yet.
+			title, plot := mapStr(f, "ep_title"), mapStr(f, "ep_plot")
+			if title == "" && plot == "" {
+				title, plot = nfo.EpisodeMeta(host)
+			}
 			v["episode_title"] = title
 			v["plot"] = plot
 		}

@@ -24,7 +24,7 @@ function gapTag(text, color){
   return `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(text)}</span>`;
 }
 function gapTabsHtml(){
-  return [["all","全部"],["poster","缺海报"],["overview","缺简介"],["any","缺任一"],["mdc_unlinked","未关联 MDC"],["mdc_linked","已关联 MDC"],["mdc_failed","任务失败"]]
+  return [["all","全部"],["poster","缺海报"],["overview","缺简介"],["ep_plot","缺分集简介"],["any","缺任一"],["mdc_unlinked","未关联 MDC"],["mdc_linked","已关联 MDC"],["mdc_failed","任务失败"]]
     .map(([k,n]) => `<div class="stab ${G.filter===k?"active":""}" data-gapk="${k}">${n}</div>`).join("");
 }
 function syncGapTabs(){
@@ -151,6 +151,7 @@ function renderGapStats(){
     tile("all", s.total, "总条目", "blue") +
     tile("poster", s.no_poster, "缺海报", "warn") +
     tile("overview", s.no_overview, "缺简介", "warn") +
+    tile("ep_plot", s.items_no_ep_plot, "缺分集简介", "warn", `共 ${s.no_ep_plot || 0}/${s.episode_total || 0} 集缺简介`) +
     tile("mdc_linked", s.mdc_linked, "MDC 已关联", "ok") +
     tile("mdc_unlinked", s.mdc_unlinked, "未关联 MDC", "") +
     tile("mdc_failed", s.mdc_failed, "任务失败", "bad", `MDC 任务失败 ${s.mdc_task_failed || 0} 条`);
@@ -190,6 +191,7 @@ function gapRowHtml(it){
   const tags = [];
   if (!it.has_poster) tags.push(gapTag("缺海报", "warn"));
   if (!it.has_overview) tags.push(gapTag("缺简介", "warn"));
+  if (it.ep_no_plot > 0) tags.push(gapTag(`缺分集简介 ${it.ep_no_plot}/${it.ep_count}`, "warn"));
   if (it.mdc_state === "linked"){
     const st = it.mdc_status;
     const failed = st === -1 || st === -2;

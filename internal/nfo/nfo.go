@@ -116,19 +116,48 @@ func EpisodeMeta(hostPath string) (string, string) {
 	return title, store.CleanPlot(plot)
 }
 
-// NfoInfo returns (title, plot) of the first .nfo in files (for folder scanning).
-func NfoInfo(dir string, files []string) (string, string) {
+// pickFolderNfo chooses the folder-level NFO. tvshow.nfo/movie.nfo win;
+// otherwise the first non-episode NFO is used. Per-episode <episodedetails>
+// files must never become the show/movie metadata (they are read via
+// EpisodeMeta instead).
+func pickFolderNfo(dir string, files []string) string {
+	for _, f := range files {
+		l := strings.ToLower(f)
+		if l == "tvshow.nfo" || l == "movie.nfo" {
+			return f
+		}
+	}
 	for _, f := range files {
 		if !strings.HasSuffix(strings.ToLower(f), ".nfo") {
 			continue
 		}
-		doc, err := ParseNfoFile(filepath.Join(dir, f))
+		b, err := os.ReadFile(filepath.Join(dir, f))
 		if err != nil {
-			return "", ""
+			continue
 		}
-		return strings.TrimSpace(string(doc.Title)), strings.TrimSpace(string(doc.Plot))
+		head := string(b)
+		if len(head) > 1024 {
+			head = head[:1024]
+		}
+		if strings.Contains(strings.ToLower(head), "<episodedetails") {
+			continue
+		}
+		return f
 	}
-	return "", ""
+	return ""
+}
+
+// NfoInfo returns (title, plot) of the folder-level .nfo in files.
+func NfoInfo(dir string, files []string) (string, string) {
+	f := pickFolderNfo(dir, files)
+	if f == "" {
+		return "", ""
+	}
+	doc, err := ParseNfoFile(filepath.Join(dir, f))
+	if err != nil {
+		return "", ""
+	}
+	return strings.TrimSpace(string(doc.Title)), strings.TrimSpace(string(doc.Plot))
 }
 
 // NfoFull mirrors _nfo_full(folder): returns {} when there is no readable .nfo.
@@ -137,11 +166,15 @@ func NfoFull(folder string) map[string]any {
 	if err != nil {
 		return map[string]any{}
 	}
+	names := make([]string, 0, len(ents))
 	for _, e := range ents {
-		name := e.Name()
-		if !strings.HasSuffix(strings.ToLower(name), ".nfo") {
-			continue
-		}
+		names = append(names, e.Name())
+	}
+	name := pickFolderNfo(folder, names)
+	if name == "" {
+		return map[string]any{}
+	}
+	{
 		doc, err := ParseNfoFile(filepath.Join(folder, name))
 		if err != nil {
 			return map[string]any{}
@@ -186,7 +219,6 @@ func NfoFull(folder string) map[string]any {
 			"actors":    actors,
 		}
 	}
-	return map[string]any{}
 }
 
 func NfoClean(s string) string {

@@ -74,6 +74,8 @@ CREATE TABLE IF NOT EXISTS media_file(
   is_primary INTEGER DEFAULT 0,
   has_sub INTEGER DEFAULT 0,
   strm_url TEXT DEFAULT '',
+  ep_title TEXT DEFAULT '',
+  ep_plot TEXT DEFAULT '',
   UNIQUE(item_id, rel_path)
 );
 CREATE INDEX IF NOT EXISTS idx_cat_file_item ON media_file(item_id);
@@ -295,6 +297,8 @@ func EnsureV2Schema(db *sql.DB) error {
 		{"media_file", "season_no", "INTEGER DEFAULT 0"},
 		{"media_file", "episode_no", "INTEGER DEFAULT 0"},
 		{"media_file", "strm_url", "TEXT DEFAULT ''"},
+		{"media_file", "ep_title", "TEXT DEFAULT ''"},
+		{"media_file", "ep_plot", "TEXT DEFAULT ''"},
 	}
 	for _, c := range cols {
 		if err := AddColumn(db, c.table, c.col, c.decl); err != nil {
@@ -312,10 +316,12 @@ func EnsureV2Schema(db *sql.DB) error {
 	}
 	var ver string
 	_ = db.QueryRow("select v from meta where k='catalog_derived_version'").Scan(&ver)
-	if ver == DerivedVersion {
-		return nil
+	if ver != DerivedVersion {
+		if err := BackfillDerived(db); err != nil {
+			return err
+		}
 	}
-	return BackfillDerived(db)
+	return BackfillEpisodeMeta(db)
 }
 
 // BackfillDerived fills series_key/season_no/episode_no for databases

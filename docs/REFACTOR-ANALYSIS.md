@@ -876,3 +876,13 @@ web/
 - 测试：`scraper/tmdb_test.go`、`server/item_scrape_test.go`（补缺、图片、重扫重放、MDC 库拒绝）。
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 全绿（server 98.8s）；构建部署 9216，实测 `斗破苍穹 (2017)/Season 1` 匹配 TMDB tv 79481 并补全简介等字段，JAV 条目返回 400 正经库限制。
 - 运行影响：本地修改未提交/未推送；线上 9216 已运行该构建。
+
+## 85. 分集简介索引与缺项统计（本地未推送）
+
+- `media_file` 新增 `ep_title`/`ep_plot` 列（`EnsureV2Schema` 自动加列）；`indexFolder` 对 `episode_no>0` 或 `season_no>0` 的文件读取同目录 `<stem>.nfo` 的 `EpisodeMeta` 写入；`BackfillEpisodeMeta`（meta `catalog_ep_meta_version=1`）启动时一次性回填历史分集，线上 13,885 集回填 8,493 集有简介、5,392 集缺简介。
+- `nfo.pickFolderNfo`：目录级 NFO 优先 `tvshow.nfo`/`movie.nfo`，跳过 `<episodedetails>` 分集 NFO；修复同目录存在分集 NFO 时扫描把第一集标题当成剧名的问题（`NfoInfo`/`NfoFull` 共用）。
+- 详情接口优先读 `media_file.ep_title/ep_plot`，空时才回退现场读 NFO，避免 174 集详情反复读文件。
+- 缺项统计：`ComputeGapStats` 新增 `episode_total`/`no_ep_plot`/`items_no_ep_plot`；工作台新增「缺分集简介」统计卡与筛选 tab（`filter=ep_plot`，handler 白名单已加），行内显示「缺分集简介 x/y」标签，行数据附带 `ep_count`/`ep_no_plot`。
+- 测试：`server/episode_meta_test.go`（索引分集 NFO、目录 NFO 不被分集覆盖、统计与筛选、详情返回分集简介）。
+- 验证：`go vet`、全量测试通过；部署 9216，`/api/gaps/stats` 返回 `episode_total=13885 / no_ep_plot=5392 / items_no_ep_plot=702`，`filter=ep_plot` total 702；仙逆详情 174 集中 137 集带简介。
+- 运行影响：本地修改未提交/未推送；线上 9216 已运行该构建。
