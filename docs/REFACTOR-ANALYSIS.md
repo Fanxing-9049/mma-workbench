@@ -685,3 +685,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 26 个有测试的包全绿（server 72.1s，emby 0.239s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 62. 阶段 2：Emby 客户端会话存储迁出（`internal/sessions`）
+
+- 新增 `internal/sessions`：`ClientSession`、`Store`（`WithLock`/`Len`）、`List(active, userID, isAdmin, serverID, now)`（空闲过期清理、非管理员只看自己、NowPlayingItem/PlayState DTO 组装，时间用 `emby.Date`）。
+- server：`emby_session_store.go` 变类型别名（`embyClientSession`/`embySessionStore`）；`emby_sessions.go` 删除结构体定义与列表实现，`embySessionsList` 改为取参数后一行调 `s.embySess.List(...)`；`embyTrackSession` 不动（仍用请求头/catalog 元数据写 Store）。
+- `sessions_test.go`：非管理员过滤+过期清理+DTO 字段、管理员可见、ActiveWithinSeconds 窗口。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 27 个有测试的包全绿（server 141.9s，sessions 0.006s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
