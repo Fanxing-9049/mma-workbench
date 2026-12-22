@@ -1,6 +1,7 @@
 package server
 
 import (
+	"mma/internal/emby"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -167,39 +168,7 @@ func (s *Server) embyDisplayPreferences(w http.ResponseWriter, r *http.Request, 
 func (s *Server) embySubtitleStreams(fid int64, embyID string, tok string) []map[string]any {
 	rows := s.catQueryMaps(`select s.rel_path, s.lang, s.label, s.format
 		from subtitle s where s.media_file_id=? order by s.rel_path`, fid)
-	if len(rows) == 0 {
-		return nil
-	}
-	out := []map[string]any{}
-	for i, row := range rows {
-		rel := mapStr(row, "rel_path")
-		codec := strings.ToLower(mapStr(row, "format"))
-		if codec == "" {
-			codec = strings.TrimPrefix(strings.ToLower(filepath.Ext(rel)), ".")
-		}
-		if codec != "vtt" && codec != "ass" && codec != "ssa" {
-			codec = "srt"
-		}
-		url := "/emby/Videos/" + embyID + "/" + strconv.FormatInt(fid, 10) + "/Subtitles/" + strconv.Itoa(i) + "/Stream.vtt"
-		if tok != "" {
-			url += "?api_key=" + tok
-		}
-		lang := mapStr(row, "lang")
-		if lang == "" {
-			lang = "chi"
-		}
-		disp := mapStr(row, "label")
-		if disp == "" {
-			disp = rel
-		}
-		out = append(out, map[string]any{
-			"Type": "Subtitle", "Index": 2 + i, "Codec": codec, "Language": lang,
-			"DisplayTitle": disp, "IsExternal": true,
-			"DeliveryUrl": url,
-			"IsDefault":   i == 0, "IsForced": false,
-		})
-	}
-	return out
+	return emby.SubtitleStreams(rows, fid, embyID, tok)
 }
 
 // embySubtitleVTT serves /emby/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.vtt
