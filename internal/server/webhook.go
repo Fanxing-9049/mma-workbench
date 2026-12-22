@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 	"time"
@@ -74,9 +75,9 @@ func webhookLevelRank(level string) int {
 
 func (s *Server) webhookConfig() (enabled, allowPrivate bool, eps []webhookEndpoint) {
 	m := s.sysCfgSnapshot()
-	v := strings.ToLower(strings.TrimSpace(pyStr(m["webhook_enabled"])))
+	v := strings.ToLower(strings.TrimSpace(store.PyStr(m["webhook_enabled"])))
 	sysEnabled := v == "1" || v == "true" || v == "on"
-	pv := strings.ToLower(strings.TrimSpace(pyStr(m["webhook_allow_private"])))
+	pv := strings.ToLower(strings.TrimSpace(store.PyStr(m["webhook_allow_private"])))
 	allowPrivate = pv == "1" || pv == "true" || pv == "on"
 	// Endpoints may also be declared in mma.yaml (top-level `webhooks:`), which
 	// is handy for container deployments that manage config as a file. YAML
@@ -111,10 +112,10 @@ func parseYAMLWebhookList(list []any) []webhookEndpoint {
 			continue
 		}
 		ep := webhookEndpoint{
-			Name:     strings.TrimSpace(pyStr(mm["name"])),
-			URL:      strings.TrimSpace(pyStr(mm["url"])),
-			Secret:   strings.TrimSpace(pyStr(mm["secret"])),
-			MinLevel: strings.ToLower(strings.TrimSpace(pyStr(mm["min_level"]))),
+			Name:     strings.TrimSpace(store.PyStr(mm["name"])),
+			URL:      strings.TrimSpace(store.PyStr(mm["url"])),
+			Secret:   strings.TrimSpace(store.PyStr(mm["secret"])),
+			MinLevel: strings.ToLower(strings.TrimSpace(store.PyStr(mm["min_level"]))),
 			Enabled:  true,
 		}
 		if ep.MinLevel == "" {
@@ -128,11 +129,11 @@ func parseYAMLWebhookList(list []any) []webhookEndpoint {
 		}
 		if evs, ok := mm["events"].([]any); ok {
 			for _, e := range evs {
-				if p := strings.TrimSpace(pyStr(e)); p != "" {
+				if p := strings.TrimSpace(store.PyStr(e)); p != "" {
 					ep.Events = append(ep.Events, p)
 				}
 			}
-		} else if str := strings.TrimSpace(pyStr(mm["events"])); str != "" {
+		} else if str := strings.TrimSpace(store.PyStr(mm["events"])); str != "" {
 			for _, p := range strings.Split(str, ",") {
 				if p = strings.TrimSpace(p); p != "" {
 					ep.Events = append(ep.Events, p)

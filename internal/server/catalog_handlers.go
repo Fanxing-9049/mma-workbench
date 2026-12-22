@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"sort"
 	"strings"
@@ -97,7 +98,7 @@ func (s *Server) handleCatalogWatch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) setCatalogWatchSetting(enabled bool) error {
 	return s.cfgStore.update(func(d map[string]any) error {
-		cat := asMap(d["catalog"])
+		cat := store.AsMap(d["catalog"])
 		if cat == nil {
 			cat = map[string]any{}
 		}

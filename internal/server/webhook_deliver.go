@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -68,7 +69,7 @@ func (s *Server) emit(level, category, action, message string, data map[string]a
 // system.webhook_silence_sec: empty = 60, "0" disables suppression.
 func (s *Server) webhookSilenceSec() int {
 	m := s.sysCfgSnapshot()
-	raw := strings.TrimSpace(pyStr(m["webhook_silence_sec"]))
+	raw := strings.TrimSpace(store.PyStr(m["webhook_silence_sec"]))
 	if raw == "" {
 		return 60
 	}

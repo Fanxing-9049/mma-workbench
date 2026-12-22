@@ -9,18 +9,19 @@ import (
 	"time"
 
 	"mma/internal/notify"
+	"mma/internal/store"
 )
 
 // ---- 入库通知（后端设置 + Telegram） ----
 
 func (s *Server) notifyConfig() (enabled bool, token, chat, proxy, apiBase string) {
 	m := s.sysCfgSnapshot()
-	v := strings.ToLower(strings.TrimSpace(pyStr(m["notify_enabled"])))
+	v := strings.ToLower(strings.TrimSpace(store.PyStr(m["notify_enabled"])))
 	enabled = v == "1" || v == "true" || v == "on"
-	token = strings.TrimSpace(pyStr(m["tg_token"]))
-	chat = strings.TrimSpace(pyStr(m["tg_chat_id"]))
-	proxy = strings.TrimSpace(pyStr(m["tg_proxy"]))
-	apiBase = strings.TrimRight(strings.TrimSpace(pyStr(m["tg_api_base"])), "/")
+	token = strings.TrimSpace(store.PyStr(m["tg_token"]))
+	chat = strings.TrimSpace(store.PyStr(m["tg_chat_id"]))
+	proxy = strings.TrimSpace(store.PyStr(m["tg_proxy"]))
+	apiBase = strings.TrimRight(strings.TrimSpace(store.PyStr(m["tg_api_base"])), "/")
 	if apiBase == "" {
 		apiBase = "https://api.telegram.org"
 	}
@@ -46,7 +47,7 @@ func (s *Server) notifyEventEnabled(event string) bool {
 		key = "notify_new_episode"
 	}
 	if v, ok := m[key]; ok {
-		t := strings.ToLower(strings.TrimSpace(pyStr(v)))
+		t := strings.ToLower(strings.TrimSpace(store.PyStr(v)))
 		if t == "0" || t == "false" || t == "off" {
 			return false
 		}
@@ -105,7 +106,7 @@ func (s *Server) notifyItemEvent(itemID int64, pubID, event, title, lib, num, po
 	caption := strings.Join(lines, "\n")
 	var err error
 	m := s.sysCfgSnapshot()
-	sendPoster := strings.ToLower(strings.TrimSpace(pyStr(m["notify_send_poster"]))) != "0"
+	sendPoster := strings.ToLower(strings.TrimSpace(store.PyStr(m["notify_send_poster"]))) != "0"
 	if sendPoster && posterPath != "" {
 		err = sendTGPhoto(token, chat, proxy, apiBase, posterPath, caption)
 	} else {
@@ -210,13 +211,13 @@ func (s *Server) handleNotifyImportEmby(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	err = s.cfgStore.update(func(d map[string]any) error {
-		sys := asMap(d["system"])
+		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
 		}
 		sys["tg_token"] = token
 		sys["tg_chat_id"] = chat
-		if strings.TrimSpace(pyStr(sys["tg_proxy"])) == "" {
+		if strings.TrimSpace(store.PyStr(sys["tg_proxy"])) == "" {
 			sys["tg_proxy"] = "http://127.0.0.1:7890"
 		}
 		d["system"] = sys

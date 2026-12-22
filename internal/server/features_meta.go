@@ -40,7 +40,7 @@ func (s *Server) resolveFeatures() map[string]any {
 		v := false
 		val, src = &v, "env"
 	default:
-		if fm := asMap(cfg["features"]); fm != nil {
+		if fm := store.AsMap(cfg["features"]); fm != nil {
 			if b, ok := fm["mdc"].(bool); ok {
 				v := b
 				val, src = &v, "config"
@@ -112,7 +112,7 @@ func (s *Server) featuresInfo() map[string]any {
 	}
 	cfg := s.cfgStore.load()
 	return map[string]any{
-		"lib_card_fields": pyStr(cfg["lib_card_fields"]),
+		"lib_card_fields": store.PyStr(cfg["lib_card_fields"]),
 		"version":         s.cfg.Version, "mdc": f.Mdc, "mdc_source": f.Source,
 		"mdc_detected": f.Detected, "mdc_reason": f.Reason,
 		"emby": embyDBOK, "emby_db": embyDBOK, "emby_url": s.cfg.EmbyURL,

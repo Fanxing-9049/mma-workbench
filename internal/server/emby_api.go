@@ -176,7 +176,7 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 		mdcNumber := ""
 		if m := mp[filepath.Clean(folder)]; m != nil {
 			mdcID = m[0]
-			mdcNumber = pyStr(m[1])
+			mdcNumber = store.PyStr(m[1])
 		}
 		img := mapStr(r, "Images")
 		overview := mapStr(r, "Overview")

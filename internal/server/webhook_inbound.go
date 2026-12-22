@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 )
@@ -15,7 +16,7 @@ func (s *Server) handleWebhookInbound(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 405, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
-	token := strings.TrimSpace(pyStr(s.sysCfgSnapshot()["webhook_inbound_token"]))
+	token := strings.TrimSpace(store.PyStr(s.sysCfgSnapshot()["webhook_inbound_token"]))
 	if token == "" {
 		writeJSON(w, 403, map[string]any{"ok": false, "error": "inbound webhook disabled"})
 		return

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 	"sync"
@@ -92,7 +93,7 @@ func (s *Server) adminRolePermissions(w http.ResponseWriter, r *http.Request, st
 		}
 		perms := map[string]bool{}
 		for _, x := range raw {
-			p := strings.TrimSpace(pyStr(x))
+			p := strings.TrimSpace(store.PyStr(x))
 			if p == "" {
 				continue
 			}

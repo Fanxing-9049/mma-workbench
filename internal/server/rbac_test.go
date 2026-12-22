@@ -129,10 +129,10 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	for _, x := range rawLibs {
 		m := x.(map[string]any)
 		if m["name"] == "库A" {
-			libAID = pyStr(m["public_id"])
+			libAID = store.PyStr(m["public_id"])
 		}
 		if m["name"] == "库B" {
-			libBID = pyStr(m["public_id"])
+			libBID = store.PyStr(m["public_id"])
 		}
 	}
 	if libAID == "" || libBID == "" {
@@ -141,7 +141,7 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 
 	// Owner cannot be demoted or deleted.
 	_, me := owner.do("GET", "/api/me", nil)
-	ownerID := pyStr(me["id"])
+	ownerID := store.PyStr(me["id"])
 	if code, _ := owner.do("PATCH", "/api/admin/users/"+ownerID, map[string]any{"role_id": "user"}); code != 400 {
 		t.Fatalf("demote owner = %d, want 400", code)
 	}
@@ -155,7 +155,7 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("create alice = %d %v", code, created)
 	}
-	aliceID := pyStr(created["user"].(map[string]any)["id"])
+	aliceID := store.PyStr(created["user"].(map[string]any)["id"])
 	if aliceID == "" {
 		t.Fatalf("no alice id: %#v", created)
 	}
@@ -203,7 +203,7 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	}
 
 	// Find libB item id directly in DB.
-	itB := srv.catItemByPublic(pyStr(itemA["id"]))
+	itB := srv.catItemByPublic(store.PyStr(itemA["id"]))
 	if itB == nil {
 		t.Fatal("itemA lookup failed")
 	}
@@ -222,7 +222,7 @@ func TestRBACLibraryACLAndOwnerProtection(t *testing.T) {
 	if code, _ := alice.do("GET", "/api/stream?id="+itemBID, nil); code != 403 {
 		t.Fatalf("alice stream libB = %d, want 403", code)
 	}
-	if code, _ := alice.do("GET", "/api/emby/detail?id="+pyStr(itemA["id"]), nil); code != 200 {
+	if code, _ := alice.do("GET", "/api/emby/detail?id="+store.PyStr(itemA["id"]), nil); code != 200 {
 		t.Fatalf("alice detail libA = %d, want 200", code)
 	}
 

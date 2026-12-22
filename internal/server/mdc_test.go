@@ -354,7 +354,7 @@ func TestLibsPost(t *testing.T) {
 	}
 	for _, c := range cases {
 		code, r := e.postJSON("/api/libs", c.body)
-		if code != 400 || !strings.Contains(pyStr(r["error"]), c.want) {
+		if code != 400 || !strings.Contains(store.PyStr(r["error"]), c.want) {
 			t.Fatalf("libs invalid %v: %d %v", c.body, code, r)
 		}
 	}

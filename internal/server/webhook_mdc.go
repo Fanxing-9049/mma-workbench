@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"mma/internal/store"
 	"strings"
 	"time"
 )
@@ -72,9 +73,9 @@ func (st *mdcWatchState) tick(s *Server) {
 			continue
 		}
 		st.seen[id] = true
-		num := pyStr(r["number"])
-		title := pyStr(r["title"])
-		errMsg := pyStr(r["error_message"])
+		num := store.PyStr(r["number"])
+		title := store.PyStr(r["title"])
+		errMsg := store.PyStr(r["error_message"])
 		msg := fmt.Sprintf("MDC 任务失败 #%d %s %s", id, num, title)
 		if errMsg != "" {
 			msg += ": " + errMsg

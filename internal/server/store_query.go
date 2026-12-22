@@ -74,7 +74,7 @@ func orEmpty(v any) string {
 	if !pyTruthy(v) {
 		return ""
 	}
-	return pyStr(v)
+	return store.PyStr(v)
 }
 
 func boolOf(v any) bool { return pyTruthy(v) }
@@ -85,7 +85,7 @@ func (s *Server) rowToItem(r map[string]any) map[string]any {
 	ir := jsonObj(get("image_result"))
 	pr := jsonObj(get("parse_result"))
 	md := jsonObj(get("metadata"))
-	em := asMap(pr["extra_meta"])
+	em := store.AsMap(pr["extra_meta"])
 	if em == nil {
 		em = map[string]any{}
 	}
@@ -199,7 +199,7 @@ func catText(v any) string {
 				return k
 			}
 			if vv != nil {
-				return pyStr(vv)
+				return store.PyStr(vv)
 			}
 			return k
 		}

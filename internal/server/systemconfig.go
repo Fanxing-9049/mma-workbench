@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"mma/internal/store"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,7 +12,7 @@ import (
 // sysCfgSnapshot returns the persisted "system" section of mma.yaml.
 func (s *Server) sysCfgSnapshot() map[string]any {
 	d := s.cfgStore.load()
-	m := asMap(d["system"])
+	m := store.AsMap(d["system"])
 	if m == nil {
 		return map[string]any{}
 	}
@@ -19,47 +20,47 @@ func (s *Server) sysCfgSnapshot() map[string]any {
 }
 
 func (s *Server) applySystemMap(m map[string]any) {
-	if v := strings.TrimSpace(pyStr(m["emby_url"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["emby_url"])); v != "" {
 		s.cfg.EmbyURL = strings.TrimRight(v, "/")
 	}
-	if v := strings.TrimSpace(pyStr(m["emby_db"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["emby_db"])); v != "" {
 		s.cfg.EmbyDB = v
 	}
-	if v := strings.TrimSpace(pyStr(m["emby_auth_db"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["emby_auth_db"])); v != "" {
 		s.cfg.EmbyAuthDB = v
 	}
-	if v := strings.TrimSpace(pyStr(m["emby_media_prefix"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["emby_media_prefix"])); v != "" {
 		s.cfg.EmbyMediaPrefix = v
 	}
-	if v := strings.TrimSpace(pyStr(m["emby_media_host"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["emby_media_host"])); v != "" {
 		s.cfg.EmbyMediaHost = v
 		if !strings.HasSuffix(s.cfg.EmbyMediaHost, "/") {
 			s.cfg.EmbyMediaHost += "/"
 		}
 	}
-	if v := strings.TrimSpace(pyStr(m["mdc_api"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["mdc_api"])); v != "" {
 		s.cfg.MdcAPI = strings.TrimRight(v, "/")
 	}
-	if v := strings.TrimSpace(pyStr(m["mdc_db"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["mdc_db"])); v != "" {
 		s.cfg.MdcDB = v
 	}
-	if v := strings.TrimSpace(pyStr(m["mdc_config"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["mdc_config"])); v != "" {
 		s.cfg.MdcConfig = v
 	}
-	if v := strings.TrimSpace(pyStr(m["actor_photos"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["actor_photos"])); v != "" {
 		s.cfg.ActorPhotos = v
 	}
-	if v := strings.TrimSpace(pyStr(m["ps_db"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["ps_db"])); v != "" {
 		s.cfg.PsDB = v
 	}
-	if v := strings.TrimSpace(pyStr(m["path_map"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["path_map"])); v != "" {
 		pm := []PathMapEntry{}
 		for _, e := range parseKVPairs(v, ";") {
 			pm = append(pm, PathMapEntry{Container: e.Name, Host: e.Host})
 		}
 		s.cfg.PathMap = pm
 	}
-	if v := strings.TrimSpace(pyStr(m["disks"])); v != "" {
+	if v := strings.TrimSpace(store.PyStr(m["disks"])); v != "" {
 		s.cfg.Disks = parseKVPairs(v, ";")
 	}
 }
@@ -97,21 +98,21 @@ func (s *Server) systemConfigPayload() map[string]any {
 		"ps_db":                     s.cfg.PsDB,
 		"path_map":                  strings.Join(pm, ";"),
 		"disks":                     strings.Join(dk, ";"),
-		"notify_enabled":            pyStr(m["notify_enabled"]),
-		"tg_token_set":              pyStr(m["tg_token"]) != "",
-		"tg_chat_id":                pyStr(m["tg_chat_id"]),
-		"tg_proxy":                  pyStr(m["tg_proxy"]),
-		"tg_api_base":               pyStr(m["tg_api_base"]),
-		"notify_send_poster":        pyStr(m["notify_send_poster"]),
-		"notify_new_item":           pyStr(m["notify_new_item"]),
-		"notify_new_episode":        pyStr(m["notify_new_episode"]),
-		"lib_card_fields":           pyStr(m["lib_card_fields"]),
+		"notify_enabled":            store.PyStr(m["notify_enabled"]),
+		"tg_token_set":              store.PyStr(m["tg_token"]) != "",
+		"tg_chat_id":                store.PyStr(m["tg_chat_id"]),
+		"tg_proxy":                  store.PyStr(m["tg_proxy"]),
+		"tg_api_base":               store.PyStr(m["tg_api_base"]),
+		"notify_send_poster":        store.PyStr(m["notify_send_poster"]),
+		"notify_new_item":           store.PyStr(m["notify_new_item"]),
+		"notify_new_episode":        store.PyStr(m["notify_new_episode"]),
+		"lib_card_fields":           store.PyStr(m["lib_card_fields"]),
 		"catalog_watch":             watch,
-		"webhook_enabled":           pyStr(m["webhook_enabled"]),
-		"webhook_allow_private":     pyStr(m["webhook_allow_private"]),
+		"webhook_enabled":           store.PyStr(m["webhook_enabled"]),
+		"webhook_allow_private":     store.PyStr(m["webhook_allow_private"]),
 		"webhook_endpoints":         s.webhookEndpointsForPayload(),
-		"webhook_inbound_token_set": pyStr(m["webhook_inbound_token"]) != "",
-		"webhook_silence_sec":       pyStr(m["webhook_silence_sec"]),
+		"webhook_inbound_token_set": store.PyStr(m["webhook_inbound_token"]) != "",
+		"webhook_silence_sec":       store.PyStr(m["webhook_silence_sec"]),
 		"config_file":               s.cfg.ConfigFile,
 	}
 	if f, ok := m["features"]; ok {
@@ -167,7 +168,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	changedKeys := []string{}
 	err := s.cfgStore.update(func(d map[string]any) error {
-		sys := asMap(d["system"])
+		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
 		}
@@ -180,7 +181,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			if !present {
 				continue
 			}
-			val := strings.TrimSpace(pyStr(v))
+			val := strings.TrimSpace(store.PyStr(v))
 			if (k == "tg_token" || k == "webhook_inbound_token") && val == "" {
 				continue
 			}
@@ -197,7 +198,7 @@ func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {
 			changedKeys = append(changedKeys, k)
 		}
 		if v, ok := req["webhook_inbound_token_clear"]; ok {
-			switch strings.ToLower(strings.TrimSpace(pyStr(v))) {
+			switch strings.ToLower(strings.TrimSpace(store.PyStr(v))) {
 			case "1", "true", "on", "yes":
 				delete(sys, "webhook_inbound_token")
 				changedKeys = append(changedKeys, "webhook_inbound_token")
@@ -260,7 +261,7 @@ func (s *Server) handleLibsReorder(w http.ResponseWriter, r *http.Request) {
 	out := make([]Library, 0, len(cur))
 	seen := map[string]bool{}
 	for _, x := range arr {
-		nm := pyStr(x)
+		nm := store.PyStr(x)
 		l, ok := byName[nm]
 		if !ok {
 			writeErr(w, 400, "未知媒体库: "+nm)

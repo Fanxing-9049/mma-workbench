@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"golang.org/x/crypto/bcrypt"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 	"time"
@@ -127,7 +128,7 @@ func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request, st *authStor
 }
 
 func resolveRoleID(db *sql.DB, v any) string {
-	raw := strings.TrimSpace(pyStr(v))
+	raw := strings.TrimSpace(store.PyStr(v))
 	if raw == "" {
 		return roleUser
 	}
@@ -154,8 +155,8 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, 400, "bad request")
 		return
 	}
-	username := strings.TrimSpace(pyStr(req["username"]))
-	pw := pyStr(req["password"])
+	username := strings.TrimSpace(store.PyStr(req["username"]))
+	pw := store.PyStr(req["password"])
 	if username == "" || pw == "" {
 		writeErr(w, 400, "username and password required")
 		return
@@ -175,7 +176,7 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, 400, "unknown role")
 		return
 	}
-	display := strings.TrimSpace(pyStr(req["display_name"]))
+	display := strings.TrimSpace(store.PyStr(req["display_name"]))
 	if display == "" {
 		display = username
 	}
@@ -226,7 +227,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 	}
 	display := target.DisplayName
 	if v, ok := req["display_name"]; ok {
-		display = strings.TrimSpace(pyStr(v))
+		display = strings.TrimSpace(store.PyStr(v))
 	}
 	roleID := target.RoleID
 	if v, ok := req["role_id"]; ok {
@@ -282,7 +283,7 @@ func (s *Server) adminUpdateUser(w http.ResponseWriter, r *http.Request, st *aut
 		writeErr(w, 500, err.Error())
 		return
 	}
-	if pw := pyStr(req["password"]); pw != "" {
+	if pw := store.PyStr(req["password"]); pw != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(pw), bcryptCost)
 		if err == nil {
 			_, _ = st.db.Exec(`update users set pw_hash=?, updated_at=? where id=?`, string(hash), now, target.ID)
@@ -355,7 +356,7 @@ func (s *Server) adminUserResetPW(w http.ResponseWriter, r *http.Request, st *au
 		writeErr(w, 400, "bad request")
 		return
 	}
-	pw := pyStr(req["password"])
+	pw := store.PyStr(req["password"])
 	if pw == "" {
 		writeErr(w, 400, "password required")
 		return
@@ -432,12 +433,12 @@ func (s *Server) adminUserLibraries(w http.ResponseWriter, r *http.Request, st *
 			return
 		}
 		for _, x := range raw {
-			m := asMap(x)
+			m := store.AsMap(x)
 			if m == nil {
 				continue
 			}
-			pid := strings.TrimSpace(pyStr(firstAny(m["library_public_id"], m["public_id"], m["id"])))
-			name := strings.TrimSpace(pyStr(m["name"]))
+			pid := strings.TrimSpace(store.PyStr(firstAny(m["library_public_id"], m["public_id"], m["id"])))
+			name := strings.TrimSpace(store.PyStr(m["name"]))
 			if pid == "" && name != "" {
 				pid = s.catalogLibraryPublicIDByName(name)
 			}

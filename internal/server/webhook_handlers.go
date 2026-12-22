@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"mma/internal/store"
 	"net/http"
 	"strconv"
 	"strings"
@@ -134,12 +135,12 @@ func (s *Server) handleWebhookLog(w http.ResponseWriter, r *http.Request) {
 		cw := csv.NewWriter(w)
 		_ = cw.Write([]string{"id", "ts", "time", "event_id", "action", "level", "category", "message", "endpoint", "url", "ok", "status", "error", "attempts", "duration_ms"})
 		for _, r := range rows2 {
-			ts, _ := strconv.ParseInt(pyStr(r["ts"]), 10, 64)
+			ts, _ := strconv.ParseInt(store.PyStr(r["ts"]), 10, 64)
 			_ = cw.Write([]string{
-				pyStr(r["id"]), pyStr(r["ts"]), time.Unix(ts, 0).Format(time.RFC3339),
-				pyStr(r["event_id"]), pyStr(r["action"]), pyStr(r["level"]), pyStr(r["category"]),
-				pyStr(r["message"]), pyStr(r["endpoint"]), pyStr(r["url"]), pyStr(r["ok"]),
-				pyStr(r["status"]), pyStr(r["error"]), pyStr(r["attempts"]), pyStr(r["duration_ms"]),
+				store.PyStr(r["id"]), store.PyStr(r["ts"]), time.Unix(ts, 0).Format(time.RFC3339),
+				store.PyStr(r["event_id"]), store.PyStr(r["action"]), store.PyStr(r["level"]), store.PyStr(r["category"]),
+				store.PyStr(r["message"]), store.PyStr(r["endpoint"]), store.PyStr(r["url"]), store.PyStr(r["ok"]),
+				store.PyStr(r["status"]), store.PyStr(r["error"]), store.PyStr(r["attempts"]), store.PyStr(r["duration_ms"]),
 			})
 		}
 		cw.Flush()
@@ -202,7 +203,7 @@ func (s *Server) handleWebhookRetry(w http.ResponseWriter, r *http.Request) {
 		results := []map[string]any{}
 		succeeded, failed := 0, 0
 		for _, r := range rows {
-			id, _ := strconv.ParseInt(pyStr(r["id"]), 10, 64)
+			id, _ := strconv.ParseInt(store.PyStr(r["id"]), 10, 64)
 			res := s.webhookRetryOne(st, id)
 			results = append(results, res)
 			if ok, _ := res["ok"].(bool); ok {
@@ -232,7 +233,7 @@ func (s *Server) webhookRetryOne(st *authStore, id int64) map[string]any {
 		return map[string]any{"id": id, "ok": false, "not_found": true, "error": "投递记录不存在"}
 	}
 	row := rows[0]
-	rowURL := pyStr(row["url"])
+	rowURL := store.PyStr(row["url"])
 	_, _, eps := s.webhookConfig()
 	var ep *webhookEndpoint
 	for i := range eps {
@@ -245,14 +246,14 @@ func (s *Server) webhookRetryOne(st *authStore, id int64) map[string]any {
 		return map[string]any{"id": id, "ok": false, "error": "端点已不在配置中: " + rowURL}
 	}
 	var ev webhookEvent
-	if p := pyStr(row["payload"]); p != "" {
+	if p := store.PyStr(row["payload"]); p != "" {
 		_ = json.Unmarshal([]byte(p), &ev)
 	}
 	if ev.Action == "" {
-		ev.Action = pyStr(row["action"])
-		ev.Level = pyStr(row["level"])
-		ev.Category = pyStr(row["category"])
-		ev.Message = pyStr(row["message"])
+		ev.Action = store.PyStr(row["action"])
+		ev.Level = store.PyStr(row["level"])
+		ev.Category = store.PyStr(row["category"])
+		ev.Message = store.PyStr(row["message"])
 	}
 	ev.ID = newEventID()
 	ev.TS = time.Now().Unix()

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,7 +30,7 @@ func setWebhookCfg(t *testing.T, s *Server, enabled, allowPrivate bool, eps []we
 		ap = "1"
 	}
 	err := s.cfgStore.update(func(d map[string]any) error {
-		sys := asMap(d["system"])
+		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
 		}
@@ -369,7 +370,7 @@ func TestWebhookInbound(t *testing.T) {
 	}
 	// Configure token.
 	if err := s.cfgStore.update(func(d map[string]any) error {
-		sys := asMap(d["system"])
+		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
 		}
@@ -472,11 +473,11 @@ func TestWebhookLogFiltersAndRetry(t *testing.T) {
 	}
 	var deployRow map[string]any
 	for _, rw := range rows {
-		if pyStr(rw["action"]) == "ci.deploy" {
+		if store.PyStr(rw["action"]) == "ci.deploy" {
 			deployRow = rw
 		}
 	}
-	if deployRow == nil || !strings.Contains(pyStr(deployRow["payload"]), `"ci.deploy"`) || !strings.Contains(pyStr(deployRow["payload"]), `"job":7`) {
+	if deployRow == nil || !strings.Contains(store.PyStr(deployRow["payload"]), `"ci.deploy"`) || !strings.Contains(store.PyStr(deployRow["payload"]), `"job":7`) {
 		t.Fatalf("payload not stored: %v", rows)
 	}
 
@@ -574,7 +575,7 @@ func TestWebhookSilenceWindow(t *testing.T) {
 	s := newAuthServer(t, t.TempDir())
 	setSilence := func(v string) {
 		if err := s.cfgStore.update(func(d map[string]any) error {
-			sys := asMap(d["system"])
+			sys := store.AsMap(d["system"])
 			if sys == nil {
 				sys = map[string]any{}
 			}
@@ -610,7 +611,7 @@ func TestWebhookSilenceWindow(t *testing.T) {
 func TestWebhookInboundTokenClear(t *testing.T) {
 	s := newAuthServer(t, t.TempDir())
 	if err := s.cfgStore.update(func(d map[string]any) error {
-		sys := asMap(d["system"])
+		sys := store.AsMap(d["system"])
 		if sys == nil {
 			sys = map[string]any{}
 		}

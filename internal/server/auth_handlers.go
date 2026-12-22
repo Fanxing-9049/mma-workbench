@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"golang.org/x/crypto/bcrypt"
+	"mma/internal/store"
 	"net/http"
 	"strings"
 	"time"
@@ -115,10 +116,10 @@ func (s *Server) handleChangePW(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]any{"ok": false, "error": "bad request"})
 		return
 	}
-	oldPW := pyStr(req["old"])
-	newPW := pyStr(req["new"])
+	oldPW := store.PyStr(req["old"])
+	newPW := store.PyStr(req["new"])
 	if newPW == "" {
-		newPW = pyStr(req["new_password"])
+		newPW = store.PyStr(req["new_password"])
 	}
 	if oldPW == "" || len(newPW) < 8 {
 		writeJSON(w, 400, map[string]any{"ok": false, "error": "新密码至少 8 位"})

@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"mma/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -316,7 +317,7 @@ func TestConfigStoreYAML(t *testing.T) {
 	if arr, ok := got["libraries"].([]any); !ok || len(arr) != 1 {
 		t.Fatalf("reload libraries = %#v", got["libraries"])
 	}
-	if port := asMap(got["server"])["port"]; port != "9212" {
+	if port := store.AsMap(got["server"])["port"]; port != "9212" {
 		t.Fatalf("port after roundtrip = %#v", port)
 	}
 }

@@ -110,19 +110,19 @@ func (s *Server) normalizeLibPath(p, source string) (string, bool) {
 }
 
 func (s *Server) cleanLib(x any) (Library, bool) {
-	m := asMap(x)
+	m := store.AsMap(x)
 	if m == nil {
 		return Library{}, false
 	}
-	name := strings.TrimSpace(pyStr(orEmpty(m["name"])))
+	name := strings.TrimSpace(store.PyStr(orEmpty(m["name"])))
 	if r := []rune(name); len(r) > 60 {
 		name = string(r[:60])
 	}
-	src := strings.TrimSpace(pyStr(orEmpty(m["source"])))
+	src := strings.TrimSpace(store.PyStr(orEmpty(m["source"])))
 	if src == "" {
 		src = "emby"
 	}
-	rawPath := strings.TrimSpace(pyStr(orEmpty(m["path"])))
+	rawPath := strings.TrimSpace(store.PyStr(orEmpty(m["path"])))
 	if name == "" || (src != "emby" && src != "folder" && src != "local") || !strings.HasPrefix(rawPath, "/") {
 		return Library{}, false
 	}
@@ -159,13 +159,13 @@ func (s *Server) getLibraries() []Library {
 	if !pyTruthy(cfg["emby"]) && !pyTruthy(cfg["home"]) {
 		return []Library{}
 	}
-	eRaw := asMap(cfg["emby"])["libs"]
-	hRaw := asMap(cfg["home"])["rails"]
+	eRaw := store.AsMap(cfg["emby"])["libs"]
+	hRaw := store.AsMap(cfg["home"])["rails"]
 	eList, eIsList := eRaw.([]any)
 	hList, hIsList := hRaw.([]any)
 	inList := func(list []any, name string) bool {
 		for _, v := range list {
-			if pyStr(v) == name {
+			if store.PyStr(v) == name {
 				return true
 			}
 		}

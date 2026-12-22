@@ -630,15 +630,15 @@ func TestEmbyDisabledMode(t *testing.T) {
 		t.Fatalf("capabilities: %d %v", code, cap)
 	}
 	code, d := e.getJSON("/api/emby/detail?id=aaaa0001")
-	if code != 404 || !strings.Contains(pyStr(d["error"]), "未配置 Emby 数据库") {
+	if code != 404 || !strings.Contains(store.PyStr(d["error"]), "未配置 Emby 数据库") {
 		t.Fatalf("detail without emby db: %d %v", code, d)
 	}
 	code, p := e.getJSON("/api/emby/play?id=aaaa0001")
-	if code != 404 || !strings.Contains(pyStr(p["error"]), "未配置 Emby 数据库") {
+	if code != 404 || !strings.Contains(store.PyStr(p["error"]), "未配置 Emby 数据库") {
 		t.Fatalf("play without emby db: %d %v", code, p)
 	}
 	code, its := e.getJSON("/api/emby/items?filter=all")
-	if code != 200 || numInt(its["total"]) != 0 || !strings.Contains(pyStr(its["error"]), "未配置 Emby 数据库") {
+	if code != 200 || numInt(its["total"]) != 0 || !strings.Contains(store.PyStr(its["error"]), "未配置 Emby 数据库") {
 		t.Fatalf("items without emby db: %d %v", code, its)
 	}
 	code, ov := e.getJSON("/api/emby/overview")

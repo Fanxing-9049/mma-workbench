@@ -36,10 +36,10 @@ func (s *Server) handleLibsPost(w http.ResponseWriter, r *http.Request) {
 		c, ok := s.cleanLib(x)
 		if !ok {
 			nm, src := "", ""
-			if m := asMap(x); m != nil {
-				nm, src = pyStr(m["name"]), pyStr(m["source"])
+			if m := store.AsMap(x); m != nil {
+				nm, src = store.PyStr(m["name"]), store.PyStr(m["source"])
 			} else {
-				nm = pyStr(x)
+				nm = store.PyStr(x)
 			}
 			hint := ""
 			if src == "emby" {
@@ -108,7 +108,7 @@ func (s *Server) handleFeaturesPost(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, present := req["mdc"]; present {
 		err := s.cfgStore.update(func(cfg map[string]any) error {
-			feats := asMap(cfg["features"])
+			feats := store.AsMap(cfg["features"])
 			if feats == nil {
 				feats = map[string]any{}
 			}
@@ -183,7 +183,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	act := pyStr(req["action"])
+	act := store.PyStr(req["action"])
 	ids, ok := parseIDList(req)
 	if !ok {
 		writeErr(w, 400, "bad request")
@@ -272,8 +272,8 @@ func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	act := pyStr(req["action"])
-	iid := pyStr(req["id"])
+	act := store.PyStr(req["action"])
+	iid := store.PyStr(req["id"])
 	if !hexIDRe.MatchString(iid) {
 		writeErr(w, 400, "bad id")
 		return
@@ -304,7 +304,7 @@ func (s *Server) handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad request")
 		return
 	}
-	iid := pyStr(req["id"])
+	iid := store.PyStr(req["id"])
 	if !hexIDRe.MatchString(iid) {
 		writeErr(w, 400, "bad id")
 		return
@@ -316,7 +316,7 @@ func (s *Server) handleEmbyProgress(w http.ResponseWriter, r *http.Request) {
 		ticks := mapInt64Must(req, "ticks")
 		durTicks := mapInt64Must(req, "duration_ticks")
 		stopped, _ := req["stopped"].(bool)
-		s.catalogProgressSave(iid, pyStr(req["ver"]), ticks, durTicks, stopped, s.reqUserKey(r))
+		s.catalogProgressSave(iid, store.PyStr(req["ver"]), ticks, durTicks, stopped, s.reqUserKey(r))
 		writeJSON(w, 200, map[string]any{"ok": true, "local": true, "catalog": true})
 		return
 	}
