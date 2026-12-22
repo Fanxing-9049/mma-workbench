@@ -75,3 +75,37 @@ func TestParseLibraries(t *testing.T) {
 		t.Fatal("empty name accepted")
 	}
 }
+
+func TestBuildItemsWhere(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService(func() config.Config { return config.Config{} }, config.NewStore(filepath.Join(root, "cfg.json")))
+	elibs := []config.Library{
+		{Name: "库A", Path: "/Media/115/A/"},
+		{Name: "库B", Path: "/Media/115/B"},
+	}
+	w, args, bad := svc.BuildItemsWhere(elibs, "", "1=1", "")
+	if bad || w != "(Path like ? or Path like ?) and 1=1" && w != "type=5 and (Path like ? or Path like ?) and 1=1" {
+		t.Fatalf("where=%q args=%v bad=%v", w, args, bad)
+	}
+	if len(args) != 2 || args[0] != "/Media/115/A/%" || args[1] != "/Media/115/B/%" {
+		t.Fatalf("args=%v", args)
+	}
+	w, args, bad = svc.BuildItemsWhere(elibs, "库B", "1=1", " 50%_ ")
+	if bad || len(args) != 5 {
+		t.Fatalf("lib+term where=%q args=%v bad=%v", w, args, bad)
+	}
+	if w != "type=5 and (Path like ? or Path like ?) and 1=1 and Path like ? and (Name like ? or Path like ?)" {
+		t.Fatalf("lib+term where=%q", w)
+	}
+	if args[2] != "/Media/115/B/%" || args[3] != "% 50 %" || args[4] != "% 50 %" {
+		t.Fatalf("lib+term args=%v", args)
+	}
+	if _, _, bad := svc.BuildItemsWhere(elibs, "不存在", "1=1", ""); !bad {
+		t.Fatal("unknown lib should be badLib")
+	}
+	// No emby-page libs -> lw "0".
+	w, args, bad = svc.BuildItemsWhere(nil, "", "1=1", "")
+	if bad || len(args) != 0 || w != "type=5 and 0 and 1=1" {
+		t.Fatalf("no libs where=%q args=%v bad=%v", w, args, bad)
+	}
+}

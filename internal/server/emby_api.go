@@ -111,29 +111,10 @@ func (s *Server) embyItems(q url.Values, allowed map[string]bool) (int, any) {
 			"error": "未配置 Emby 数据库（library.db）"}
 	}
 	elibs := s.embyPageLibraries()
-	lw, lwa := s.embyLibsWhere(elibs)
-	where := []string{"type=5", lw, embyFilters[f]}
-	args := append([]any{}, lwa...)
-	if lib != "" {
-		var hitLib *Library
-		for i := range elibs {
-			if elibs[i].Name == lib {
-				hitLib = &elibs[i]
-				break
-			}
-		}
-		if hitLib == nil {
-			return 400, map[string]any{"error": "bad lib"}
-		}
-		where = append(where, "Path like ?")
-		args = append(args, strings.TrimRight(hitLib.Path, "/")+"/%")
+	w, args, badLib := s.libService().BuildItemsWhere(elibs, lib, embyFilters[f], term)
+	if badLib {
+		return 400, map[string]any{"error": "bad lib"}
 	}
-	if term != "" {
-		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
-		where = append(where, "(Name like ? or Path like ?)")
-		args = append(args, like, like)
-	}
-	w := strings.Join(where, " and ")
 	db, err := s.embyDB()
 	if err != nil {
 		return 500, map[string]any{"error": err.Error()}

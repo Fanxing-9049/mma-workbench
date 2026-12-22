@@ -286,6 +286,36 @@ func (s *Service) EmbyLibsWhere(libs []config.Library) (string, []any) {
 	return "(" + strings.Join(parts, " or ") + ")", pats
 }
 
+// BuildItemsWhere builds the Emby Items SQL predicate and args: type=5, the
+// emby-page library Path filter, the chosen filter predicate, an optional lib
+// prefix and an optional sanitized name/path LIKE term. badLib is true when
+// lib is not one of elibs.
+func (s *Service) BuildItemsWhere(elibs []config.Library, lib, filterSQL, term string) (where string, args []any, badLib bool) {
+	lw, lwa := s.EmbyLibsWhere(elibs)
+	parts := []string{"type=5", lw, filterSQL}
+	args = append([]any{}, lwa...)
+	if lib != "" {
+		var hitLib *config.Library
+		for i := range elibs {
+			if elibs[i].Name == lib {
+				hitLib = &elibs[i]
+				break
+			}
+		}
+		if hitLib == nil {
+			return "", nil, true
+		}
+		parts = append(parts, "Path like ?")
+		args = append(args, strings.TrimRight(hitLib.Path, "/")+"/%")
+	}
+	if term != "" {
+		like := "%" + strings.NewReplacer("%", "", "_", "").Replace(term) + "%"
+		parts = append(parts, "(Name like ? or Path like ?)")
+		args = append(args, like, like)
+	}
+	return strings.Join(parts, " and "), args, false
+}
+
 func (s *Service) LibOfPath(p string, libs []config.Library) string {
 	best, nm := "", ""
 	for _, l := range libs {
