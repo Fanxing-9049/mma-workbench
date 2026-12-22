@@ -784,3 +784,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 57.7s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 74. 阶段 2：Emby Items 谓词拼装迁出（`libcfg.Service.BuildItemsWhere`）
+
+- `internal/libcfg/libcfg.go` 新增 `BuildItemsWhere(elibs, lib, filterSQL, term) (where, args, badLib)`：`type=5` + `EmbyLibsWhere` + filter 谓词 + 可选 lib 路径前缀 + 可选去 `%`/`_` 的 Name/Path LIKE；lib 不在 elibs 时 badLib=true。
+- server `emby_api.go` 的 `embyItems`：原 where/args 拼装与 hitLib 查找整段替换为一次调用，badLib 仍返回 400 `bad lib`。
+- 测试：`libcfg_test.go` 新增 `TestBuildItemsWhere`（无 lib、lib+term、未知 lib、无 emby 库）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 64.8s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
