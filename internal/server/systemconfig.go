@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"mma/internal/config"
 	"mma/internal/store"
 	"net/http"
 	"net/url"
@@ -55,13 +56,13 @@ func (s *Server) applySystemMap(m map[string]any) {
 	}
 	if v := strings.TrimSpace(store.PyStr(m["path_map"])); v != "" {
 		pm := []PathMapEntry{}
-		for _, e := range parseKVPairs(v, ";") {
+		for _, e := range config.ParseKVPairs(v, ";") {
 			pm = append(pm, PathMapEntry{Container: e.Name, Host: e.Host})
 		}
 		s.cfg.PathMap = pm
 	}
 	if v := strings.TrimSpace(store.PyStr(m["disks"])); v != "" {
-		s.cfg.Disks = parseKVPairs(v, ";")
+		s.cfg.Disks = config.ParseKVPairs(v, ";")
 	}
 }
 

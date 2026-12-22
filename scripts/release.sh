@@ -11,7 +11,7 @@
 #   2. 工作区除 CHANGELOG.md 外无未提交改动
 #
 # 流程：
-#   bump internal/server/config.go -> go vet/test/build -> docker build
+#   bump internal/config/runtime.go -> go vet/test/build -> docker build
 #   -> commit -> tag -> 源码 tarball -> push 分支+tag -> GitHub Release -> TG 群通知
 #
 # 可用环境变量：
@@ -54,7 +54,7 @@ fi
 REPO_DIR="$(git rev-parse --show-toplevel)"
 cd "$REPO_DIR"
 
-CONFIG="internal/server/config.go"
+CONFIG="internal/config/runtime.go"
 CHANGELOG="CHANGELOG.md"
 GITHUB_REPO="${GITHUB_REPO:-Fanxing-9049/mma-workbench}"
 GH_TOKEN_FILE="${GH_TOKEN_FILE:-/root/.hermes/profiles/bruce2/github_token}"
