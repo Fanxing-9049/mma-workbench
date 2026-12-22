@@ -759,3 +759,11 @@ web/
 - 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 50.6s）。
 - 运行影响：无（仅本地分支，线上 9216 未动）。
 
+## 71. 阶段 2：详情字段推导迁出（`emby.DetailFieldsFor`）
+
+- 新增 `internal/emby/detail.go`：`DetailFields`（Name/Plot/Year/Premiere）+ `DetailFieldsFor(row, nfo)`——plot 取 Overview→NFO plot→outline 并 `store.CleanPlot`；year 取 ProductionYear，falsy 时回退纯数字 NFO year；premiere 取 NFO premiered，row PremiereDate 为 int64/float64 非 0 时按本地时区格式化 `2006-01-02`；name 取 Name，空则 NFO title。
+- server `emby_media.go` 的 `embyDetail`：plot/year/premiere/name 三段推导替换为一次 `emby.DetailFieldsFor`。
+- 测试：`emby/detail_test.go`（NFO 回退、row 优先、非数字年份丢弃）。
+- 验证：`gofmt -l` 空，`go vet` 通过，`TMPDIR=/tmp go test -count=1 ./...` 29 个有测试的包全绿（server 73.3s）。
+- 运行影响：无（仅本地分支，线上 9216 未动）。
+
