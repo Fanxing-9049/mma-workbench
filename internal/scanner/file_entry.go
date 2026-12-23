@@ -50,7 +50,16 @@ func MediaFileFor(dir, relDir, name string, itemSeason int, primary bool) FileEn
 	}
 	container := strings.TrimPrefix(filepath.Ext(name), ".")
 	epSeason, epNo := itemSeason, 0
-	if se, ep, ok := catalog.EpisodeInfoLoose(filepath.ToSlash(filepath.Join(relDir, name))); ok {
+	// A multi-part movie (cd1/cd2/Part 3) is not an episode, even when the
+	// filename starts with a number like a date (27 07 2025 ... cd1).
+	if _, isPart := catalog.PartInfo(name); isPart {
+		if se, ep, ok := catalog.EpisodeInfo(filepath.ToSlash(filepath.Join(relDir, name))); ok {
+			epSeason, epNo = se, ep
+			if itemSeason > 0 {
+				epSeason = itemSeason
+			}
+		}
+	} else if se, ep, ok := catalog.EpisodeInfoLoose(filepath.ToSlash(filepath.Join(relDir, name))); ok {
 		epSeason, epNo = se, ep
 		if itemSeason > 0 {
 			epSeason = itemSeason

@@ -14,8 +14,9 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
   const allTags = [...(d.genres || []), ...(d.tags || [])].filter(Boolean);
   const uniq = a => a.filter((x, i) => x && a.indexOf(x) === i);
   const tags = uniq(allTags).slice(0, 8);
+  const partMode = !!d.part_mode;
   const seasonCount = groups.filter(g => g.season > 0).length;
-  const meta = [d.year, d.lib, seasonCount ? "共" + seasonCount + "季" : "", vs.length ? vs.length + "集" : ""].filter(Boolean);
+  const meta = [d.year, d.lib, (!partMode && seasonCount) ? "共" + seasonCount + "季" : "", vs.length ? vs.length + (partMode ? "段" : "集") : ""].filter(Boolean);
   const hero = d.backdrop || d.poster || "";
   const unwatched = vs.filter(v => !v.played);
   const rowTitle = unwatched.length ? "尚未观看" : "全部已看";
@@ -25,7 +26,7 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
   const curHtml = cur && cur.label ? `<div class="se-current" ${curRoute ? `data-se-route="${esc(curRoute)}"` : ""}>
     <div class="se-current-img"><img src="${esc(seriesThumb(d, cur))}" alt="" loading="lazy" data-fb="${esc(d.backdrop || d.poster || "")}" onerror="if(this.dataset.fb){this.onerror=null;this.src=this.dataset.fb}else{this.style.visibility='hidden'}"></div>
     <div class="se-current-info">
-      <div class="se-current-k">当前集 · ${esc(cur.episode_code || cur.label)}${(!cur.played && curPct > 0) ? " · 已看 " + curPct + "%" : ""}</div>
+      <div class="se-current-k">${partMode ? "当前分段" : "当前集"} · ${esc(cur.episode_code || cur.label)}${(!cur.played && curPct > 0) ? " · 已看 " + curPct + "%" : ""}</div>
       <div class="se-current-t">${esc(cur.label || "")}</div>
       <div class="se-current-f">${esc(seriesBaseName(cur.file))}</div>
       <div class="se-current-p">${esc(d.plot || "暂无简介")}</div>
@@ -53,18 +54,18 @@ export function renderSeriesHome(d, groups, r, shots, rerender){
       </div>
       ${curHtml}
       <div class="se-section">
-        <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + " 集未看" : "共 " + vs.length + " 集"}</small></h2>
+        <h2>${rowTitle} <small>${unwatched.length ? "共 " + unwatched.length + (partMode ? " 段未看" : " 集未看") : "共 " + vs.length + (partMode ? " 段" : " 集")}</small></h2>
         ${seriesRail(row.map(v => seriesEpisodeCard(d, v, v === cur)).join("") || '<div class="empty">没有剧集</div>')}
       </div>
       ${shotGalleryHtml(shots) ? `<div class="se-section"><h2>剧照 <small>${shots.length} 张</small></h2>${shotGalleryHtml(shots)}</div>` : ""}
-      <div class="se-section">
+      ${partMode ? "" : `<div class="se-section">
         <h2>全部剧季 <small>共 ${groups.length} 季</small></h2>
         ${seriesRail(groups.map(g => `<button type="button" class="se-season" data-se-route="${esc(seriesSeasonRoute(d.id, g.season))}">
           <div class="se-season-img"><img src="${esc(d.poster || "")}" alt="" loading="lazy"><span class="se-badge">${g.versions.length}</span></div>
           <div class="se-season-title">${esc(seriesSeasonLabel(g.season))}</div>
           <div class="se-season-sub">${g.versions.length} 集</div>
         </button>`).join(""))}
-      </div>
+      </div>`}
     </div>
   </div>`;
   seriesBindActions(d, c, rerender);

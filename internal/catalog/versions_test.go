@@ -91,15 +91,20 @@ func TestPartInfoAndMultiPartEpisodeMode(t *testing.T) {
 		{"rel_path": "Couture 5 cd2.strm"},
 		{"rel_path": "Couture 5 cd4.strm"},
 	}
-	if !SortEpisodeFiles(files) {
-		t.Fatal("expected multi-part movie to use episode mode")
+	if SortEpisodeFiles(files) {
+		t.Fatal("multi-part movie must not use episode mode")
 	}
 	for i, f := range files {
-		if f["rel_path"] != "Couture 5 cd"+string(rune('1'+i))+".strm" {
+		wantPath := "Couture 5 cd" + string(rune('1'+i)) + ".strm"
+		if f["rel_path"] != wantPath {
 			t.Fatalf("order[%d]=%v", i, f["rel_path"])
 		}
-		if lab := FileLabel(f, true); lab != "第"+string(rune('1'+i))+"集" {
-			t.Fatalf("label[%d]=%q", i, lab)
+		wantLabel := "cd" + string(rune('1'+i))
+		if lab := FileLabel(f, false); lab != wantLabel {
+			t.Fatalf("label[%d]=%q want %q", i, lab, wantLabel)
+		}
+		if lab := FileLabel(f, true); lab != wantLabel {
+			t.Fatalf("label episode-mode[%d]=%q want %q", i, lab, wantLabel)
 		}
 	}
 	// Mixed part + non-part files stay in version mode.

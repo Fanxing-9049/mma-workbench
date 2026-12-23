@@ -2,7 +2,7 @@ package server
 
 import "testing"
 
-func TestCatalogDetailMultiPartMovieUsesEpisodeMode(t *testing.T) {
+func TestCatalogDetailMultiPartMovieUsesPartLabels(t *testing.T) {
 	srv, _ := setupCatalogTestServer(t, false)
 	c := srv.cat
 	var libID int64
@@ -25,23 +25,26 @@ func TestCatalogDetailMultiPartMovieUsesEpisodeMode(t *testing.T) {
 	if d == nil {
 		t.Fatal("detail nil")
 	}
-	if ep, _ := d["episode_mode"].(bool); !ep {
-		t.Fatalf("episode_mode=%v", d["episode_mode"])
+	if ep, _ := d["episode_mode"].(bool); ep {
+		t.Fatalf("episode_mode=%v, want false", d["episode_mode"])
+	}
+	if pm, _ := d["part_mode"].(bool); !pm {
+		t.Fatalf("part_mode=%v, want true", d["part_mode"])
 	}
 	vs, _ := d["versions"].([]map[string]any)
 	if len(vs) != 5 {
 		t.Fatalf("versions=%d", len(vs))
 	}
 	for i, v := range vs {
-		want := "第" + string(rune('1'+i)) + "集"
+		want := "cd" + string(rune('1'+i))
 		if v["label"] != want {
 			t.Fatalf("v[%d].label=%v want %s", i, v["label"], want)
 		}
-		if v["episode"] != i+1 || v["season"] != 1 {
-			t.Fatalf("v[%d] season=%v episode=%v", i, v["season"], v["episode"])
+		if v["part"] != i+1 || v["season"] != 1 || v["episode"] != i+1 {
+			t.Fatalf("v[%d] routing fields part=%v season=%v episode=%v", i, v["part"], v["season"], v["episode"])
 		}
-		if v["episode_code"] != "S01E0"+string(rune('1'+i)) {
-			t.Fatalf("v[%d].episode_code=%v", i, v["episode_code"])
+		if _, ok := v["episode_code"]; ok {
+			t.Fatalf("v[%d] should not have episode_code: %v", i, v["episode_code"])
 		}
 		if v["file_id"] == nil {
 			t.Fatalf("v[%d] missing file_id", i)

@@ -100,12 +100,22 @@ func (s *Server) catArtworkPathFile(pub, kind string, fid int64) string {
 	if it == nil || fid <= 0 {
 		return ""
 	}
-	rows := s.catQueryMaps("select host_path from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(it, "id"))
+	rows := s.catQueryMaps("select host_path, rel_path from media_file where id=? and item_id=? limit 1", fid, mapInt64Must(it, "id"))
 	if len(rows) == 0 {
 		return ""
 	}
 	folder := filepath.Dir(mapStr(rows[0], "host_path"))
 	if kind == "poster" {
+		// Prefer the per-file card image next to the media file:
+		// "foo cd2.strm" -> "foo cd2-poster.jpg". This is what multi-part
+		// cards must show instead of the item's first poster.
+		rel := mapStr(rows[0], "rel_path")
+		base := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))
+		for _, ext := range []string{".jpg", ".jpeg", ".png", ".webp"} {
+			if p := filepath.Join(folder, base+"-poster"+ext); store.FileExists(p) {
+				return p
+			}
+		}
 		names := []string{}
 		if ents, err := os.ReadDir(folder); err == nil {
 			for _, e := range ents {

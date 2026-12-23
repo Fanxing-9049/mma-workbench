@@ -27,6 +27,12 @@ func ItemFolderSeason(it map[string]any) (int, bool) {
 
 // FileLabel renders the display label for a media file row.
 func FileLabel(f map[string]any, episodeMode bool) string {
+	rel := MapStr(f, "rel_path")
+	if _, ok := PartInfo(rel); ok {
+		if lab := PartLabel(rel); lab != "" {
+			return lab
+		}
+	}
 	if episodeMode {
 		if s, e, ok := EpisodeInfoLoose(MapStr(f, "rel_path")); ok {
 			if s == 0 {
@@ -97,7 +103,9 @@ func SortEpisodeFiles(files []map[string]any) bool {
 				nj, _ := PartInfo(MapStr(files[j], "rel_path"))
 				return ni < nj
 			})
-			return true
+			// Multi-part movies are not TV episodes: sort them, but report
+			// non-episode mode so the UI shows cd1/cd2 labels instead of SxxExx.
+			return false
 		}
 	}
 	if !okMode {

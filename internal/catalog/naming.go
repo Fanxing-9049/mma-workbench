@@ -16,6 +16,7 @@ var (
 	catEpisodeCnRe = regexp.MustCompile(`第\s*(\d{1,4})\s*集`)
 	catEpisodeBare = regexp.MustCompile(`^(\d{1,4})(?:[^0-9]|$)`)
 	catPartRe      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:cd|disc|disk|part|pt)[ ._-]*(\d{1,3})(?:[^0-9]|$)`)
+	catPartTokenRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])((?:cd|disc|disk|part|pt)[ ._-]*(\d{1,3}))(?:[^0-9]|$)`)
 )
 
 // EpisodeInfoOrPart falls back to multi-part movie markers when the file
@@ -28,6 +29,16 @@ func EpisodeInfoOrPart(p string) (season, episode int, ok bool) {
 		return 1, n, true
 	}
 	return 0, 0, false
+}
+
+// PartLabel returns the original multi-part marker (cd1, Disc 2, Part 3)
+// so the UI can show it instead of an episode label.
+func PartLabel(p string) string {
+	base := strings.TrimSpace(strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
+	if m := catPartTokenRe.FindStringSubmatch(base); len(m) > 1 {
+		return strings.Join(strings.Fields(strings.TrimSpace(m[1])), " ")
+	}
+	return ""
 }
 
 // PartInfo recognizes multi-part movie markers (CD1, Disc 2, Part 3, PT4)

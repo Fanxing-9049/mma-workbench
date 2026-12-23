@@ -35,6 +35,7 @@ export function renderMovieView(d, id, shots, selIdx){
   if (allTags.some(x => /LTX/i.test(x))) flags.push("LTX");
   const flagText = flags.length ? flags.join(" · ") : (d.lib || "详情");
   const epMode = !!d.episode_mode;
+  const partMode = !epMode && !!d.part_mode;
   const meta = [d.premiere, d.studio, d.runtime ? d.runtime + " 分钟" : "", d.lib, resText(vs[selIdx]), d.num].filter(Boolean);
   const verHtml = vs.length ? vs.map((v, i) => `<button class="kb-ver ${epMode ? "kb-ep" : ""} ${i === selIdx ? "on" : ""}" data-i="${i}" title="${esc(v.file || v.label || "")}">
       <span class="tag"><b>${esc(vtag(v))}</b></span>${epMode ? "" : `<span class="vmediatxt">${esc(resText(v))}</span>`}${v.extZh ? '<span class="kb-ext">外挂字幕</span>' : ""}</button>`).join("") : '<div class="empty">没有找到可播放的文件</div>';
@@ -60,10 +61,10 @@ export function renderMovieView(d, id, shots, selIdx){
             <button id="kbWatched"><b>○</b>标为已看</button>
           </div>
           ${d.plot ? `<p class="kb-plot">${esc(d.plot)}</p>` : ""}
-          <h3>${epMode ? "剧集" : "版本"} · ${vs.length} ${epMode ? "集" : "个"}</h3>
+          <h3>${epMode ? "剧集" : partMode ? "分段" : "版本"} · ${vs.length} ${epMode ? "集" : partMode ? "段" : "个"}</h3>
           <div id="kbVers" class="kb-vers">${verHtml}</div>
           ${actorHtml ? `<h3>演员</h3><div class="kb-actors">${actorHtml}</div>` : ""}
-          ${shotHtml ? `<h3>剧照 · ${shots.length}</h3>${shotHtml}` : ""}
+          <div id="kbShots">${shotHtml ? `<h3>剧照 · ${shots.length}</h3>${shotHtml}` : ""}</div>
           ${genres.length ? `<h3>类型</h3><div class="kb-chips">${genres.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
           ${seriesChips.length ? `<h3>系列与厂牌</h3><div class="kb-chips">${seriesChips.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}
         </div>

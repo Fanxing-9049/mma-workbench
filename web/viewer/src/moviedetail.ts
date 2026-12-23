@@ -3,7 +3,7 @@ import { clearSeriesState } from "./seriesdetail";
 import { renderSeriesRoute } from "./episodedetail";
 import { renderMovieView } from "./moviedetailview";
 import { initMovieDetailBind, bindMovieDetail } from "./moviedetailbind";
-import { mountHero, adaptPoster } from "./detailmedia";
+import { mountHero, adaptPoster, bindShotLightbox, shotGalleryHtml } from "./detailmedia";
 
 export interface MovieDetailDeps {
   currentMovieId: () => string;
@@ -24,13 +24,16 @@ export async function renderMovie(){
   const c = $("content");
   if (!id){ c.innerHTML = '<div class="empty">无效的影片 ID</div>'; return; }
   c.innerHTML = '<div class="loading">加载中…</div>';
-  let d, shots = [];
+  let d;
+  const shotsPromise = api("/api/emby/shots?id=" + encodeURIComponent(id))
+    .then(sh => (sh && sh.items) || [])
+    .catch(() => []);
   try { d = await api("/api/emby/detail?id=" + encodeURIComponent(id)); }
   catch(e){ c.innerHTML = `<div class="empty">加载失败：${esc(e.message)}</div>`; return; }
   if (deps.currentMovieId() !== id) return;
-  try { const sh = await api("/api/emby/shots?id=" + encodeURIComponent(id)); shots = (sh && sh.items) || []; } catch(e){}
-  if (deps.currentMovieId() !== id) return;
-  if (d.episode_mode){
+  if (d.episode_mode || d.part_mode){
+    const shots = await shotsPromise;
+    if (deps.currentMovieId() !== id) return;
     MV_STATE = null;
     renderSeriesRoute(d, shots, deps.currentMovieRoute());
     return;
@@ -39,8 +42,17 @@ export async function renderMovie(){
   const vs = d.versions || [];
   const selIdx = Math.max(0, vs.findIndex(v => v.current));
   MV_STATE = { d, sel: selIdx };
-  c.innerHTML = renderMovieView(d, id, shots, selIdx);
+  // Render the detail immediately; shots can arrive a bit later (first load
+  // may generate thumbnails) and fill the gallery slot when ready.
+  c.innerHTML = renderMovieView(d, id, [], selIdx);
   bindMovieDetail(d, id);
-  mountHero($("kbArt"), d, shots);
+  mountHero($("kbArt"), d, []);
   adaptPoster($("kbPoster"));
+  shotsPromise.then(shots => {
+    if (deps.currentMovieId() !== id) return;
+    const slot = $("kbShots");
+    if (slot) slot.innerHTML = shots.length ? `<h3>剧照 · ${shots.length}</h3>${shotGalleryHtml(shots)}` : "";
+    bindShotLightbox(document);
+    if (shots.length) mountHero($("kbArt"), d, shots);
+  });
 }

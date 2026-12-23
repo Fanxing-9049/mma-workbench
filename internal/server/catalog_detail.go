@@ -23,6 +23,16 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 	if !episodeMode && len(files) > 1 && catalogIsShowItem(it) {
 		episodeMode = true
 	}
+	partMode := false
+	if !episodeMode && len(files) > 1 {
+		partMode = true
+		for _, f := range files {
+			if _, ok := catalog.PartInfo(mapStr(f, "rel_path")); !ok {
+				partMode = false
+				break
+			}
+		}
+	}
 	mediaState := map[int64]map[string]any{}
 	for _, r := range s.userQueryMaps("select media_file_id, favorite, played from media_user where item_id=? and user_key=?", itemID, userKey) {
 		mediaState[mapInt64Must(r, "media_file_id")] = r
@@ -73,6 +83,15 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		v["path"] = host
 		v["folder"] = filepath.Dir(host)
 		catalogVersionUserState(v, fid, mediaState[fid], progressState[fid])
+		if partMode {
+			if n, ok := catalog.PartInfo(mapStr(f, "rel_path")); ok {
+				v["part"] = n
+				// Internal routing fields only; the UI shows cd1/cd2 labels
+				// and must not render SxxExx episode codes for parts.
+				v["season"] = 1
+				v["episode"] = n
+			}
+		}
 		if episodeMode {
 			se, ep, _ := catalog.EpisodeInfoOrPart(mapStr(f, "rel_path"))
 			if hasItemSeason && se > 0 {
@@ -135,7 +154,7 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 		"path": primaryHost, "folder": filepath.Dir(primaryHost), "poster": poster, "backdrop": backdrop,
 		"has_nfo": mapInt64Must(it, "nfo_mtime") > 0 || mapInt64Must(it, "has_overview") > 0, "has_poster": mapInt64Must(it, "has_poster") > 0, "has_overview": mapInt64Must(it, "has_overview") > 0, "tmdb_scraped": tmdbScraped, "tmdb_id": tmdbID, "width": width, "height": height, "duration_ms": durationMs,
 		"original": mapStr(it, "original"), "series": mapStr(it, "series"), "label": mapStr(it, "label"), "publisher": mapStr(it, "publisher"),
-		"size": size, "versions": versions, "episode_mode": episodeMode,
+		"size": size, "versions": versions, "episode_mode": episodeMode, "part_mode": partMode,
 		"favorite": fav == 1, "played": played == 1,
 	}
 	eligible, info, linked := s.mdcItemState(it)

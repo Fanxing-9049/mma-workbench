@@ -18,7 +18,8 @@ export function seriesGroups(d){
 export function seriesThumb(d, v){
   // 剧集模式优先每集抽帧缩略图；poster_scope="version" 常只是同目录共用海报，放后面
   if (v && v.file_id && d && d.episode_mode) return "/api/emby/epthumb?id=" + encodeURIComponent(d.id) + "&fid=" + encodeURIComponent(v.file_id);
-  if (v && v.poster && v.poster_scope === "version") return v.poster;
+  // 多段影片：每张卡片使用库里对应的分段海报（cd1-poster.jpg 等）
+  if (v && v.poster && (d && d.part_mode || v.poster_scope === "version")) return v.poster;
   return d.backdrop || d.poster || "";
 }
 export function seriesFileMeta(v){

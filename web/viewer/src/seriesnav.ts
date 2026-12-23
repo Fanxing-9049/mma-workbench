@@ -21,6 +21,10 @@ function seriesPlayVersion(d, v){
   else deps.openPlayer(d.id);
 }
 function seriesGoBack(d, r){
+  if (d && d.part_mode){
+    location.hash = "#/movie/" + encodeURIComponent(d.id);
+    return;
+  }
   if (r.view === "episode"){
     location.hash = seriesSeasonRoute(d.id, r.season || 0);
     return;
