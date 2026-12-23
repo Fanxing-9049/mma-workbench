@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestItemScrapeTMDBOnlyMainstream(t *testing.T) {
@@ -99,12 +100,13 @@ func TestGapBatchTMDBSkipsMDC(t *testing.T) {
 	}
 	id := orEmpty(job["id"])
 	var done map[string]any
-	for i := 0; i < 50; i++ {
+	for i := 0; i < 200; i++ {
 		_, st := getJSON(t, srv, "/api/gaps/batch/status?id="+id)
 		if st["status"] != "running" {
 			done = st
 			break
 		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if done == nil || done["status"] != "done" {
 		t.Fatalf("batch did not finish: %v", done)
