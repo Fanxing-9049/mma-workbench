@@ -34,6 +34,17 @@ func NewReader(db *sql.DB, decorate func(map[string]any) map[string]any) *Reader
 
 // Invalidate drops all cached pages and bumps the generation so in-flight
 // queries do not repopulate stale results.
+// Generation reports the current cache generation; callers can use it as a
+// cheap catalog fingerprint for derived caches.
+func (r *Reader) Generation() uint64 {
+	if r == nil {
+		return 0
+	}
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	return r.gen
+}
+
 func (r *Reader) Invalidate() {
 	if r == nil {
 		return

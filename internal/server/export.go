@@ -6,6 +6,9 @@ func (s *Server) StatsRefresher(stop <-chan struct{}) { s.statsRefresher(stop) }
 func (s *Server) ResolveFeatures() map[string]any     { return s.resolveFeatures() }
 func (s *Server) EmbyDBOk() bool                      { return s.embyDBOk() }
 func (s *Server) Close() {
+	if s.gaps != nil {
+		s.gaps.Close()
+	}
 	s.wh.Close()
 	s.mdcWatchMu.Lock()
 	stopMDC := s.mdcWatchStop

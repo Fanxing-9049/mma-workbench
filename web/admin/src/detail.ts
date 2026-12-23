@@ -402,7 +402,7 @@ function adStartMdcPoll(){
 }
 async function adAfterMdcDone(id){
   try {
-    await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+    await api("/api/catalog/rescan?item=" + encodeURIComponent(id), { method: "POST" });
     ELIB_CACHE.clear();
     loadEmby();
     const d = await api("/api/emby/detail?id=" + encodeURIComponent(id));

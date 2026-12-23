@@ -28,3 +28,35 @@ func TestHomeCacheSetGetClear(t *testing.T) {
 		t.Fatal("set after clear failed")
 	}
 }
+
+func TestHomeRowsCacheRoundTrip(t *testing.T) {
+	var c homeCache
+	if v := c.Rows("latest|18|*|1"); v != nil {
+		t.Fatal("empty cache must miss")
+	}
+	c.SetRows("latest|18|*|1", map[string]any{"items": []any{}, "total": 0})
+	if got := c.Rows("latest|18|*|1"); got == nil || got["total"] != 0 {
+		t.Fatalf("cache hit failed: %#v", got)
+	}
+	c.Clear()
+	if got := c.Rows("latest|18|*|1"); got != nil {
+		t.Fatal("Clear must drop rows")
+	}
+}
+
+func TestAllowedLibFingerprintDistinguishesNilEmptyAndSets(t *testing.T) {
+	if allowedLibFingerprint(nil) != "*" {
+		t.Fatal("nil should mean all libraries")
+	}
+	if allowedLibFingerprint(map[string]bool{}) != "!" {
+		t.Fatal("empty map should mean no libraries")
+	}
+	a := allowedLibFingerprint(map[string]bool{"库A": true, "库B": true})
+	b := allowedLibFingerprint(map[string]bool{"库B": true, "库A": true})
+	if a != b || a == "*" || a == "!" {
+		t.Fatalf("set fingerprint not deterministic: %q %q", a, b)
+	}
+	if a == allowedLibFingerprint(map[string]bool{"库A": true}) {
+		t.Fatal("different sets must have different fingerprints")
+	}
+}

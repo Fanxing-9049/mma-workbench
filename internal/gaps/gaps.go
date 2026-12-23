@@ -30,6 +30,9 @@ const (
 	SnapshotTTL   = 10 * time.Minute
 	ItemsCacheTTL = 5 * time.Minute
 	ItemsCacheMax = 64
+	// RefreshDebounce coalesces watcher/western state changes into one
+	// background snapshot rebuild instead of rebuilding per file event.
+	RefreshDebounce = 30 * time.Second
 )
 
 type snapshot struct {
@@ -49,10 +52,13 @@ type itemsCacheEntry struct {
 type Service struct {
 	deps Deps
 
-	snapMu     sync.RWMutex
-	cur        *snapshot
-	refreshing bool
-	again      bool
+	snapMu       sync.RWMutex
+	cur          *snapshot
+	refreshing   bool
+	again        bool
+	dirty        bool
+	refreshTimer *time.Timer
+	refreshDelay time.Duration
 
 	buildMu sync.Mutex
 
@@ -78,23 +84,81 @@ func (s *Service) catDB() *sql.DB {
 	return s.deps.CatDB()
 }
 
-// CacheClear marks the snapshot stale and schedules a refresh.
-func (s *Service) CacheClear() {
+// CacheClear marks the snapshot stale and schedules an immediate refresh.
+// Use it for explicit user actions (rescan, scrape, MDC completion).
+func (s *Service) CacheClear() { s.invalidate(true) }
+
+// CacheClearDeferred marks caches dirty and coalesces the rebuild after
+// RefreshDebounce. Watcher events and western-watch state updates use this so
+// a busy scan or western run cannot trigger a rebuild storm.
+func (s *Service) CacheClearDeferred() { s.invalidate(false) }
+
+func (s *Service) refreshDelayDuration() time.Duration {
+	if s.refreshDelay > 0 {
+		return s.refreshDelay
+	}
+	return RefreshDebounce
+}
+
+func (s *Service) invalidate(immediate bool) {
 	s.itemsMu.Lock()
 	s.items = nil
 	s.itemsMu.Unlock()
 	s.snapMu.Lock()
+	if immediate {
+		if s.refreshTimer != nil {
+			s.refreshTimer.Stop()
+			s.refreshTimer = nil
+		}
+		s.dirty = false
+		has := s.cur != nil
+		if has {
+			s.cur.stale = true
+		}
+		if s.refreshing {
+			s.again = true
+		}
+		s.snapMu.Unlock()
+		if has {
+			s.TriggerRefresh(false)
+		}
+		return
+	}
+	s.dirty = true
+	if !s.refreshing && s.cur != nil && s.refreshTimer == nil {
+		s.refreshTimer = time.AfterFunc(s.refreshDelayDuration(), s.onRefreshTimer)
+	}
+	s.snapMu.Unlock()
+}
+
+func (s *Service) onRefreshTimer() {
+	s.snapMu.Lock()
+	s.refreshTimer = nil
+	if s.refreshing {
+		// A build is in flight; doRefresh will see dirty and reschedule.
+		s.snapMu.Unlock()
+		return
+	}
 	has := s.cur != nil
 	if has {
 		s.cur.stale = true
 	}
-	if s.refreshing {
-		s.again = true
-	}
+	s.dirty = false
 	s.snapMu.Unlock()
 	if has {
 		s.TriggerRefresh(false)
 	}
+}
+
+// Close stops any pending debounce timer.
+func (s *Service) Close() {
+	s.snapMu.Lock()
+	if s.refreshTimer != nil {
+		s.refreshTimer.Stop()
+		s.refreshTimer = nil
+	}
+	s.dirty = false
+	s.snapMu.Unlock()
 }
 
 // BuildMdcIndex reads the MDC task table and indexes it by rel_dir / number.
@@ -133,6 +197,9 @@ func (s *Service) TriggerRefresh(force bool) {
 
 func (s *Service) doRefresh() {
 	for {
+		s.snapMu.Lock()
+		s.dirty = false
+		s.snapMu.Unlock()
 		snap := func() *snapshot {
 			s.buildMu.Lock()
 			defer s.buildMu.Unlock()
@@ -145,6 +212,14 @@ func (s *Service) doRefresh() {
 			s.refreshing = true
 			s.snapMu.Unlock()
 			continue
+		}
+		if s.dirty {
+			// A watcher/western change arrived while building. Keep the new
+			// snapshot usable now and schedule one coalesced rebuild.
+			s.dirty = false
+			if s.refreshTimer == nil {
+				s.refreshTimer = time.AfterFunc(s.refreshDelayDuration(), s.onRefreshTimer)
+			}
 		}
 		s.refreshing = false
 		s.snapMu.Unlock()

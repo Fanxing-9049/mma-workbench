@@ -39,7 +39,6 @@ var apiRouteTable = []apiRoute{
 	{Method: http.MethodGet, Path: "/api/catalog/status", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/catalog/watch/status", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/catalog/watch", Perm: permLibraryView},
-	{Method: http.MethodGet, Path: "/api/catalog/rescan", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/catalog/items", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/catalog/subtitle", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/subtitle", Perm: permLibraryView},

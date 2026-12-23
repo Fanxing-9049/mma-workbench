@@ -214,6 +214,10 @@ func (s *Server) handleEmbyAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad id")
 		return
 	}
+	if perm := embyActionPermission(act); !s.hasPermission(r, perm) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden", "permission": perm})
+		return
+	}
 	if s.denyItemAccess(w, r, iid, false) {
 		return
 	}

@@ -184,17 +184,18 @@ func (s *Server) westernIndexCached() *westernIndex {
 	return idx
 }
 
-// westernFilesStamp fingerprints the read-only state/status files so the gap
-// workbench can invalidate its snapshot when western-watch updates them.
-func (s *Server) westernFilesStamp() string {
-	return westernFileStamp(s.cfg.WesternStateFile) + ";" + westernFileStamp(s.westernStatusPath())
+// westernGapStateStamp fingerprints only the processed-state file. The live
+// queue snapshot (western_status.json) is read on demand by /queues and must
+// not invalidate the gap snapshot while western-watch is running.
+func (s *Server) westernGapStateStamp() string {
+	return westernFileStamp(s.cfg.WesternStateFile)
 }
 
 func (s *Server) westernRefreshGapCaches() {
 	if !s.westernEnabled() {
 		return
 	}
-	stamp := s.westernFilesStamp()
+	stamp := s.westernGapStateStamp()
 	s.westernC.mu.Lock()
 	prev := s.westernC.fileStamp
 	if prev == "" {
@@ -208,7 +209,7 @@ func (s *Server) westernRefreshGapCaches() {
 	}
 	s.westernC.fileStamp = stamp
 	s.westernC.mu.Unlock()
-	s.gapCacheClear()
+	s.gapCacheClearDeferred()
 }
 
 func (idx *westernIndex) match(lib, rel string) (westernInfo, bool) {

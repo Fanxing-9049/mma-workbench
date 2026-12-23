@@ -14,7 +14,7 @@ func (s *Server) handleCatalogStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCatalogRescan(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost && r.Method != http.MethodGet {
+	if r.Method != http.MethodPost {
 		writeErr(w, 405, "method not allowed")
 		return
 	}

@@ -1,6 +1,12 @@
 package server
 
-import "mma/internal/home"
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"mma/internal/home"
+)
 
 func (s *Server) homeCachesClear() {
 	s.homeC.Clear()
@@ -41,8 +47,39 @@ func (s *Server) catalogFavorites(page, size int, term, userKey string, allowed 
 	return s.homeSvc().Favorites(page, size, term, userKey, allowed)
 }
 
+func allowedLibFingerprint(allowed map[string]bool) string {
+	if allowed == nil {
+		return "*"
+	}
+	if len(allowed) == 0 {
+		return "!"
+	}
+	names := make([]string, 0, len(allowed))
+	for n, ok := range allowed {
+		if ok {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, "\x00")
+}
+
+func (s *Server) catalogGeneration() uint64 {
+	c := s.catUsable()
+	if c == nil || c.q == nil {
+		return 0
+	}
+	return c.q.Generation()
+}
+
 func (s *Server) catalogHomeLatest(limit int, allowed map[string]bool) map[string]any {
-	return s.homeSvc().Latest(limit, allowed)
+	key := fmt.Sprintf("latest|%d|%s|%d", limit, allowedLibFingerprint(allowed), s.catalogGeneration())
+	if v := s.homeC.Rows(key); v != nil {
+		return v
+	}
+	v := s.homeSvc().Latest(limit, allowed)
+	s.homeC.SetRows(key, v)
+	return v
 }
 
 func (s *Server) catalogHomeContinue(limit int, userKey string, allowed map[string]bool) map[string]any {
@@ -50,7 +87,13 @@ func (s *Server) catalogHomeContinue(limit int, userKey string, allowed map[stri
 }
 
 func (s *Server) catalogHomeHero(limit int, allowed map[string]bool) map[string]any {
-	return s.homeSvc().Hero(limit, allowed)
+	key := fmt.Sprintf("hero|%d|%s|%d", limit, allowedLibFingerprint(allowed), s.catalogGeneration())
+	if v := s.homeC.Rows(key); v != nil {
+		return v
+	}
+	v := s.homeSvc().Hero(limit, allowed)
+	s.homeC.SetRows(key, v)
+	return v
 }
 
 func (s *Server) catalogHomeLibLatest(libname string, limit int, allowed map[string]bool) map[string]any {

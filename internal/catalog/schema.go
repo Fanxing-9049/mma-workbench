@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS item(
   UNIQUE(library_id, rel_dir)
 );
 CREATE INDEX IF NOT EXISTS idx_cat_item_lib_date ON item(library_id, date_created DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_cat_item_del_date ON item(deleted_at, date_created DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_cat_item_num ON item(num);
 CREATE INDEX IF NOT EXISTS idx_cat_item_sort ON item(library_id, sort_title);
 CREATE INDEX IF NOT EXISTS idx_cat_item_lib_sort ON item(library_id, deleted_at, sort_title, id);
@@ -317,6 +318,8 @@ func EnsureV2Schema(db *sql.DB) error {
 		return err
 	}
 	cols := []struct{ table, col, decl string }{
+		{"item", "deleted_at", "INTEGER DEFAULT 0"},
+		{"item", "date_created", "INTEGER DEFAULT 0"},
 		{"item", "series_key", "TEXT DEFAULT ''"},
 		{"item", "season_no", "INTEGER DEFAULT 0"},
 		{"item", "episode_no", "INTEGER DEFAULT 0"},
@@ -334,6 +337,7 @@ func EnsureV2Schema(db *sql.DB) error {
 		}
 	}
 	for _, q := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_cat_item_del_date ON item(deleted_at, date_created DESC, id DESC)",
 		"CREATE INDEX IF NOT EXISTS idx_cat_item_series ON item(series_key, season_no)",
 		"CREATE INDEX IF NOT EXISTS idx_cat_file_episode ON media_file(item_id, season_no, episode_no)",
 		"CREATE INDEX IF NOT EXISTS idx_cat_file_strm_url ON media_file(strm_url)",

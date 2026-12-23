@@ -76,10 +76,6 @@ var getRoutesEarly = map[string]func(*Server, http.ResponseWriter, *http.Request
 		s.handleCatalogWatch(w, r)
 		return
 	},
-	"/api/catalog/rescan": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
-		s.handleCatalogRescan(w, r)
-		return
-	},
 	"/api/catalog/items": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleCatalogItems(w, r)
 		return

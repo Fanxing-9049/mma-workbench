@@ -144,7 +144,6 @@ func TestRoutePermissionFromTable(t *testing.T) {
 		{"GET", "/api/libs", permLibraryView},
 		{"POST", "/api/libs", permLibraryManage},
 		{"POST", "/api/catalog/rescan", permLibraryScan},
-		{"GET", "/api/catalog/rescan", permLibraryView},
 		{"GET", "/api/emby/play", permLibraryPlay},
 		{"POST", "/api/emby/action", permLibraryView},
 		{"POST", "/api/me/password", ""},

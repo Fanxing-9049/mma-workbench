@@ -17,11 +17,25 @@ func (c *Catalog) invalidateItemsCache() {
 // invalidateGapCaches marks gap-workbench and MDC-derived caches stale after
 // catalog content changes (e.g. MDC finished scraping and wrote poster/NFO).
 func (c *Catalog) invalidateGapCaches(refreshMdc bool) {
+	c.invalidateGapCachesMode(refreshMdc, false)
+}
+
+// invalidateGapCachesDeferred coalesces watcher-driven changes into one
+// background gap snapshot rebuild instead of rebuilding per file event.
+func (c *Catalog) invalidateGapCachesDeferred(refreshMdc bool) {
+	c.invalidateGapCachesMode(refreshMdc, true)
+}
+
+func (c *Catalog) invalidateGapCachesMode(refreshMdc, deferred bool) {
 	if c == nil || c.s == nil {
 		return
 	}
 	if c.s.gaps != nil {
-		c.s.gapCacheClear()
+		if deferred {
+			c.s.gapCacheClearDeferred()
+		} else {
+			c.s.gapCacheClear()
+		}
 	}
 	c.s.invalidateStats()
 	if refreshMdc && c.s.mdcEnabled() {

@@ -20,6 +20,18 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n])
 }
 
+// embyActionPermission classifies viewer-safe actions (favorites/watched) as
+// library.view and admin metadata actions as metadata.edit. Unknown actions
+// default to the stricter permission (fail closed).
+func embyActionPermission(act string) string {
+	switch act {
+	case "favorite", "unfavorite", "played", "unplayed":
+		return permLibraryView
+	default:
+		return permMetadataEdit
+	}
+}
+
 func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 	switch act {
 	case "refresh":

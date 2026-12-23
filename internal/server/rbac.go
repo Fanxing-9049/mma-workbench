@@ -59,6 +59,16 @@ func withAuthUser(r *http.Request, u *AuthUser) *http.Request {
 	return r.WithContext(context.WithValue(r.Context(), authUserCtxKey{}, u))
 }
 
+// hasPermission reports whether the authenticated request user may perform
+// perm. Auth-disabled installs allow everything (single-user local mode).
+func (s *Server) hasPermission(r *http.Request, perm string) bool {
+	if perm == "" || !s.authEnabled() {
+		return true
+	}
+	u := currentAuthUser(r)
+	return u != nil && u.Can(perm)
+}
+
 func newOpaqueID() string { return rbac.NewID() }
 
 // catalogDBPath is the rebuildable index database (items, media files, FTS).

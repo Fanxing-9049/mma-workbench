@@ -167,7 +167,7 @@ async function gapPollTask(id, tid){
       const t = await api("/api/mdc/task?id=" + encodeURIComponent(tid));
       const st = Number(t.status);
       if (st === 2){
-        await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+        await api("/api/catalog/rescan?item=" + encodeURIComponent(id), { method: "POST" });
         await loadGapStats(true); await loadGapItems();
         toast("MDC 完成，已重扫并刷新");
         return;
@@ -185,7 +185,7 @@ async function gapPollJob(id, jobId){
       const j = await api("/api/mdc/job?id=" + encodeURIComponent(jobId));
       const st = Number(j.status);
       if (st === 2){
-        await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+        await api("/api/catalog/rescan?item=" + encodeURIComponent(id), { method: "POST" });
         await loadGapStats(true); await loadGapItems();
         toast("MDCNG 刮削完成，已重扫并刷新");
         return;
@@ -389,7 +389,7 @@ async function gapAction(act, id, btn){
   btn.disabled = true; btn.textContent = "处理中…";
   try {
     if (act === "rescan"){
-      await api("/api/catalog/rescan?item=" + encodeURIComponent(id));
+      await api("/api/catalog/rescan?item=" + encodeURIComponent(id), { method: "POST" });
       toast("已重扫当前条目");
     } else if (act === "add"){
       const r = await api("/api/emby/action", { method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({ id, action:"mdc_add" }) });

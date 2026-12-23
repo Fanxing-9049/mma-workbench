@@ -12,6 +12,8 @@ func gapRelFromTarget(tp string) string { return mdc.RelFromTarget(tp) }
 
 func (s *Server) gapCacheClear() { s.gaps.CacheClear() }
 
+func (s *Server) gapCacheClearDeferred() { s.gaps.CacheClearDeferred() }
+
 func (s *Server) gapStats(force bool) map[string]any { return s.gaps.Stats(force) }
 
 func (s *Server) gapItems(lib, filter, term string, page, size int) map[string]any {
