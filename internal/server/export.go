@@ -32,5 +32,8 @@ func (s *Server) Close() {
 	if s.auth != nil && s.auth.db != nil {
 		_ = s.auth.db.Close()
 	}
+	if s.hls != nil {
+		s.hls.Close()
+	}
 	s.closeDBs()
 }

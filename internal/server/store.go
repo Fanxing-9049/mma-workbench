@@ -60,6 +60,66 @@ type Features struct {
 	Reason   string
 }
 
+// serverCaches groups all response/data caches by domain so Server stays a
+// small composition root instead of a flat bag of cache fields.
+type serverCaches struct {
+	statsC statsCache
+
+	homeC homeCache
+
+	itemsC itemsCache
+
+	embyCache embyListCache
+
+	embySess embySessionStore
+
+	verC  versionCache
+	scanC scanCache
+
+	mdcDirs  mdcDirsCache
+	mdcItemC mdcItemCache
+	embyOV   overviewCache
+
+	cdnC cdnCache
+
+	// strmIdxC caches strm URL -> library name lookups (rebuilt every 60s).
+	strmIdxC    access.StrmIndexCache
+	folderStrmC access.FolderStrmCache
+
+	diskC diskCache
+
+	westernC westernCache
+}
+
+// serverClients groups outbound HTTP clients.
+type serverClients struct {
+	apiClient     *http.Client
+	rawClient     *http.Client
+	mediaClient   *http.Client
+	webhookClient *http.Client
+}
+
+// authRuntime groups authentication/session runtime state.
+type authRuntime struct {
+	loginLimit auth.Limiter
+
+	authMu       sync.Mutex
+	authSessions map[string]int64
+	authOnce     sync.Once
+	auth         *authStore
+
+	sessionSeenMu sync.Mutex
+	sessionSeen   map[string]int64
+}
+
+// webhookRing holds the in-memory webhook event ring (delivery engine lives in
+// internal/webhook).
+type webhookRing struct {
+	whMu     sync.Mutex
+	whRecent []webhookEvent
+	whSeen   map[string]int64
+}
+
 // Server holds all state and implements the HTTP API.
 type Server struct {
 	cfg      Config
@@ -83,10 +143,10 @@ type Server struct {
 	// allowLoopbackProxy is only set by tests (fake upstream on 127.0.0.1).
 	allowLoopbackProxy bool
 
-	loginLimit auth.Limiter
-
-	sessionSeenMu sync.Mutex
-	sessionSeen   map[string]int64
+	authRuntime
+	serverCaches
+	serverClients
+	webhookRing
 
 	featMu sync.RWMutex
 	feat   Features
@@ -96,30 +156,7 @@ type Server struct {
 
 	embyLogMu sync.Mutex
 
-	statsC statsCache
-
 	embyCredsCache *emby.Creds
-
-	homeC homeCache
-
-	itemsC itemsCache
-
-	embyCache embyListCache
-
-	embySess embySessionStore
-
-	verC  versionCache
-	scanC scanCache
-
-	mdcDirs  mdcDirsCache
-	mdcItemC mdcItemCache
-	embyOV   overviewCache
-
-	cdnC cdnCache
-
-	// strmIndex caches strm URL -> library name lookups (rebuilt every 60s).
-	strmIdxC    access.StrmIndexCache
-	folderStrmC access.FolderStrmCache
 
 	// transcodeSem bounds concurrent ffmpeg processes (transcode + HLS).
 	transcodeMu  sync.Mutex
@@ -129,13 +166,7 @@ type Server struct {
 	shotGenMu  sync.Mutex
 	shotGenSem chan struct{}
 
-	// webhook ring state (delivery engine lives in internal/webhook).
-	whMu     sync.Mutex
-	whRecent []webhookEvent
-	whSeen   map[string]int64
-	wh       *webhook.Service
-
-	diskC diskCache
+	wh *webhook.Service
 
 	mdcWatchOnce sync.Once
 	mdcWatchMu   sync.Mutex
@@ -144,21 +175,10 @@ type Server struct {
 	hls     *hls.Manager
 	hlsOnce sync.Once
 
-	apiClient     *http.Client
-	rawClient     *http.Client
-	mediaClient   *http.Client
-	webhookClient *http.Client
-
-	authMu       sync.Mutex
-	authSessions map[string]int64
-	authOnce     sync.Once
-	auth         *authStore
-
 	events *eventHub
 
-	catOnce  sync.Once
-	cat      *Catalog
-	westernC westernCache
+	catOnce sync.Once
+	cat     *Catalog
 }
 
 // New builds a Server from cfg.
@@ -178,13 +198,13 @@ func (s *Server) cfgSnap() Config {
 func New(cfg Config) *Server {
 	setupLogging()
 	s := &Server{
-		cfg:          cfg,
-		cfgStore:     config.NewStore(cfg.ConfigFile),
-		prog:         &progressStore{path: cfg.ProgressFile},
-		feat:         Features{Source: "auto", Detected: map[string]bool{}},
-		dbs:          map[string]*sql.DB{},
-		authSessions: map[string]int64{},
-		events:       newEventHub(),
+		cfg:         cfg,
+		cfgStore:    config.NewStore(cfg.ConfigFile),
+		prog:        &progressStore{path: cfg.ProgressFile},
+		feat:        Features{Source: "auto", Detected: map[string]bool{}},
+		dbs:         map[string]*sql.DB{},
+		authRuntime: authRuntime{authSessions: map[string]int64{}},
+		events:      newEventHub(),
 	}
 	s.initHTTPClients()
 	s.wh = webhook.NewService(webhook.Deps{

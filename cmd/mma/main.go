@@ -121,7 +121,6 @@ func main() {
 	defer closeLog()
 	srv := server.New(cfg)
 	stop := make(chan struct{})
-	defer close(stop)
 	go srv.StatsRefresher(stop)
 	srv.StartCatalog()
 
@@ -134,21 +133,32 @@ func main() {
 		Addr:              cfg.Host + ":" + strconv.Itoa(cfg.Port),
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 15 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
-	// graceful shutdown on SIGINT/SIGTERM
-	go func() {
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-		<-ch
+	errCh := make(chan error, 1)
+	go func() { errCh <- httpSrv.ListenAndServe() }()
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	log.Printf("listening on %s:%d", cfg.Host, cfg.Port)
+	select {
+	case err := <-errCh:
+		close(stop)
+		srv.Close()
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal(err)
+		}
+		return
+	case <-sigCh:
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		httpSrv.Shutdown(ctx)
-	}()
-	log.Printf("listening on %s:%d", cfg.Host, cfg.Port)
-	if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
+		if err := httpSrv.Shutdown(ctx); err != nil {
+			log.Printf("[mma] shutdown: %v", err)
+		}
+		<-errCh
+		close(stop)
+		srv.Close()
+		return
 	}
-	srv.Close()
 }
 
 // runHealthcheck probes the local /healthz endpoint (no auth required).

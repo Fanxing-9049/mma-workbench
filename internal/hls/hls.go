@@ -47,6 +47,19 @@ type Manager struct {
 // New builds a Manager.
 func New(d Deps) *Manager { return &Manager{sessions: map[string]*Session{}, deps: d} }
 
+// Close stops all running transcode sessions and clears the session table.
+func (m *Manager) Close() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, sess := range m.sessions {
+		m.stopLocked(sess)
+		delete(m.sessions, k)
+	}
+}
+
 func (m *Manager) stopLocked(sess *Session) {
 	if sess.cmd != nil && sess.cmd.Process != nil {
 		_ = sess.cmd.Process.Kill()

@@ -42,10 +42,12 @@ func (s *Server) ensureAuthStore() *authStore {
 		if err := s.migrateLegacyUserData(db); err != nil {
 			store.Warnf("[state] legacy user-data migration failed: %v", err)
 		}
-		_ = addStateColumn(db, "webhook_delivery", "payload", "TEXT NOT NULL DEFAULT ''")
+		if err := migrateStateSchema(db); err != nil {
+			store.Warnf("[state] schema migration failed: %v", err)
+		}
 		st.db = db
 		s.seedRBACLocked(st.db)
-		_ = s.setMetaDefault(st.db, "schema_version", "1")
+		_ = s.setMetaDefault(st.db, "schema_version", stateSchemaVersion)
 		ownerID, err := s.ensureOwnerLocked(st.db)
 		if err != nil {
 			store.Warnf("[rbac] bootstrap owner failed: %v", err)
