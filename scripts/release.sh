@@ -105,14 +105,14 @@ fi
 
 echo "==> 版本 ${CUR} -> ${VERSION}"
 python3 - "$CONFIG" "$CUR" "$VERSION" <<'PY'
-import sys
+import re, sys
 path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
 s = open(path).read()
-old_line = f'Version:            "{old}"'
-new_line = f'Version:            "{new}"'
-if old_line not in s:
-    raise SystemExit(f"config.go 中未找到 {old_line!r}")
-open(path, "w").write(s.replace(old_line, new_line, 1))
+pat = re.compile(r'(Version:\s+)"' + re.escape(old) + r'"')
+new_s, n = pat.subn(lambda m: m.group(1) + '"' + new + '"', s, count=1)
+if n != 1:
+    raise SystemExit(f"config.go 中未找到 Version: {old!r}")
+open(path, "w").write(new_s)
 PY
 
 if [ "$SKIP_TEST" = 0 ]; then
