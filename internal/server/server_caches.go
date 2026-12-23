@@ -123,6 +123,13 @@ func (c *mdcItemCache) Get(ttl time.Duration, build func() *mdcItemIndex) *mdcIt
 	return idx
 }
 
+// Invalidate marks the cached index stale; the next Get triggers an async rebuild.
+func (c *mdcItemCache) Invalidate() {
+	c.mu.Lock()
+	c.at = time.Time{}
+	c.mu.Unlock()
+}
+
 // Set stores a freshly built index and clears the building flag.
 func (c *mdcItemCache) Set(idx *mdcItemIndex) {
 	c.mu.Lock()

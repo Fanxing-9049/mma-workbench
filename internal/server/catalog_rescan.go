@@ -14,6 +14,23 @@ func (c *Catalog) invalidateItemsCache() {
 	c.q.Invalidate()
 }
 
+// invalidateGapCaches marks gap-workbench and MDC-derived caches stale after
+// catalog content changes (e.g. MDC finished scraping and wrote poster/NFO).
+func (c *Catalog) invalidateGapCaches(refreshMdc bool) {
+	if c == nil || c.s == nil {
+		return
+	}
+	if c.s.gaps != nil {
+		c.s.gapCacheClear()
+	}
+	c.s.invalidateStats()
+	if refreshMdc && c.s.mdcEnabled() {
+		c.s.refreshMdcItemIndex()
+	} else {
+		c.s.mdcItemC.Invalidate()
+	}
+}
+
 func (c *Catalog) status() map[string]any {
 	if c == nil || !c.enabled || c.db == nil {
 		return map[string]any{"enabled": false}
@@ -94,6 +111,7 @@ func (c *Catalog) rescanLibs(full bool, libNames []string) bool {
 		}
 		c.recomputeStats()
 		c.ftsEnsure()
+		c.invalidateGapCaches(true)
 		log.Printf("[catalog] rescan done (%d libraries)", scanned)
 	}()
 	return true
@@ -117,5 +135,6 @@ func (c *Catalog) rescanItem(publicID string) bool {
 	}
 	c.scanFolder(lib, folder, true)
 	c.updateLibStat(c.libraryID(lib.Name))
+	c.invalidateGapCaches(true)
 	return true
 }

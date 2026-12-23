@@ -930,3 +930,15 @@ web/
 - 测试：`TestEpisodeScrapeFillsMissingOnly` 增加 mock still 下载、`ep_still` 落库、`/api/emby/epthumb` 回退返回剧照、二次刮削不重复下载。
 - 验证：`go vet`、全量 `go test ./...` 全绿（server 69.4s）；部署 9216 实测 `一斩苍穹` 补全 2 集并下载 2 张剧照，`epthumb` 返回 200 image/jpeg（18121B），二次刮削 `filled=0 stills=0`；已有本地分集图的条目（一伞烟雨）stills=0，未覆盖本地图。
 - 运行影响：本地未推送；线上 9216 已运行该构建。
+
+
+## 90. 查缺补漏缓存失效（刮削完成后标签/筛选不更新）
+
+- 现象：JAV 点击「加入刮削」后 MDC 任务成功，工作台行仍显示旧标题、缺海报、未关联 MDC、仍带「加入刮削」按钮；刷新也要等缓存过期。
+- 原因：`gaps` 条目列表缓存 5 分钟、快照 10 分钟，`/api/catalog/rescan` 只重扫条目库，没有清 gaps 缓存；MDC 任务行在 manual job 返回后约 1 秒才写入，`mdc_add` 里立刻刷新 MDC 索引也会漏掉新任务。
+- 修复：
+  - `Catalog.rescanItem` / `rescanLibs` 完成后调用 `invalidateGapCaches(true)`：清 gaps 条目缓存、标记快照过期、同步刷新 MDC 条目索引。
+  - 监听器 `scanFolder` 结束时调用 `invalidateGapCaches(false)`：清 gaps 缓存并让 MDC 索引下次读取时异步重建，MDC 写文件后无需手动重扫也能更新。
+  - `mdcItemCache` 新增 `Invalidate()`（仅标记过期，不阻塞请求）。
+- 测试：新增 `TestRescanItemClearsGapItemsCache`，覆盖移除/恢复海报后 `rescanItem` 立即反映在缺海报列表；全量测试通过。
+- 已部署 9216（备份 `.bak-0d16e1b`）；本地未推送。

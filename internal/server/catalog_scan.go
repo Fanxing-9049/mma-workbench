@@ -133,6 +133,7 @@ func (c *Catalog) scanFolder(lib Library, folder string, force bool) {
 	if c == nil || c.db == nil {
 		return
 	}
+	defer c.invalidateGapCaches(false)
 	root := filepath.Clean(c.s.resolveHostPath(lib.Path))
 	folder = filepath.Clean(folder)
 	if root == "" || !(folder == root || strings.HasPrefix(folder, root+string(filepath.Separator))) {
