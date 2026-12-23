@@ -18,9 +18,9 @@
 #   GITHUB_REPO=owner/repo         默认 Fanxing-9049/mma-workbench
 #   GH_TOKEN_FILE=/path/token      GitHub PAT 文件，默认 /root/.hermes/profiles/bruce2/github_token
 #   RELEASE_DIR=/path              tarball 输出目录，默认 /vol1/hermes/releases
-#   TELEGRAM_BOT_TOKEN=...         TG 机器人 token；未设置时从 HERMES_ENV 读取
+#   RELEASE_BOT_DIR=/path          统一发布机器人目录，默认 /vol1/hermes/tools/release_bot
 #   HERMES_ENV=/path/.env          默认 /root/.hermes/profiles/bruce2/.env
-#   TG_CHAT_ID=...                 默认 -1001752693975
+#   TG_CHAT_ID=...                 默认 -1001752693975（由 release_bot/config.json 固定）
 
 set -euo pipefail
 
@@ -187,39 +187,28 @@ else
 fi
 
 if [ "$NO_TG" = 0 ]; then
-  TOKEN="${TELEGRAM_BOT_TOKEN:-}"
-  if [ -z "$TOKEN" ] && [ -f "$HERMES_ENV" ]; then
-    TOKEN="$(grep -E '^TELEGRAM_BOT_TOKEN=' "$HERMES_ENV" | head -1 | cut -d= -f2- | tr -d '"'"'" || true)"
-  fi
-  if [ -z "$TOKEN" ]; then
-    echo "!! 未找到 TELEGRAM_BOT_TOKEN，跳过 TG 通知" >&2
+  RELEASE_BOT_DIR="${RELEASE_BOT_DIR:-/vol1/hermes/tools/release_bot}"
+  PUBLISH_PY="$RELEASE_BOT_DIR/publish.py"
+  if [ ! -f "$PUBLISH_PY" ]; then
+    echo "!! 未找到发布机器人脚本 $PUBLISH_PY，跳过 TG 通知" >&2
   else
-    echo "==> TG 群通知"
-    python3 - "$TOKEN" "$TG_CHAT_ID" "$VERSION" "$NOTES_FILE" "${RELEASE_URL:-}" <<'PY'
-import json, sys, urllib.request, urllib.error
-tok, chat, version, notes_file, url = sys.argv[1:6]
-notes = open(notes_file).read().strip()
-lines = [l.strip() for l in notes.splitlines() if l.strip()]
-# 取前几条要点，去掉 markdown 标记，控制长度
+    echo "==> TG 群通知（release_bot @fanxingART_bot）"
+    TG_NOTES="$(mktemp)"
+    python3 - "$NOTES_FILE" "$TG_NOTES" <<'PY'
+import html, sys
+src, dst = sys.argv[1], sys.argv[2]
+lines = [l.strip() for l in open(src, encoding="utf-8") if l.strip()]
 bullets = [l for l in lines if l.startswith("- ")]
-if bullets:
-    summary = "\n".join("· " + b[2:].replace("`", "") for b in bullets[:8])
-else:
-    summary = "\n".join(lines[:6])
-text = f"【MMA V{version} 发布】\n{summary}"
-if url:
-    text += f"\n\nRelease: {url}"
-text = text[:3800]
-data = json.dumps({"chat_id": chat, "text": text}).encode()
-req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/sendMessage", data=data, headers={"Content-Type": "application/json"})
-try:
-    with urllib.request.urlopen(req) as r:
-        d = json.load(r)
-    print("TG ok, message_id", d.get("result", {}).get("message_id"))
-except urllib.error.HTTPError as e:
-    print("TG 失败:", e.code, e.read().decode()[:200], file=sys.stderr)
-    sys.exit(1)
+items = [b[2:].replace("`", "") for b in bullets] if bullets else lines[:6]
+out = ["· " + html.escape(x) for x in items[:8]]
+open(dst, "w", encoding="utf-8").write("\n".join(out) + "\n")
 PY
+    python3 "$PUBLISH_PY" \
+      --project "MMA" \
+      --version "v${VERSION}" \
+      --release-url "${RELEASE_URL:-https://github.com/${GITHUB_REPO}/releases/tag/${TAG}}" \
+      --notes-file "$TG_NOTES"
+    rm -f "$TG_NOTES"
   fi
 else
   echo "==> 跳过 TG 通知（--no-tg）"
