@@ -133,6 +133,7 @@ var apiRouteSpecs = []apiRoute{
 	{Method: http.MethodPost, Path: "/api/features", Perm: permSystemSettings},
 	{Method: http.MethodPost, Path: "/api/webhook/test", Perm: permSystemSettings},
 	{Method: http.MethodPost, Path: "/api/webhook/retry", Perm: permSystemSettings},
+	{Method: http.MethodGet, Path: "/api/metrics", Perm: permSystemSettings},
 }
 
 // apiRoutePrefixes are checked when no exact route matches. Longer/more

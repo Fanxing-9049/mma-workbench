@@ -59,7 +59,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	// httpapi.Wrap puts security headers and request id on every response,
 	// including authMiddleware's own 401/login-page replies.
-	return httpapi.Wrap(s.authMiddleware(h))
+	return httpapi.Wrap(s.metrics.wrap(s.authMiddleware(h)))
 }
 
 // ---- response helpers (thin aliases over internal/httpapi) ----

@@ -33,6 +33,9 @@ var getRoutesMain = map[string]func(*Server, http.ResponseWriter, *http.Request,
 	"/api/config": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleConfig(w, r)
 	},
+	"/api/metrics": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		writeJSON(w, 200, s.metricsSnapshot())
+	},
 	"/api/avatar": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleAvatar(w, r)
 	},

@@ -10,8 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	_ "modernc.org/sqlite"
 )
 
 // ResolveCatalogPath returns the rebuildable index database path.
@@ -58,7 +56,7 @@ func EnsureDir(path string) {
 
 // OpenRW opens a read-write SQLite pool with the server's standard pragmas.
 func OpenRW(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := openSlow("file:" + path + "?_pragma=busy_timeout(8000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +66,7 @@ func OpenRW(path string) (*sql.DB, error) {
 
 // OpenRO opens a read-only SQLite pool.
 func OpenRO(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(5000)")
+	db, err := openSlow("file:" + path + "?mode=ro&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}

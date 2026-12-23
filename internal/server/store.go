@@ -130,6 +130,7 @@ type Server struct {
 	// key so stale entries become unreachable immediately.
 	cacheGen atomic.Uint64
 	prog     *progressStore
+	metrics  serverMetrics
 
 	gaps    *gaps.Service
 	folder  *folder.Service
@@ -201,6 +202,7 @@ func New(cfg Config) *Server {
 		cfg:         cfg,
 		cfgStore:    config.NewStore(cfg.ConfigFile),
 		prog:        &progressStore{path: cfg.ProgressFile},
+		metrics:     newServerMetrics(),
 		feat:        Features{Source: "auto", Detected: map[string]bool{}},
 		dbs:         map[string]*sql.DB{},
 		authRuntime: authRuntime{authSessions: map[string]int64{}},
