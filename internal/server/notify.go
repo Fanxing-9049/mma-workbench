@@ -99,6 +99,22 @@ func (s *Server) catalogInsertNotification(itemID int64, pubID, title, lib, num,
 		itemID, pubID, title, lib, num, poster, time.Now().Unix())
 }
 
+// notifyPosterPath picks the image sent with a Telegram notification. Prefer
+// the per-item scraped artwork "<pub>-poster.jpg", then the item-folder
+// "<name>-poster.jpg", and only then fall back to the catalog resolver.
+func (s *Server) notifyPosterPath(pubID string) string {
+	if pubID == "" {
+		return ""
+	}
+	if p := s.scrapeArtworkPath(pubID, "poster"); p != "" {
+		return p
+	}
+	if s.catUsable() == nil {
+		return ""
+	}
+	return s.catArtworkPath(pubID, "poster")
+}
+
 // catalogNotifyAdded records an in-app notification and sends the TG push.
 func (s *Server) catalogNotifyAdded(itemID int64, pubID, title, lib, num, overview, event string) {
 	// indexFolder holds the catalog write lock while emitting; defer the DB
@@ -111,10 +127,7 @@ func (s *Server) catalogNotifyAdded(itemID int64, pubID, title, lib, num, overvi
 			act = "item.episode_added"
 		}
 		s.emit("info", "item", act, title, map[string]any{"public_id": pubID, "lib": lib, "num": num, "event": event})
-		posterPath := ""
-		if c := s.catUsable(); c != nil {
-			posterPath = s.catArtworkPath(pubID, "poster")
-		}
+		posterPath := s.notifyPosterPath(pubID)
 		s.notifyItemEvent(itemID, pubID, event, title, lib, num, posterPath, overview)
 	}()
 }

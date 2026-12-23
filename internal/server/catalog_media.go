@@ -112,6 +112,9 @@ func (s *Server) catArtworkPathFile(pub, kind string, fid int64) string {
 				names = append(names, e.Name())
 			}
 		}
+		if p := findItemPoster(folder); p != "" {
+			return p
+		}
 		if p := nfopkg.FindPoster(folder, names); p != "" {
 			return p
 		}
@@ -132,6 +135,32 @@ func (s *Server) catalogVersionPoster(pub string, fid int64, fallback string) (s
 
 func preferPosterPath(p string) string { return catalog.PreferPosterPath(p) }
 
+// findItemPoster returns the first per-item "<name>-poster.<ext>" image in
+// folder. It deliberately ignores a generic poster.jpg so a shared folder
+// image cannot leak into another item's notification or poster response.
+func findItemPoster(folder string) string {
+	ents, err := os.ReadDir(folder)
+	if err != nil {
+		return ""
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		low := strings.ToLower(e.Name())
+		ext := filepath.Ext(low)
+		switch ext {
+		case ".jpg", ".jpeg", ".png", ".webp":
+		default:
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSuffix(low, ext), "-poster") {
+			return filepath.Join(folder, e.Name())
+		}
+	}
+	return ""
+}
+
 func (s *Server) catArtworkPath(pub, kind string) string {
 	it := s.catItemByPublic(pub)
 	if it == nil {
@@ -148,7 +177,21 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 			folder = filepath.Join(hr, rel)
 		}
 	}
-	rows := s.catQueryMaps("select rel_path from artwork where item_id=? and kind=? limit 1", itemID, kind)
+	if kind == "poster" {
+		// Prefer the item's own "<name>-poster.jpg" over any DB/folder fallback
+		// so a generic poster.jpg in the same folder cannot be shown for it.
+		if p := findItemPoster(folder); p != "" {
+			return preferPosterPath(p)
+		}
+	}
+	q := "select rel_path from artwork where item_id=? and kind=? order by rel_path limit 1"
+	if kind == "poster" {
+		q = `select rel_path from artwork where item_id=? and kind=? order by case
+			when lower(rel_path) like '%-poster.%' then 0
+			when lower(rel_path) like 'poster.%' then 1
+			else 2 end, rel_path limit 1`
+	}
+	rows := s.catQueryMaps(q, itemID, kind)
 	if len(rows) > 0 {
 		if p := filepath.Join(folder, mapStr(rows[0], "rel_path")); store.FileExists(p) {
 			if kind == "poster" {
@@ -163,6 +206,9 @@ func (s *Server) catArtworkPath(pub, kind string) string {
 			for _, e := range ents {
 				names = append(names, e.Name())
 			}
+		}
+		if p := findItemPoster(folder); p != "" {
+			return p
 		}
 		if p := nfopkg.FindPoster(folder, names); p != "" {
 			return p
