@@ -100,19 +100,11 @@ func (s *Server) computeStats() *Stats {
 }
 
 func (s *Server) getStats() *Stats {
-	s.statsMu.Lock()
-	defer s.statsMu.Unlock()
-	if s.statsVal == nil || time.Since(s.statsAt) > 60*time.Second {
-		s.statsVal = s.computeStats()
-		s.statsAt = time.Now()
-	}
-	return s.statsVal
+	return s.statsC.Get(60*time.Second, s.computeStats)
 }
 
 func (s *Server) invalidateStats() {
-	s.statsMu.Lock()
-	s.statsAt = time.Time{}
-	s.statsMu.Unlock()
+	s.statsC.Invalidate()
 }
 
 // statsRefresher runs in the background, refreshing stats every 60s when MDC is enabled.
@@ -126,10 +118,7 @@ func (s *Server) statsRefresher(stop <-chan struct{}) {
 		case <-t.C:
 			if s.mdcEnabled() {
 				v := s.computeStats()
-				s.statsMu.Lock()
-				s.statsVal = v
-				s.statsAt = time.Now()
-				s.statsMu.Unlock()
+				s.statsC.Set(v)
 			}
 		}
 	}

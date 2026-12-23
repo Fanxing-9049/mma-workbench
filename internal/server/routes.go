@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	_ "net/http/pprof"
 	"net/url"
 	"strings"
 	"time"
@@ -30,6 +31,10 @@ func (s *Server) Handler() http.Handler {
 				writeErr(w, 500, fmt.Sprint(rec))
 			}
 		}()
+		if strings.HasPrefix(r.URL.Path, "/debug/pprof") {
+			http.DefaultServeMux.ServeHTTP(w, r)
+			return
+		}
 		if ep, ok := normalizeEmbyPath(r.URL.Path); ok {
 			rw := &embyStatusRecorder{ResponseWriter: w}
 			start := time.Now()

@@ -77,6 +77,36 @@ func (c *mdcDirsCache) Invalidate() {
 }
 
 // mdcItemCache holds the MDC task index with stale-while-revalidate refresh.
+// statsCache owns the 60s dashboard stats cache. The zero value is usable.
+type statsCache struct {
+	mu sync.Mutex
+	v  *Stats
+	at time.Time
+}
+
+func (c *statsCache) Get(ttl time.Duration, build func() *Stats) *Stats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.v == nil || time.Since(c.at) > ttl {
+		c.v = build()
+		c.at = time.Now()
+	}
+	return c.v
+}
+
+func (c *statsCache) Invalidate() {
+	c.mu.Lock()
+	c.at = time.Time{}
+	c.mu.Unlock()
+}
+
+func (c *statsCache) Set(v *Stats) {
+	c.mu.Lock()
+	c.v = v
+	c.at = time.Now()
+	c.mu.Unlock()
+}
+
 type mdcItemCache struct {
 	mu       sync.Mutex
 	cond     *sync.Cond

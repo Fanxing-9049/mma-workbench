@@ -219,6 +219,19 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		switch {
+		case strings.HasPrefix(p, "/debug/pprof"):
+			u := s.sessionUser(r)
+			if u == nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "unauthorized"})
+				return
+			}
+			if !u.Can(permSystemSettings) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden", "permission": permSystemSettings})
+				return
+			}
+			r = withAuthUser(r, u)
+			next.ServeHTTP(w, r)
+			return
 		case isPublicAPIRoute(r.Method, p):
 			next.ServeHTTP(w, r)
 			return

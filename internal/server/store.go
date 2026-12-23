@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"mma/internal/admin"
 	"mma/internal/auth"
@@ -97,9 +96,7 @@ type Server struct {
 
 	embyLogMu sync.Mutex
 
-	statsMu  sync.Mutex
-	statsVal *Stats
-	statsAt  time.Time
+	statsC statsCache
 
 	embyCredsCache *emby.Creds
 
