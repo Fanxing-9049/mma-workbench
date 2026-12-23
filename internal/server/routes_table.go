@@ -79,6 +79,7 @@ var apiRouteTable = []apiRoute{
 	{Method: http.MethodGet, Path: "/api/mdc/job", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/gaps/stats", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/gaps/items", Perm: permLibraryView},
+	{Method: http.MethodGet, Path: "/api/gaps/western/queues", Perm: permLibraryView},
 	{Method: http.MethodGet, Path: "/api/gaps/batch/status", Perm: permLibraryView},
 	{Method: http.MethodPost, Path: "/api/emby/action", Perm: permLibraryView},
 

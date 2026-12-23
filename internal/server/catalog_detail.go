@@ -140,6 +140,8 @@ func (s *Server) catalogDetail(pub, userKey string) map[string]any {
 	}
 	eligible, info, linked := s.mdcItemState(it)
 	applyMdcState(out, eligible, info, linked)
+	wel, winfo, wmatched := s.westernItemState(it)
+	applyWesternState(out, wel, winfo, wmatched)
 	return out
 }
 

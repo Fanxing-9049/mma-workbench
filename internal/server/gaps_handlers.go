@@ -11,6 +11,7 @@ func (s *Server) handleGapStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "catalog not ready")
 		return
 	}
+	s.westernRefreshGapCaches()
 	writeJSON(w, 200, s.gapStats(firstOr(r.URL.Query(), "refresh", "") == "1"))
 }
 
@@ -19,10 +20,11 @@ func (s *Server) handleGapItems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "catalog not ready")
 		return
 	}
+	s.westernRefreshGapCaches()
 	lib := strings.TrimSpace(firstOr(r.URL.Query(), "lib", ""))
 	f := firstOr(r.URL.Query(), "filter", "any")
 	switch f {
-	case "all", "poster", "overview", "ep_plot", "any", "mdc_unlinked", "mdc_linked", "mdc_failed":
+	case "all", "poster", "overview", "ep_plot", "any", "mdc_unlinked", "mdc_linked", "mdc_failed", "western_all", "western_failed", "western_unknown", "western_missing", "western_done":
 	default:
 		f = "any"
 	}

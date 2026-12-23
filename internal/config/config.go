@@ -66,11 +66,22 @@ type Auth struct {
 }
 
 type Integrations struct {
-	Emby Emby `yaml:"emby"`
-	Mdc  Mdc  `yaml:"mdc"`
-	Ps   Ps   `yaml:"ps"`
-	Smb  Smb  `yaml:"smb"`
-	Tmdb Tmdb `yaml:"tmdb"`
+	Emby    Emby    `yaml:"emby"`
+	Mdc     Mdc     `yaml:"mdc"`
+	Ps      Ps      `yaml:"ps"`
+	Smb     Smb     `yaml:"smb"`
+	Tmdb    Tmdb    `yaml:"tmdb"`
+	Western Western `yaml:"western"`
+}
+
+type Western struct {
+	Enabled       bool     `yaml:"enabled"`
+	StateFile     string   `yaml:"state_file"`
+	StatusFile    string   `yaml:"status_file"`
+	MetadataRoot  string   `yaml:"metadata_root"`
+	ManualSources string   `yaml:"manual_sources"`
+	RetryFailedS  int      `yaml:"retry_failed_s"`
+	Libraries     []string `yaml:"libraries"`
 }
 
 type Tmdb struct {
@@ -271,6 +282,34 @@ func ApplyEnv(f *File) {
 	if v, ok := envSet("MMA_TMDB_LANGUAGE"); ok {
 		f.Integrations.Tmdb.Language = v
 	}
+	if v, ok := envBool("MMA_WESTERN"); ok {
+		f.Integrations.Western.Enabled = v
+	}
+	if v, ok := envSet("MMA_WESTERN_STATE_FILE"); ok {
+		f.Integrations.Western.StateFile = v
+	}
+	if v, ok := envSet("MMA_WESTERN_STATUS_FILE"); ok {
+		f.Integrations.Western.StatusFile = v
+	}
+	if v, ok := envSet("MMA_WESTERN_RETRY_FAILED_S"); ok {
+		if n, err := strconv.Atoi(v); err == nil {
+			f.Integrations.Western.RetryFailedS = n
+		}
+	}
+	if v, ok := envSet("MMA_WESTERN_METADATA_ROOT"); ok {
+		f.Integrations.Western.MetadataRoot = v
+	}
+	if v, ok := envSet("MMA_WESTERN_MANUAL_SOURCES"); ok {
+		f.Integrations.Western.ManualSources = v
+	}
+	if v, ok := envSet("MMA_WESTERN_LIBRARIES"); ok {
+		f.Integrations.Western.Libraries = nil
+		for _, n := range strings.Split(v, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				f.Integrations.Western.Libraries = append(f.Integrations.Western.Libraries, n)
+			}
+		}
+	}
 	if v, ok := envSet("MMA_PS_URL"); ok {
 		f.Integrations.Ps.URL = v
 	}
@@ -377,6 +416,16 @@ func Resolve(f *File, baseDir string) {
 	f.Integrations.Mdc.ActorPhotos = resolve(f.Integrations.Mdc.ActorPhotos)
 	f.Integrations.Ps.DB = resolve(f.Integrations.Ps.DB)
 	f.Integrations.Ps.Config = resolve(f.Integrations.Ps.Config)
+	f.Integrations.Western.StateFile = resolve(f.Integrations.Western.StateFile)
+	f.Integrations.Western.StatusFile = resolve(f.Integrations.Western.StatusFile)
+	if f.Integrations.Western.StatusFile == "" && f.Integrations.Western.StateFile != "" {
+		f.Integrations.Western.StatusFile = filepath.Join(filepath.Dir(f.Integrations.Western.StateFile), "western_status.json")
+	}
+	if f.Integrations.Western.RetryFailedS <= 0 {
+		f.Integrations.Western.RetryFailedS = 3600
+	}
+	f.Integrations.Western.MetadataRoot = resolve(f.Integrations.Western.MetadataRoot)
+	f.Integrations.Western.ManualSources = resolve(f.Integrations.Western.ManualSources)
 	for i := range f.Libraries {
 		f.Libraries[i].Path = resolve(f.Libraries[i].Path)
 	}

@@ -24,8 +24,11 @@ function gapTag(text, color){
   return `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(text)}</span>`;
 }
 function gapTabsHtml(){
-  return [["all","全部"],["poster","缺海报"],["overview","缺简介"],["ep_plot","缺分集简介"],["any","缺任一"],["mdc_unlinked","未关联 MDC"],["mdc_linked","已关联 MDC"],["mdc_failed","任务失败"]]
-    .map(([k,n]) => `<div class="stab ${G.filter===k?"active":""}" data-gapk="${k}">${n}</div>`).join("");
+  const tabs = [["all","全部"],["poster","缺海报"],["overview","缺简介"],["ep_plot","缺分集简介"],["any","缺任一"],["mdc_unlinked","未关联 MDC"],["mdc_linked","已关联 MDC"],["mdc_failed","任务失败"]];
+  if (G.stats && G.stats.western_enabled) {
+    tabs.push(["western_all","欧美全部"],["western_done","欧美已刮削"],["western_failed","欧美失败/限流"],["western_unknown","欧美未刮削"],["western_missing","欧美缺元数据"]);
+  }
+  return tabs.map(([k,n]) => `<div class="stab ${G.filter===k?"active":""}" data-gapk="${k}">${n}</div>`).join("");
 }
 function syncGapTabs(){
   const el = $("gapTabs"); if (!el) return;
@@ -33,15 +36,17 @@ function syncGapTabs(){
   el.querySelectorAll(".stab").forEach(t => t.onclick = () => setGapFilter(t.dataset.gapk));
 }
 function gapBatchVisible(){
+  if (G.filter.startsWith("western_")) return false;
   return ["poster","overview","any","mdc_failed","mdc_linked"].includes(G.filter);
 }
 function gapSyncBatchBtn(){
   const b = $("gapBatch");
   if (b) b.style.display = gapBatchVisible() ? "" : "none";
+  const isWestern = G.filter.startsWith("western_");
   const be = $("gapBatchEp");
-  if (be) be.style.display = G.filter === "ep_plot" ? "" : "none";
+  if (be) be.style.display = !isWestern && G.filter === "ep_plot" ? "" : "none";
   const bt = $("gapBatchTmdb");
-  if (bt) bt.style.display = ["poster","overview","any"].includes(G.filter) ? "" : "none";
+  if (bt) bt.style.display = !isWestern && ["poster","overview","any"].includes(G.filter) ? "" : "none";
 }
 function setGapFilter(f){
   G.filter = f; G.page = 1; G.items = []; G.total = 0;
@@ -195,6 +200,13 @@ function renderGapStats(){
   const el = $("gapTiles"); if (!el || !G.stats) return;
   const s = G.stats;
   const tile = (k, v, l, cls, title) => `<div class="tile click ${cls || ""}" data-gapfilter="${k}"${title ? ` title="${esc(title)}"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
+  const wTiles = s.western_enabled ? (
+    tile("western_all", s.western_total, "欧美条目", "blue") +
+    tile("western_failed", s.western_problem, "欧美失败/限流", "bad", `失败 ${s.western_failed || 0} · 限流 ${s.western_rate_limited || 0}`) +
+    tile("western_done", s.western_done, "欧美已刮削", "ok") +
+    tile("western_unknown", s.western_unknown, "欧美未刮削", "warn") +
+    tile("western_missing", s.western_missing_any, "欧美缺元数据", "warn", `缺海报 ${s.western_no_poster || 0} · 缺简介 ${s.western_no_overview || 0}`)
+  ) : "";
   el.innerHTML =
     tile("all", s.total, "总条目", "blue") +
     tile("poster", s.no_poster, "缺海报", "warn") +
@@ -202,7 +214,8 @@ function renderGapStats(){
     tile("ep_plot", s.items_no_ep_plot, "缺分集简介", "warn", `共 ${s.no_ep_plot || 0}/${s.episode_total || 0} 集缺简介`) +
     tile("mdc_linked", s.mdc_linked, "MDC 已关联", "ok") +
     tile("mdc_unlinked", s.mdc_unlinked, "未关联 MDC", "") +
-    tile("mdc_failed", s.mdc_failed, "任务失败", "bad", `MDC 任务失败 ${s.mdc_task_failed || 0} 条`);
+    tile("mdc_failed", s.mdc_failed, "任务失败", "bad", `MDC 任务失败 ${s.mdc_task_failed || 0} 条`) +
+    wTiles;
   el.querySelectorAll("[data-gapfilter]").forEach(x => x.onclick = () => setGapFilter(x.dataset.gapfilter));
   syncGapTabs();
   gapSetRefreshBtn(!!(G.stats && G.stats.refreshing));
@@ -240,7 +253,15 @@ function gapRowHtml(it){
   if (!it.has_poster) tags.push(gapTag("缺海报", "warn"));
   if (!it.has_overview) tags.push(gapTag("缺简介", "warn"));
   if (it.ep_no_plot > 0) tags.push(gapTag(`缺分集简介 ${it.ep_no_plot}/${it.ep_count}`, "warn"));
-  if (it.mdc_state === "linked"){
+  if (it.western_lib){
+    const ws = it.western_state || "unscraped";
+    if (ws === "done") tags.push(gapTag("欧美已刮削", "ok"));
+    else if (ws === "failed") tags.push(gapTag("欧美失败", "bad"));
+    else if (ws === "rate_limited") tags.push(gapTag("欧美限流", "warn"));
+    else if (ws === "processing" || ws === "running" || ws === "pending" || ws === "queued") tags.push(gapTag("欧美处理中", "warn"));
+    else tags.push(gapTag("欧美未刮削", "dim"));
+    if (it.western_merged_into) tags.push(gapTag("已合并"));
+  } else if (it.mdc_state === "linked"){
     const st = it.mdc_status;
     const failed = st === -1 || st === -2;
     const running = st === 0 || st === 1 || st === 3 || st === 4;
@@ -250,7 +271,9 @@ function gapRowHtml(it){
     tags.push(gapTag("未关联 MDC", "dim"));
   }
   let acts = `<button class="btn" data-gapact="detail" data-id="${esc(it.id)}">详情</button>`;
-  if (it.mdc_state === "linked"){
+  if (it.western_lib){
+    acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
+  } else if (it.mdc_state === "linked"){
     acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
     if (it.mdc_id) acts += ` <button class="btn${(it.mdc_status === -1 || it.mdc_status === -2) ? " primary" : ""}" data-gapact="restart" data-id="${esc(it.id)}">重刮</button>`;
   } else if (it.mdc_state === "unlinked"){
@@ -260,7 +283,8 @@ function gapRowHtml(it){
     if (it.ep_no_plot > 0) acts += ` <button class="btn" data-gapact="tmdbep" data-id="${esc(it.id)}">补分集简介</button>`;
     acts += ` <button class="btn" data-gapact="rescan" data-id="${esc(it.id)}">重扫</button>`;
   }
-  const err = it.mdc_error ? `<div class="sub" style="color:var(--bad);margin-top:3px" title="${esc(it.mdc_error)}">${esc(String(it.mdc_error).slice(0, 80))}</div>` : "";
+  const errText = it.western_error || it.mdc_error || "";
+  const err = errText ? `<div class="sub" style="color:var(--bad);margin-top:3px" title="${esc(errText)}">${esc(String(errText).slice(0, 80))}</div>` : "";
   return `<tr data-gaprow="${esc(it.id)}">
     <td><img src="${esc(it.poster)}" alt="" loading="lazy" style="width:44px;height:62px;object-fit:cover;border-radius:5px;background:var(--fill)"></td>
     <td style="min-width:240px"><div><b>${esc(it.num || "")}</b> ${esc(it.name || "")}</div><div class="sub" style="word-break:break-all">${esc(it.path || "")}</div>${err}</td>
@@ -277,6 +301,56 @@ function renderGapPager(){
     <button class="btn" id="gapNext" ${G.page >= totalPages ? "disabled" : ""}>下一页</button>`;
   if ($("gapPrev")) $("gapPrev").onclick = () => { if (G.page > 1){ G.page--; loadGapItems(); } };
   if ($("gapNext")) $("gapNext").onclick = () => { if (G.page < totalPages){ G.page++; loadGapItems(); } };
+}
+
+async function loadGapWesternQueues(){
+  const p = $("gapWesternPanel"); if (!p) return;
+  try {
+    const q = await api("/api/gaps/western/queues");
+    renderGapWesternQueues(q);
+  } catch(e){
+    p.style.display = "";
+    const head = $("gapWesternHead"); if (head) head.innerHTML = `<span style="color:var(--bad)">欧美队列加载失败：${esc(e.message)}</span>`;
+    const body = $("gapWesternBody"); if (body) body.innerHTML = "";
+  }
+}
+function gapFmtTs(ts){
+  if (!ts) return "";
+  const d = new Date(Number(ts) * 1000);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleString("zh-CN", { hour12:false });
+}
+function gapQueueItemHtml(it){
+  const st = it.status || "pending";
+  const label = st === "pending" ? "待整理" : (st === "failed" ? "失败" : (st === "rate_limited" ? "限流" : (st === "processing" || st === "running" ? "处理中" : st)));
+  const color = st === "failed" ? "bad" : (st === "rate_limited" ? "warn" : (st === "pending" ? "dim" : "warn"));
+  const tags = [gapTag(label, color)];
+  if (st !== "pending") tags.push(it.ready ? gapTag("可重试", "ok") : gapTag("等待重试", "dim"));
+  if (it.studio) tags.push(gapTag(it.studio));
+  const next = it.next_retry_at ? `<span style="color:var(--dim)"> · 下次重试 ${esc(gapFmtTs(it.next_retry_at))}</span>` : "";
+  const err = it.error ? `<div class="sub" style="color:var(--bad);margin-top:2px;word-break:break-all">${esc(String(it.error).slice(0, 160))}</div>` : "";
+  return `<div style="padding:4px 0;border-bottom:1px solid var(--line)">
+    <div><b>${esc(it.name || it.base || it.key || "")}</b> ${tags.join("")}${next}</div>${err}
+  </div>`;
+}
+function renderGapWesternQueues(q){
+  const p = $("gapWesternPanel"), head = $("gapWesternHead"), body = $("gapWesternBody");
+  if (!p || !head || !body) return;
+  if (!q || !q.enabled){ p.style.display = "none"; return; }
+  p.style.display = "";
+  const c = q.counts || {};
+  const pending = q.pending || [], retry = q.retry || [];
+  head.innerHTML = `欧美刮削队列（只读） · 待整理 <b>${fmtNum(c.pending || 0)}</b> · 重试 <b>${fmtNum(c.retry || 0)}</b> · 可重试 <b>${fmtNum(c.ready || 0)}</b>` +
+    (q.status_updated_at ? ` <span style="color:var(--dim)">· 快照 ${esc(gapFmtTs(q.status_updated_at))}</span>` : "");
+  let html = "";
+  if (q.status_error) html += `<div style="color:var(--warn);margin-bottom:6px">${esc(q.status_error)}</div>`;
+  if (q.state_error) html += `<div style="color:var(--bad);margin-bottom:6px">state 读取失败：${esc(q.state_error)}</div>`;
+  if (!q.pending_available) html += `<div style="color:var(--dim);margin-bottom:6px">待整理队列需要 western-watch 写入 status 快照后显示；当前只显示 state 里的重试队列。</div>`;
+  html += `<div style="color:var(--dim);margin-bottom:4px">待整理（${fmtNum(pending.length)}）</div>`;
+  html += pending.length ? pending.slice(0, 50).map(gapQueueItemHtml).join("") + (pending.length > 50 ? `<div style="color:var(--dim);padding:4px 0">还有 ${fmtNum(pending.length - 50)} 条…</div>` : "") : `<div style="color:var(--dim);padding:4px 0 8px">没有待整理条目</div>`;
+  html += `<div style="color:var(--dim);margin:10px 0 4px">重试（${fmtNum(retry.length)}）</div>`;
+  html += retry.length ? retry.slice(0, 50).map(gapQueueItemHtml).join("") + (retry.length > 50 ? `<div style="color:var(--dim);padding:4px 0">还有 ${fmtNum(retry.length - 50)} 条…</div>` : "") : `<div style="color:var(--dim);padding:4px 0">没有重试条目</div>`;
+  body.innerHTML = html;
 }
 function renderGapItems(){
   const wrap = $("gapListWrap"); if (!wrap) return;
@@ -364,6 +438,13 @@ export async function renderGaps(){
       <div style="height:6px;background:var(--fill);border-radius:3px;overflow:hidden"><div id="gapBatchFill" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
       <div id="gapBatchItems" style="margin-top:8px;max-height:170px;overflow:auto;font-size:12.5px;line-height:1.6"></div>
     </div>
+    <div class="panel" id="gapWesternPanel" style="display:none;margin-bottom:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div id="gapWesternHead" style="font-size:13px"></div>
+        <span class="tag">只读预览 · 不写 state</span>
+      </div>
+      <div id="gapWesternBody" style="font-size:12.5px;line-height:1.6;max-height:260px;overflow:auto"></div>
+    </div>
     <div id="gapListWrap"><div class="loading">加载中…</div></div>
     <div class="pager" id="gapPager"></div>`;
   syncGapTabs();
@@ -384,8 +465,8 @@ export async function renderGaps(){
   if ($("gapBatch")) $("gapBatch").onclick = () => gapBatchStart();
   if ($("gapBatchEp")) $("gapBatchEp").onclick = () => gapBatchEpStart();
   if ($("gapBatchTmdb")) $("gapBatchTmdb").onclick = () => gapBatchTmdbStart();
-  if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true); };
-  await Promise.all([loadGapStats(), loadGapItems()]);
+  if ($("gapRefresh")) $("gapRefresh").onclick = () => { loadGapStats(true); loadGapWesternQueues(); };
+  await Promise.all([loadGapStats(), loadGapItems(), loadGapWesternQueues()]);
   stopGapBatchPoll();
   api("/api/gaps/batch/status").then(r => {
     const jobs = (r && r.jobs) || [];

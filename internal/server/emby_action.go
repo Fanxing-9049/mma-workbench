@@ -119,12 +119,15 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 		return 200, map[string]any{"ok": true, "changed": changed, "nfo": nfo["file"], "empty_plot": plot == ""}
 
 	case "mdc_add":
-		if !s.mdcEnabled() {
-			return 400, map[string]any{"error": "MDCNG 未启用"}
-		}
 		it := s.catItemByPublic(iid)
 		if it == nil {
 			return 404, map[string]any{"error": "item not found"}
+		}
+		if s.westernLibrary(mapStr(it, "lib")) {
+			return 409, map[string]any{"error": "欧美库由 western-watch 管理，不走 MDC"}
+		}
+		if !s.mdcEnabled() {
+			return 400, map[string]any{"error": "MDCNG 未启用"}
 		}
 		elig, info, linked := s.mdcItemState(it)
 		if !elig {
@@ -190,6 +193,13 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 		return 200, map[string]any{"ok": true, "job_id": jobID, "paths": paths}
 
 	case "mdc_restart":
+		var catIt map[string]any
+		if v := s.catItemByPublic(iid); v != nil {
+			catIt = v
+			if s.westernLibrary(mapStr(v, "lib")) {
+				return 409, map[string]any{"error": "欧美库由 western-watch 管理，不走 MDC"}
+			}
+		}
 		if !s.mdcEnabled() {
 			return 400, map[string]any{"error": "MDCNG 未启用"}
 		}
@@ -206,7 +216,10 @@ func (s *Server) embyAction(act, iid string) (int, map[string]any) {
 			}
 		}
 		if tid == 0 {
-			it := s.catItemByPublic(iid)
+			it := catIt
+			if it == nil {
+				it = s.catItemByPublic(iid)
+			}
 			if it == nil {
 				return 404, map[string]any{"error": "item not found"}
 			}

@@ -194,6 +194,10 @@ var getRoutesEarly = map[string]func(*Server, http.ResponseWriter, *http.Request
 		s.handleGapItems(w, r)
 		return
 	},
+	"/api/gaps/western/queues": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
+		s.handleWesternQueues(w, r)
+		return
+	},
 	"/api/gaps/batch/status": func(s *Server, w http.ResponseWriter, r *http.Request, q url.Values) {
 		s.handleGapBatchStatus(w, r)
 		return

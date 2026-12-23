@@ -22,6 +22,8 @@ type Deps struct {
 	FileExists       func(string) bool
 	EpisodeFill      func(pub string) (int, string)
 	ItemScrape       func(pub string) (int, string)
+	WesternSync      func()
+	WesternStats     func(*sql.DB) map[string]any
 }
 
 const (
@@ -153,6 +155,9 @@ func (s *Service) doRefresh() {
 func (s *Service) buildSnapshot() *snapshot {
 	start := time.Now()
 	idx := s.BuildMdcIndex()
+	if s.deps.WesternSync != nil {
+		s.deps.WesternSync()
+	}
 	stats := s.ComputeStats(idx)
 	s.SyncMdcTablesFor(idx)
 	snap := &snapshot{idx: idx, stats: stats, at: time.Now()}
@@ -190,11 +195,18 @@ func (s *Service) IsRefreshing() bool {
 
 // ComputeStats computes the counters for the current snapshot.
 func (s *Service) ComputeStats(idx *catalog.GapMdcIndex) map[string]any {
+	s.EnsureTables()
 	db := s.catDB()
 	if db == nil {
 		return map[string]any{"ts": time.Now().Unix()}
 	}
-	return catalog.ComputeGapStats(db, idx)
+	out := catalog.ComputeGapStats(db, idx)
+	if s.deps.WesternStats != nil {
+		for k, v := range s.deps.WesternStats(db) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func (s *Service) ensureTables() {
@@ -204,6 +216,30 @@ func (s *Service) ensureTables() {
 	}
 	_, _ = db.Exec(`create table if not exists mdc_rel(rel text primary key, task_id integer, status integer, error text)`)
 	_, _ = db.Exec(`create table if not exists mdc_num(num text primary key, task_id integer, status integer, error text)`)
+	_, _ = db.Exec(`create table if not exists western_lib(name text primary key)`)
+	_, _ = db.Exec(`create table if not exists western_item(item_id integer primary key, lib text, rel text, state text, error text, state_time real, studio text, base text, matched integer)`)
+}
+
+// EnsureTables makes sure the catalog-side lookup tables exist.
+func (s *Service) EnsureTables() {
+	s.tablesMu.Lock()
+	defer s.tablesMu.Unlock()
+	if s.tablesReady {
+		return
+	}
+	s.ensureTables()
+	s.tablesReady = true
+}
+
+// WithTables runs fn with the catalog-side tables created and the table lock held.
+func (s *Service) WithTables(fn func(*sql.DB)) {
+	s.tablesMu.Lock()
+	defer s.tablesMu.Unlock()
+	if !s.tablesReady {
+		s.ensureTables()
+		s.tablesReady = true
+	}
+	fn(s.catDB())
 }
 
 // SyncMdcTablesFor mirrors the MDC index into the catalog-side lookup tables.
@@ -305,8 +341,9 @@ func (s *Service) Items(lib, filter, term string, page, size int) map[string]any
 		return val
 	}
 	s.itemsMu.Unlock()
+	s.EnsureTables()
 	var snap *snapshot
-	if strings.HasPrefix(filter, "mdc_") {
+	if strings.HasPrefix(filter, "mdc_") || strings.HasPrefix(filter, "western_") {
 		snap = s.GetSnapshot(false)
 	}
 	where := []string{"i.deleted_at=0", "l.enabled=1"}
@@ -330,6 +367,16 @@ func (s *Service) Items(lib, filter, term string, page, size int) map[string]any
 		where = append(where, catalog.GapJavCond, catalog.GapLinkedCond)
 	case "mdc_failed":
 		where = append(where, catalog.GapJavCond, catalog.GapFailedCond)
+	case "western_all":
+		where = append(where, "exists(select 1 from western_item w where w.item_id=i.id)")
+	case "western_failed":
+		where = append(where, "exists(select 1 from western_item w where w.item_id=i.id and w.state in ('failed','rate_limited'))")
+	case "western_unknown":
+		where = append(where, "exists(select 1 from western_item w where w.item_id=i.id and w.state not in ('done','failed','rate_limited','processing','running','pending','queued'))")
+	case "western_missing":
+		where = append(where, "exists(select 1 from western_item w where w.item_id=i.id) and (i.has_poster=0 or i.has_overview=0)")
+	case "western_done":
+		where = append(where, "exists(select 1 from western_item w where w.item_id=i.id and w.state='done')")
 	}
 	ftsFrom := "item i join library l on l.id=i.library_id"
 	if term != "" {

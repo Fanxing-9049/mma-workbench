@@ -11,39 +11,46 @@ import (
 
 // Config mirrors the resolved runtime configuration used by the server.
 type Config struct {
-	Version            string
-	Port               int
-	Host               string
-	AppDir             string
-	DataDir            string
-	ConfigFile         string
-	ProgressFile       string
-	CatalogDB          string
-	StateDB            string
-	CatalogEnabled     bool
-	CatalogWatch       bool
-	CatalogSkipScan    bool
-	CatalogScanOnStart bool
-	MdcDB              string
-	MdcAPI             string
-	ActorPhotos        string
-	MdcConfig          string
-	PathMap            []PathMapEntry
-	Disks              []DiskEntry
-	EmbyURL            string
-	EmbyDB             string
-	EmbyAuthDB         string
-	PsDB               string
-	EmbyMediaPrefix    string
-	EmbyMediaHost      string
-	ProxyAllow         map[string]bool
-	NoEmby             bool
-	AuthUser           string
-	AuthPass           string
-	TmdbAPIKey         string
-	TmdbLanguage       string
-	TmdbBaseURL        string
-	TmdbImageBase      string
+	Version              string
+	Port                 int
+	Host                 string
+	AppDir               string
+	DataDir              string
+	ConfigFile           string
+	ProgressFile         string
+	CatalogDB            string
+	StateDB              string
+	CatalogEnabled       bool
+	CatalogWatch         bool
+	CatalogSkipScan      bool
+	CatalogScanOnStart   bool
+	MdcDB                string
+	MdcAPI               string
+	ActorPhotos          string
+	MdcConfig            string
+	PathMap              []PathMapEntry
+	Disks                []DiskEntry
+	EmbyURL              string
+	EmbyDB               string
+	EmbyAuthDB           string
+	PsDB                 string
+	EmbyMediaPrefix      string
+	EmbyMediaHost        string
+	ProxyAllow           map[string]bool
+	NoEmby               bool
+	AuthUser             string
+	AuthPass             string
+	TmdbAPIKey           string
+	TmdbLanguage         string
+	TmdbBaseURL          string
+	TmdbImageBase        string
+	WesternEnabled       bool
+	WesternStateFile     string
+	WesternStatusFile    string
+	WesternRetryFailedS  int
+	WesternMetadataRoot  string
+	WesternManualSources string
+	WesternLibraries     []string
 }
 
 // PathMapEntry maps a container/display path prefix to a host path prefix.
@@ -164,39 +171,46 @@ func ConfigToServer(f File, cfgPath, appDir string) Config {
 		}
 	}
 	cfg := Config{
-		Version:            "1.03.3",
-		Port:               PortInt(f.Server.Port, 9212),
-		Host:               strings.TrimSpace(f.Server.Host),
-		AppDir:             appDir,
-		DataDir:            f.Storage.DataDir,
-		ConfigFile:         cfgPath,
-		ProgressFile:       f.Storage.Progress,
-		CatalogDB:          f.Storage.CatalogDB,
-		StateDB:            f.Storage.StateDB,
-		CatalogEnabled:     f.Catalog.Enabled,
-		CatalogWatch:       f.Catalog.Watch,
-		CatalogSkipScan:    f.Catalog.SkipScan,
-		CatalogScanOnStart: f.Catalog.ScanOnStart,
-		MdcDB:              f.Integrations.Mdc.DB,
-		MdcAPI:             f.Integrations.Mdc.API,
-		ActorPhotos:        f.Integrations.Mdc.ActorPhotos,
-		MdcConfig:          f.Integrations.Mdc.Config,
-		PathMap:            pathMap,
-		Disks:              disks,
-		EmbyURL:            strings.TrimRight(f.Integrations.Emby.URL, "/"),
-		EmbyDB:             f.Integrations.Emby.DB,
-		EmbyAuthDB:         f.Integrations.Emby.AuthDB,
-		PsDB:               f.Integrations.Ps.DB,
-		EmbyMediaPrefix:    f.Integrations.Emby.MediaPrefix,
-		EmbyMediaHost:      f.Integrations.Emby.MediaHost,
-		ProxyAllow:         proxyAllow,
-		NoEmby:             os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
-		AuthUser:           strings.TrimSpace(f.Auth.User),
-		AuthPass:           f.Auth.Pass,
-		TmdbAPIKey:         strings.TrimSpace(f.Integrations.Tmdb.APIKey),
-		TmdbLanguage:       strings.TrimSpace(f.Integrations.Tmdb.Language),
-		TmdbBaseURL:        strings.TrimSpace(f.Integrations.Tmdb.BaseURL),
-		TmdbImageBase:      strings.TrimSpace(f.Integrations.Tmdb.ImageBase),
+		Version:              "1.03.3",
+		Port:                 PortInt(f.Server.Port, 9212),
+		Host:                 strings.TrimSpace(f.Server.Host),
+		AppDir:               appDir,
+		DataDir:              f.Storage.DataDir,
+		ConfigFile:           cfgPath,
+		ProgressFile:         f.Storage.Progress,
+		CatalogDB:            f.Storage.CatalogDB,
+		StateDB:              f.Storage.StateDB,
+		CatalogEnabled:       f.Catalog.Enabled,
+		CatalogWatch:         f.Catalog.Watch,
+		CatalogSkipScan:      f.Catalog.SkipScan,
+		CatalogScanOnStart:   f.Catalog.ScanOnStart,
+		MdcDB:                f.Integrations.Mdc.DB,
+		MdcAPI:               f.Integrations.Mdc.API,
+		ActorPhotos:          f.Integrations.Mdc.ActorPhotos,
+		MdcConfig:            f.Integrations.Mdc.Config,
+		PathMap:              pathMap,
+		Disks:                disks,
+		EmbyURL:              strings.TrimRight(f.Integrations.Emby.URL, "/"),
+		EmbyDB:               f.Integrations.Emby.DB,
+		EmbyAuthDB:           f.Integrations.Emby.AuthDB,
+		PsDB:                 f.Integrations.Ps.DB,
+		EmbyMediaPrefix:      f.Integrations.Emby.MediaPrefix,
+		EmbyMediaHost:        f.Integrations.Emby.MediaHost,
+		ProxyAllow:           proxyAllow,
+		NoEmby:               os.Getenv("MMA_NO_EMBY") == "1" || (f.Integrations.Emby.URL == "" && f.Integrations.Emby.DB == ""),
+		AuthUser:             strings.TrimSpace(f.Auth.User),
+		AuthPass:             f.Auth.Pass,
+		TmdbAPIKey:           strings.TrimSpace(f.Integrations.Tmdb.APIKey),
+		TmdbLanguage:         strings.TrimSpace(f.Integrations.Tmdb.Language),
+		TmdbBaseURL:          strings.TrimSpace(f.Integrations.Tmdb.BaseURL),
+		TmdbImageBase:        strings.TrimSpace(f.Integrations.Tmdb.ImageBase),
+		WesternEnabled:       f.Integrations.Western.Enabled,
+		WesternStateFile:     f.Integrations.Western.StateFile,
+		WesternStatusFile:    f.Integrations.Western.StatusFile,
+		WesternRetryFailedS:  f.Integrations.Western.RetryFailedS,
+		WesternMetadataRoot:  f.Integrations.Western.MetadataRoot,
+		WesternManualSources: f.Integrations.Western.ManualSources,
+		WesternLibraries:     f.Integrations.Western.Libraries,
 	}
 	if cfg.Host == "" {
 		cfg.Host = "0.0.0.0"

@@ -942,3 +942,18 @@ web/
   - `mdcItemCache` 新增 `Invalidate()`（仅标记过期，不阻塞请求）。
 - 测试：新增 `TestRescanItemClearsGapItemsCache`，覆盖移除/恢复海报后 `rescanItem` 立即反映在缺海报列表；全量测试通过。
 - 已部署 9216（备份 `.bak-0d16e1b`）；本地未推送。
+
+
+## 91. 欧美库从 MDC 判定摘出 + 欧美只读工作台（本地未推送）
+
+- 配置：`integrations.western`（enabled/state_file/status_file/metadata_root/manual_sources/retry_failed_s/libraries）→ `runtime.Config` 的 `Western*` 字段；`westernLibrary(lib)` 以配置库名 + root_path 自动识别为准。
+- MDC 摘出：`GapJavCond` 排除 `western_lib` 中的库；`mdcLibEligible` 对欧美库返回 false；`catalogItemMap`/`catalogDetail` 合并 `western_lib/state/matched/error/time/title/merged_into` 字段；欧美库 `mdc_add`/`mdc_restart` 返回 409；批量刮削/重启/分集对欧美库返回 400。
+- 只读工作台：新增 `internal/server/western.go`，读取 `western_watch_state.json` / `western_status.json`；`gapSyncWesternTables` 写 catalog 侧 `western_lib`/`western_item` 查找表；`/api/gaps/stats` 合并 `western_*` 统计；新增 `GET /api/gaps/western/queues`；`/api/gaps/items` 支持 `western_all|western_done|western_failed|western_unknown|western_missing`。
+- 缓存失效：`westernCache` 记录 state/status 文件 mtime+size stamp；`/api/gaps/stats`、`/api/gaps/items` 检测变化后清 gaps 缓存并触发快照重建；快照 TTL 逻辑保持。
+- 性能修复（本轮实测发现）：
+  - `GapJavCond` 的 `not exists` 相关子查询在 17 万 JAV 条目上退化为 68s；改为 `l.name not in (select name from western_lib)` 后 0.08s。
+  - `ComputeGapStats` 分集简介统计从 `item` 驱动 20 万次 `media_file` 索引查找（23s）改为先筛 `media_file` 再 `cross join item`（0.3s）。
+  - `gaps.EnsureTables`/`WithTables` 增加 `tablesReady` 快路径，避免每次 `/api/gaps/items` 都执行 DDL 写锁；解决快照重建期间列表请求被锁住 45–60s 的问题。
+- 前端：`web/admin/src/gaps.ts` 增加欧美统计卡与筛选 tab（含 `western_done`），stats 加载后 `syncGapTabs()` 重绘。
+- 测试：新增 `TestGapWesternReadOnlyWorkbench`（断言 `western_total=326` 场景的单元版：`western_unknown=1`、`jav_total=1`、`mdc_unlinked=0`）、`TestWesternIndexMatchNestedStudio`；`go test ./...` 全绿。
+- 线上 9216 实测：`/api/gaps/stats` 返回 `western_total=326/western_done=326/western_missing_any=79/jav_total=170480`，`/api/gaps/western/queues` 返回 pending 队列（`pending_available=true`）；欧美筛选/详情 `western_lib=true,mdc_lib=false,western_state=done`；`mdc_add`/`mdc_restart` 返回 409。线上二进制为本地构建，备份 `.bak-1806ee5`。

@@ -151,8 +151,9 @@ type Server struct {
 
 	events *eventHub
 
-	catOnce sync.Once
-	cat     *Catalog
+	catOnce  sync.Once
+	cat      *Catalog
+	westernC westernCache
 }
 
 // New builds a Server from cfg.
@@ -196,6 +197,8 @@ func New(cfg Config) *Server {
 		FileExists:       store.FileExists,
 		EpisodeFill:      s.episodeFillForBatch,
 		ItemScrape:       s.itemScrapeForBatch,
+		WesternSync:      s.gapSyncWesternTables,
+		WesternStats:     s.westernGapStats,
 	})
 	s.folder = folder.NewService(folder.Deps{
 		Libraries:       s.getLibraries,

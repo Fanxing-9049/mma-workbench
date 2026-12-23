@@ -12,7 +12,7 @@ import (
 
 // 查缺补漏工作台：只读 catalog 索引库 + 只读 mdc_ng.db 任务索引。
 const (
-	GapJavCond    = "(l.root_path like '%/R+18/JAV/%' or l.root_path like '%/R+18/JAV' or l.root_path like '%/大洋马%' or l.root_path like '%/洋马%' or l.name like '%洋马%' or l.root_path like '%/黄果%' or l.name like '%黄果%')"
+	GapJavCond    = "((l.root_path like '%/R+18/JAV/%' or l.root_path like '%/R+18/JAV' or l.root_path like '%/大洋马%' or l.root_path like '%/洋马%' or l.name like '%洋马%' or l.root_path like '%/黄果%' or l.name like '%黄果%') and l.name not in (select name from western_lib))"
 	GapRelExpr    = "(case when instr(i.rel_dir,'#')>0 then substr(i.rel_dir,1,instr(i.rel_dir,'#')-1) else i.rel_dir end)"
 	GapLinkedCond = "(exists(select 1 from mdc_rel r where r.rel=l.name||'/'||" + GapRelExpr + ") or (i.num!='' and exists(select 1 from mdc_num n where n.num=upper(trim(i.num)))))"
 	GapFailedCond = "(exists(select 1 from mdc_rel r where r.rel=l.name||'/'||" + GapRelExpr + " and r.status in (-1,-2)) or (i.num!='' and exists(select 1 from mdc_num n where n.num=upper(trim(i.num)) and n.status in (-1,-2))))"
@@ -134,6 +134,7 @@ func ComputeGapStats(db *sql.DB, idx *GapMdcIndex) map[string]any {
 	if db == nil {
 		return map[string]any{"ts": time.Now().Unix()}
 	}
+	_, _ = db.Exec(`create table if not exists western_lib(name text primary key)`)
 	var total, noPoster, noOverview, missingAny int64
 	_ = db.QueryRow(`select count(*),
 		coalesce(sum(case when i.has_poster=0 then 1 else 0 end),0),
@@ -145,8 +146,9 @@ func ComputeGapStats(db *sql.DB, idx *GapMdcIndex) map[string]any {
 	_ = db.QueryRow(`select count(*),
 		coalesce(sum(case when coalesce(mf.ep_plot,'')='' then 1 else 0 end),0),
 		count(distinct case when coalesce(mf.ep_plot,'')='' then i.id end)
-		from media_file mf join item i on i.id=mf.item_id join library l on l.id=i.library_id
-		where i.deleted_at=0 and l.enabled=1 and (coalesce(mf.season_no,0)>0 or coalesce(mf.episode_no,0)>0)`).Scan(&epTotal, &epNoPlot, &itemsNoEpPlot)
+		from (select item_id, ep_plot from media_file where coalesce(season_no,0)>0 or coalesce(episode_no,0)>0) mf
+		cross join item i on i.id=mf.item_id cross join library l on l.id=i.library_id
+		where i.deleted_at=0 and l.enabled=1`).Scan(&epTotal, &epNoPlot, &itemsNoEpPlot)
 
 	var javTotal, linked, failed int64
 	rows, err := db.Query(`select coalesce(i.num,''), l.name, coalesce(i.rel_dir,'')

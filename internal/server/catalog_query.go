@@ -55,6 +55,10 @@ func (c *Catalog) catalogItemMap(r map[string]any) map[string]any {
 		"num": mapStr(r, "num"), "title": mapStr(r, "title"),
 	})
 	applyMdcState(out, eligible, info, linked)
+	wel, winfo, wmatched := c.s.westernItemState(map[string]any{
+		"lib": mapStr(r, "lib"), "rel_dir": mapStr(r, "rel_dir"),
+	})
+	applyWesternState(out, wel, winfo, wmatched)
 	return out
 }
 

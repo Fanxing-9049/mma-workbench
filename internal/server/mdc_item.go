@@ -18,6 +18,11 @@ func (c *Catalog) mdcLibEligible(lib string) bool {
 	if c == nil || c.db == nil || strings.TrimSpace(lib) == "" {
 		return false
 	}
+	// Western libraries are managed by western-watch; never treat them as MDC
+	// candidates even though they live under the 大洋马 tree.
+	if c.s != nil && c.s.westernLibrary(lib) {
+		return false
+	}
 	c.mdcLibMu.RLock()
 	if v, ok := c.mdcLibCache[lib]; ok {
 		c.mdcLibMu.RUnlock()

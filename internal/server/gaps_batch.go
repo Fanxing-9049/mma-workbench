@@ -80,6 +80,10 @@ func (s *Server) handleGapBatchRestart(w http.ResponseWriter, r *http.Request) {
 	if filter == "" {
 		filter = "mdc_failed"
 	}
+	if s.westernLibrary(lib) || strings.HasPrefix(filter, "western_") {
+		writeErr(w, 400, "欧美库只读，不支持 MDC 批量重刮")
+		return
+	}
 	q := catalog.GapStr(req["q"])
 	limit := int(catalog.GapInt(req["limit"]))
 	if limit <= 0 {
@@ -107,6 +111,10 @@ func (s *Server) handleGapBatchEpisodes(w http.ResponseWriter, r *http.Request) 
 	}
 	lib := catalog.GapStr(req["lib"])
 	filter := catalog.GapStr(req["filter"])
+	if s.westernLibrary(lib) || strings.HasPrefix(filter, "western_") {
+		writeErr(w, 400, "欧美库只读，不支持批量操作")
+		return
+	}
 	q := catalog.GapStr(req["q"])
 	limit := int(catalog.GapInt(req["limit"]))
 	job, code, msg := s.gaps.StartEpisodeBatch(lib, filter, q, limit)
@@ -130,6 +138,10 @@ func (s *Server) handleGapBatchTmdb(w http.ResponseWriter, r *http.Request) {
 	}
 	lib := catalog.GapStr(req["lib"])
 	filter := catalog.GapStr(req["filter"])
+	if s.westernLibrary(lib) || strings.HasPrefix(filter, "western_") {
+		writeErr(w, 400, "欧美库只读，不支持批量操作")
+		return
+	}
 	q := catalog.GapStr(req["q"])
 	limit := int(catalog.GapInt(req["limit"]))
 	job, code, msg := s.gaps.StartTMDDBatch(lib, filter, q, limit)
