@@ -3,6 +3,8 @@ package server
 import (
 	"net/http"
 	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -19,13 +21,23 @@ type serverMetrics struct {
 	c3xx      atomic.Uint64
 	c4xx      atomic.Uint64
 	c5xx      atomic.Uint64
+
+	routeMu sync.Mutex
+	routes  map[string]*routeMetric
+}
+
+type routeMetric struct {
+	count    uint64
+	errs     uint64
+	durNanos uint64
+	maxNanos uint64
 }
 
 func newServerMetrics() serverMetrics {
-	return serverMetrics{startedAt: time.Now()}
+	return serverMetrics{startedAt: time.Now(), routes: map[string]*routeMetric{}}
 }
 
-func (m *serverMetrics) observe(status int, d time.Duration) {
+func (m *serverMetrics) observe(route string, status int, d time.Duration) {
 	m.total.Add(1)
 	m.durNanos.Add(uint64(d))
 	switch {
@@ -39,6 +51,24 @@ func (m *serverMetrics) observe(status int, d time.Duration) {
 	default:
 		m.c2xx.Add(1)
 	}
+	m.routeMu.Lock()
+	if m.routes == nil {
+		m.routes = map[string]*routeMetric{}
+	}
+	rm := m.routes[route]
+	if rm == nil {
+		rm = &routeMetric{}
+		m.routes[route] = rm
+	}
+	rm.count++
+	rm.durNanos += uint64(d)
+	if uint64(d) > rm.maxNanos {
+		rm.maxNanos = uint64(d)
+	}
+	if status >= 500 {
+		rm.errs++
+	}
+	m.routeMu.Unlock()
 }
 
 type metricsStatusWriter struct {
@@ -78,10 +108,31 @@ func (m *serverMetrics) wrap(next http.Handler) http.Handler {
 		sw := &metricsStatusWriter{ResponseWriter: w, status: http.StatusOK}
 		defer func() {
 			m.inFlight.Add(-1)
-			m.observe(sw.status, time.Since(start))
+			m.observe(metricRouteKey(r.Method, r.URL.Path), sw.status, time.Since(start))
 		}()
 		next.ServeHTTP(sw, r)
 	})
+}
+
+func metricRouteKey(method, path string) string {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	if _, ok := apiRouteIndex[method+" "+path]; ok {
+		return method + " " + path
+	}
+	for _, pre := range apiRoutePrefixes {
+		if strings.HasPrefix(path, pre.Prefix) {
+			return method + " " + pre.Prefix + "*"
+		}
+	}
+	if strings.HasPrefix(path, "/static/") {
+		return method + " /static/*"
+	}
+	if strings.HasPrefix(path, "/debug/pprof") {
+		return method + " /debug/pprof/*"
+	}
+	return method + " other"
 }
 
 func (s *Server) metricsSnapshot() map[string]any {
@@ -97,6 +148,21 @@ func (s *Server) metricsSnapshot() map[string]any {
 	if !m.startedAt.IsZero() {
 		uptime = int64(time.Since(m.startedAt).Seconds())
 	}
+	m.routeMu.Lock()
+	routes := make(map[string]any, len(m.routes))
+	for key, rm := range m.routes {
+		avg := float64(0)
+		if rm.count > 0 {
+			avg = float64(rm.durNanos) / float64(rm.count) / 1e6
+		}
+		routes[key] = map[string]any{
+			"count":  rm.count,
+			"errors": rm.errs,
+			"avg_ms": avg,
+			"max_ms": float64(rm.maxNanos) / 1e6,
+		}
+	}
+	m.routeMu.Unlock()
 	return map[string]any{
 		"uptime_sec":           uptime,
 		"go_version":           runtime.Version(),
@@ -114,5 +180,6 @@ func (s *Server) metricsSnapshot() map[string]any {
 		"mem_sys_bytes":        ms.Sys,
 		"mem_heap_inuse_bytes": ms.HeapInuse,
 		"gc_cycles":            ms.NumGC,
+		"routes":               routes,
 	}
 }
