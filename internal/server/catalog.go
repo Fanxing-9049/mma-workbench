@@ -64,7 +64,7 @@ func (s *Server) ensureCatalog() *Catalog {
 		c := &Catalog{
 			stopCh:  make(chan struct{}),
 			s:       s,
-			enabled: s.cfg.CatalogEnabled,
+			enabled: s.cfgSnap().CatalogEnabled,
 			started: time.Now(),
 			ready:   make(chan struct{}),
 			libIDs:  map[string]int64{},
@@ -76,7 +76,7 @@ func (s *Server) ensureCatalog() *Catalog {
 			ScanDir:         func(lib config.Library, dir string) { c.scanFolder(lib, dir, true) },
 			IsExtraDir:      isCatalogExtraDir,
 			IsSubtitle:      isSubtitleFile,
-		}, s.cfg.CatalogWatch)
+		}, s.cfgSnap().CatalogWatch)
 		if !c.enabled {
 			close(c.ready)
 			return
@@ -170,12 +170,12 @@ func (c *Catalog) bootstrap() {
 	syncDur := time.Since(tSync)
 	done := c.meta("bootstrap_done") == "1"
 	tScan := time.Now()
-	if !c.s.cfg.CatalogSkipScan && (!done || c.s.cfg.CatalogScanOnStart) {
+	if !c.s.cfgSnap().CatalogSkipScan && (!done || c.s.cfgSnap().CatalogScanOnStart) {
 		for _, l := range c.s.getLibraries() {
 			c.scanLibrary(l, false)
 		}
 	} else {
-		log.Printf("[catalog] startup scan skipped (skip_scan=%v done=%v scan_on_start=%v)", c.s.cfg.CatalogSkipScan, done, c.s.cfg.CatalogScanOnStart)
+		log.Printf("[catalog] startup scan skipped (skip_scan=%v done=%v scan_on_start=%v)", c.s.cfgSnap().CatalogSkipScan, done, c.s.cfgSnap().CatalogScanOnStart)
 	}
 	scanDur := time.Since(tScan)
 	tStats := time.Now()

@@ -36,7 +36,7 @@ func (s *Server) ensureAuthStore() *authStore {
 			store.Warnf("[rbac] user data schema failed: %v", err)
 			return
 		}
-		if err := store.MigrateLegacyState(db, s.cfg.CatalogDB, s.stateDBPath()); err != nil {
+		if err := store.MigrateLegacyState(db, s.cfgSnap().CatalogDB, s.stateDBPath()); err != nil {
 			store.Warnf("[state] legacy migration failed: %v", err)
 		}
 		if err := s.migrateLegacyUserData(db); err != nil {
@@ -68,7 +68,7 @@ func (s *Server) setMetaDefault(db *sql.DB, k, v string) error {
 func (s *Server) seedRBACLocked(db *sql.DB) { rbac.Seed(db) }
 
 func (s *Server) ensureOwnerLocked(db *sql.DB) (string, error) {
-	return rbac.EnsureOwner(db, s.cfg.AuthUser, s.cfg.AuthPass)
+	return rbac.EnsureOwner(db, s.cfgSnap().AuthUser, s.cfgSnap().AuthPass)
 }
 
 // ownerID returns the owner user id from the durable state db ("" if absent).

@@ -111,17 +111,25 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 		s.handleAdmin(w, r)
 		return
 	}
-	if h, ok := getRoutesEarly[u]; ok {
-		h(s, w, r, q)
-		return
+	if !strings.HasPrefix(u, "/api/") && u != "/healthz" && u != "/img" {
+		if h, ok := getRoutesEarly[u]; ok {
+			h(s, w, r, q)
+			return
+		}
+		if strings.HasPrefix(u, "/static/") {
+			if h, ok := getRoutesMain[u]; ok {
+				h(s, w, r, q)
+				return
+			}
+		}
 	}
 
 	if !s.mdcEnabled() && mdcOnlyRoutes[u] {
 		writeJSON(w, 404, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
 		return
 	}
-	if h, ok := getRoutesMain[u]; ok {
-		h(s, w, r, q)
+	if rt, ok := lookupAPIRoute(r.Method, u); ok && rt.Handler != nil {
+		rt.Handler(s, w, r)
 		return
 	}
 	writeErr(w, 404, "not found")
@@ -137,8 +145,8 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, map[string]any{"error": "mdc disabled", "code": "mdc_disabled"})
 		return
 	}
-	if h, ok := postRoutes[r.URL.Path]; ok {
-		h(s, w, r)
+	if rt, ok := lookupAPIRoute(r.Method, r.URL.Path); ok && rt.Handler != nil {
+		rt.Handler(s, w, r)
 		return
 	}
 	writeErr(w, 404, "not found")

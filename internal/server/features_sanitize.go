@@ -11,7 +11,7 @@ import (
 // ---- MDC config.json (sanitized) ----
 
 func (s *Server) loadMdcConfigSanitized() any {
-	b, err := os.ReadFile(s.cfg.MdcConfig)
+	b, err := os.ReadFile(s.cfgSnap().MdcConfig)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}

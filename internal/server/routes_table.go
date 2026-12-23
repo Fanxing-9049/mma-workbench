@@ -10,10 +10,11 @@ import (
 // permission they need; handlers still dispatch in routes.go for now, and
 // TestAPIRouteTableCoversHandlers fails if a handled path is missing here.
 type apiRoute struct {
-	Method string
-	Path   string
-	Perm   string
-	Public bool
+	Method  string
+	Path    string
+	Perm    string
+	Public  bool
+	Handler func(*Server, http.ResponseWriter, *http.Request)
 }
 
 type routePrefix struct {
@@ -21,7 +22,10 @@ type routePrefix struct {
 	Perm   string
 }
 
-var apiRouteTable = []apiRoute{
+// apiRouteSpecs is the declarative auth/permission table. Handlers are
+// resolved from the existing route maps at init and stored on the final
+// apiRouteTable, which is the single dispatch registry.
+var apiRouteSpecs = []apiRoute{
 	// ---- public (no session) ----
 	{Method: http.MethodGet, Path: "/healthz", Public: true},
 	{Method: http.MethodPost, Path: "/api/login", Public: true},
@@ -141,6 +145,35 @@ var apiRoutePrefixes = []routePrefix{
 	{"/api/admin/", permUserManage},
 	{"/api/gaps/", permLibraryView},
 }
+
+func resolveRouteHandler(method, path string) func(*Server, http.ResponseWriter, *http.Request) {
+	if method == http.MethodHead {
+		method = http.MethodGet
+	}
+	switch method {
+	case http.MethodGet:
+		if h, ok := getRoutesEarly[path]; ok {
+			return func(s *Server, w http.ResponseWriter, r *http.Request) { h(s, w, r, r.URL.Query()) }
+		}
+		if h, ok := getRoutesMain[path]; ok {
+			return func(s *Server, w http.ResponseWriter, r *http.Request) { h(s, w, r, r.URL.Query()) }
+		}
+	case http.MethodPost:
+		if h, ok := postRoutes[path]; ok {
+			return h
+		}
+	}
+	return nil
+}
+
+var apiRouteTable = func() []apiRoute {
+	out := make([]apiRoute, 0, len(apiRouteSpecs))
+	for _, rt := range apiRouteSpecs {
+		rt.Handler = resolveRouteHandler(rt.Method, rt.Path)
+		out = append(out, rt)
+	}
+	return out
+}()
 
 var apiRouteIndex = func() map[string]apiRoute {
 	m := make(map[string]apiRoute, len(apiRouteTable))

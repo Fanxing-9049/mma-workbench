@@ -19,7 +19,7 @@ func (s *Server) disksInfo() []map[string]any {
 	}
 	out := []map[string]any{}
 	hadErr := false
-	for _, d := range s.cfg.Disks {
+	for _, d := range s.cfgSnap().Disks {
 		if d.Name == "MDC 数据" && !s.mdcEnabled() {
 			continue
 		}

@@ -27,7 +27,7 @@ func (s *Server) folderService() *folder.Service {
 			}
 			return s.prog.get(k, v)
 		},
-		EmbyMediaHost: func() string { return s.cfg.EmbyMediaHost },
+		EmbyMediaHost: func() string { return s.cfgSnap().EmbyMediaHost },
 	})
 	return s.folder
 }

@@ -73,11 +73,11 @@ func newOpaqueID() string { return rbac.NewID() }
 
 // catalogDBPath is the rebuildable index database (items, media files, FTS).
 func (s *Server) catalogDBPath() string {
-	return store.ResolveCatalogPath(s.cfg.DataDir, s.cfg.CatalogDB)
+	return store.ResolveCatalogPath(s.cfgSnap().DataDir, s.cfgSnap().CatalogDB)
 }
 
 // stateDBPath is the durable state database (users, sessions, audit, webhook
 // delivery, library access). It is always a separate file from the catalog.
 func (s *Server) stateDBPath() string {
-	return store.ResolveStatePath(s.cfg.DataDir, s.cfg.StateDB, s.cfg.CatalogDB)
+	return store.ResolveStatePath(s.cfgSnap().DataDir, s.cfgSnap().StateDB, s.cfgSnap().CatalogDB)
 }

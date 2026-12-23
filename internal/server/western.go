@@ -94,7 +94,7 @@ type westernCache struct {
 const westernCacheTTL = 30 * time.Second
 
 func (s *Server) westernEnabled() bool {
-	return s.cfg.WesternEnabled && strings.TrimSpace(s.cfg.WesternStateFile) != ""
+	return s.cfgSnap().WesternEnabled && strings.TrimSpace(s.cfgSnap().WesternStateFile) != ""
 }
 
 func (s *Server) westernInvalidate() {
@@ -109,7 +109,7 @@ func (s *Server) loadWesternIndex() *westernIndex {
 	if !s.westernEnabled() {
 		return idx
 	}
-	b, err := os.ReadFile(s.cfg.WesternStateFile)
+	b, err := os.ReadFile(s.cfgSnap().WesternStateFile)
 	if err != nil {
 		idx.Error = err.Error()
 		return idx
@@ -167,7 +167,7 @@ func westernFileStamp(path string) string {
 }
 
 func (s *Server) westernIndexCached() *westernIndex {
-	stamp := westernFileStamp(s.cfg.WesternStateFile)
+	stamp := westernFileStamp(s.cfgSnap().WesternStateFile)
 	s.westernC.mu.Lock()
 	if s.westernC.idx != nil && s.westernC.idxStamp == stamp && time.Since(s.westernC.idxAt) < westernCacheTTL {
 		idx := s.westernC.idx
@@ -188,7 +188,7 @@ func (s *Server) westernIndexCached() *westernIndex {
 // queue snapshot (western_status.json) is read on demand by /queues and must
 // not invalidate the gap snapshot while western-watch is running.
 func (s *Server) westernGapStateStamp() string {
-	return westernFileStamp(s.cfg.WesternStateFile)
+	return westernFileStamp(s.cfgSnap().WesternStateFile)
 }
 
 func (s *Server) westernRefreshGapCaches() {
@@ -245,7 +245,7 @@ func (idx *westernIndex) match(lib, rel string) (westernInfo, bool) {
 }
 
 func (s *Server) westernRootMatches(p string) bool {
-	root := strings.TrimSpace(s.cfg.WesternMetadataRoot)
+	root := strings.TrimSpace(s.cfgSnap().WesternMetadataRoot)
 	if root == "" || strings.TrimSpace(p) == "" {
 		return false
 	}
@@ -272,7 +272,7 @@ func (s *Server) westernLibrarySet() map[string]bool {
 	s.westernC.mu.Unlock()
 
 	names := map[string]bool{}
-	for _, n := range s.cfg.WesternLibraries {
+	for _, n := range s.cfgSnap().WesternLibraries {
 		if n = strings.TrimSpace(n); n != "" {
 			names[n] = true
 		}
@@ -371,18 +371,18 @@ func applyWesternState(out map[string]any, eligible bool, info westernInfo, matc
 }
 
 func (s *Server) westernStatusPath() string {
-	if strings.TrimSpace(s.cfg.WesternStatusFile) != "" {
-		return s.cfg.WesternStatusFile
+	if strings.TrimSpace(s.cfgSnap().WesternStatusFile) != "" {
+		return s.cfgSnap().WesternStatusFile
 	}
-	if strings.TrimSpace(s.cfg.WesternStateFile) != "" {
-		return filepath.Join(filepath.Dir(s.cfg.WesternStateFile), "western_status.json")
+	if strings.TrimSpace(s.cfgSnap().WesternStateFile) != "" {
+		return filepath.Join(filepath.Dir(s.cfgSnap().WesternStateFile), "western_status.json")
 	}
 	return ""
 }
 
 func (s *Server) westernRetrySeconds() int {
-	if s.cfg.WesternRetryFailedS > 0 {
-		return s.cfg.WesternRetryFailedS
+	if s.cfgSnap().WesternRetryFailedS > 0 {
+		return s.cfgSnap().WesternRetryFailedS
 	}
 	return 3600
 }
@@ -395,7 +395,7 @@ func (s *Server) westernRetryFromState() (retry []westernQueueItem, statusErr st
 	if !s.westernEnabled() {
 		return retry, ""
 	}
-	b, err := os.ReadFile(s.cfg.WesternStateFile)
+	b, err := os.ReadFile(s.cfgSnap().WesternStateFile)
 	if err != nil {
 		return retry, err.Error()
 	}

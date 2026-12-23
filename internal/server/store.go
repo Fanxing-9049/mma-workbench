@@ -6,6 +6,7 @@ import (
 	"mma/internal/access"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mma/internal/admin"
@@ -63,13 +64,19 @@ type Features struct {
 // Server holds all state and implements the HTTP API.
 type Server struct {
 	cfg      Config
+	cfgMu    sync.RWMutex
 	cfgStore *config.Store
+	// cacheGen is the unified generation for catalog-derived response caches.
+	// Any catalog or home-visible mutation bumps it; caches include it in their
+	// key so stale entries become unreachable immediately.
+	cacheGen atomic.Uint64
 	prog     *progressStore
 
-	gaps   *gaps.Service
-	folder *folder.Service
-	libcfg *libcfg.Service
-	admin  *admin.Handler
+	gaps    *gaps.Service
+	folder  *folder.Service
+	libcfg  *libcfg.Service
+	libOnce sync.Once
+	admin   *admin.Handler
 
 	// userWriteMu serializes writes to user data (state db) across handlers.
 	userWriteMu sync.Mutex
@@ -137,7 +144,8 @@ type Server struct {
 	mdcWatchMu   sync.Mutex
 	mdcWatchStop chan struct{}
 
-	hls *hls.Manager
+	hls     *hls.Manager
+	hlsOnce sync.Once
 
 	apiClient     *http.Client
 	rawClient     *http.Client
@@ -157,6 +165,19 @@ type Server struct {
 }
 
 // New builds a Server from cfg.
+// cfgSnap returns a consistent copy of the runtime config. System settings
+// updates replace fields under cfgMu; readers take this snapshot instead of
+// touching s.cfg directly.
+func (s *Server) bumpCacheGeneration() { s.cacheGen.Add(1) }
+
+func (s *Server) cacheGeneration() uint64 { return s.cacheGen.Load() }
+
+func (s *Server) cfgSnap() Config {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.cfg
+}
+
 func New(cfg Config) *Server {
 	setupLogging()
 	s := &Server{
@@ -171,7 +192,7 @@ func New(cfg Config) *Server {
 	s.initHTTPClients()
 	s.wh = webhook.NewService(webhook.Deps{
 		Config:       s.webhookConfig,
-		AllowPrivate: func(host string) bool { return s.cfg.ProxyAllow[host] },
+		AllowPrivate: func(host string) bool { return s.cfgSnap().ProxyAllow[host] },
 		Client:       s.webhookClient,
 		Record:       s.webhookRecord,
 	})
@@ -204,7 +225,7 @@ func New(cfg Config) *Server {
 		Libraries:       s.getLibraries,
 		ResolveHostPath: s.resolveHostPath,
 		Progress:        s.prog.get,
-		EmbyMediaHost:   func() string { return s.cfg.EmbyMediaHost },
+		EmbyMediaHost:   func() string { return s.cfgSnap().EmbyMediaHost },
 	})
 	s.ensureAuthStore()
 	s.startMdcTaskWatch()
@@ -246,13 +267,13 @@ func (s *Server) closeDBs() {
 	}
 }
 
-func (s *Server) mdcDB() (*sql.DB, error) { return s.openRO(s.cfg.MdcDB) }
+func (s *Server) mdcDB() (*sql.DB, error) { return s.openRO(s.cfgSnap().MdcDB) }
 
 func (s *Server) embyDB() (*sql.DB, error) {
-	if !store.FileExists(s.cfg.EmbyDB) {
-		return nil, fmt.Errorf("未配置 Emby 数据库（library.db）：%s", s.cfg.EmbyDB)
+	if !store.FileExists(s.cfgSnap().EmbyDB) {
+		return nil, fmt.Errorf("未配置 Emby 数据库（library.db）：%s", s.cfgSnap().EmbyDB)
 	}
-	return s.openRO(s.cfg.EmbyDB)
+	return s.openRO(s.cfgSnap().EmbyDB)
 }
 
-func (s *Server) embyDBOk() bool { return store.FileExists(s.cfg.EmbyDB) }
+func (s *Server) embyDBOk() bool { return store.FileExists(s.cfgSnap().EmbyDB) }

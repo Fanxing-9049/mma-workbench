@@ -10,7 +10,7 @@ import (
 )
 
 func (s *Server) authEnabled() bool {
-	if strings.TrimSpace(s.cfg.AuthUser) != "" && s.cfg.AuthPass != "" {
+	if strings.TrimSpace(s.cfgSnap().AuthUser) != "" && s.cfgSnap().AuthPass != "" {
 		return true
 	}
 	st := s.ensureAuthStore()

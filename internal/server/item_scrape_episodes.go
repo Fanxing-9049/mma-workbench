@@ -91,7 +91,7 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 	if c == nil || c.db == nil {
 		return res, 503, "catalog not ready"
 	}
-	if strings.TrimSpace(s.cfg.TmdbAPIKey) == "" {
+	if strings.TrimSpace(s.cfgSnap().TmdbAPIKey) == "" {
 		return res, 400, "未配置 TMDB API Key"
 	}
 	pub := mapStr(it, "public_id")
@@ -103,7 +103,7 @@ func (s *Server) scrapeItemEpisodes(it map[string]any) (episodeScrapeResult, int
 		return res, 500, "条目缺少 id"
 	}
 	res.Item = pub
-	tmdb := scraper.NewTMDB(s.cfg.TmdbAPIKey, s.cfg.TmdbLanguage, s.cfg.TmdbBaseURL, s.cfg.TmdbImageBase)
+	tmdb := scraper.NewTMDB(s.cfgSnap().TmdbAPIKey, s.cfgSnap().TmdbLanguage, s.cfgSnap().TmdbBaseURL, s.cfgSnap().TmdbImageBase)
 
 	var showID int64
 	var showTitle string

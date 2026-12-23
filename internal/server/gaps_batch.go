@@ -16,7 +16,7 @@ func (s *Server) mdcCall(method, path string, payload any) (int, string) {
 		b, _ := json.Marshal(payload)
 		body = strings.NewReader(string(b))
 	}
-	req, err := http.NewRequest(method, strings.TrimRight(s.cfg.MdcAPI, "/")+path, body)
+	req, err := http.NewRequest(method, strings.TrimRight(s.cfgSnap().MdcAPI, "/")+path, body)
 	if err != nil {
 		return 502, `{"error":"bad mdc url"}`
 	}

@@ -1,13 +1,9 @@
 package server
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -72,58 +68,39 @@ func TestPublicAPIRoutesAreMinimal(t *testing.T) {
 	}
 }
 
-// TestAPIRouteTableCoversHandlers parses routes.go and fails when a handled
-// /api path is missing from apiRouteTable, so the auth/permission table and
-// the handler switches cannot drift apart silently.
+// TestAPIRouteTableCoversHandlers verifies the dispatch registry has a
+// handler for every declared route, and that no handler map entry is missing
+// from the registry (fail-closed: unknown paths return 404).
 func TestAPIRouteTableCoversHandlers(t *testing.T) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "routes.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check := func(funcName, method string) {
-		found := false
-		ast.Inspect(f, func(n ast.Node) bool {
-			fn, ok := n.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != funcName {
-				return true
-			}
-			found = true
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				cc, ok := n.(*ast.CaseClause)
-				if !ok {
-					return true
-				}
-				for _, e := range cc.List {
-					bl, ok := e.(*ast.BasicLit)
-					if !ok || bl.Kind != token.STRING {
-						continue
-					}
-					p, err := strconv.Unquote(bl.Value)
-					if err != nil {
-						continue
-					}
-					if !strings.HasPrefix(p, "/api/") && p != "/healthz" && p != "/img" {
-						continue
-					}
-					if strings.HasPrefix(p, "/api/admin/") {
-						continue
-					}
-					if _, ok := lookupAPIRoute(method, p); !ok {
-						t.Errorf("%s handles %s %s but apiRouteTable has no entry", funcName, method, p)
-					}
-				}
-				return true
-			})
-			return false
-		})
-		if !found {
-			t.Fatalf("function %s not found in routes.go", funcName)
+	for _, rt := range apiRouteTable {
+		if rt.Handler == nil {
+			t.Errorf("%s %s has no handler", rt.Method, rt.Path)
 		}
 	}
-	check("handleGet", http.MethodGet)
-	check("handlePost", http.MethodPost)
-
+	for path := range getRoutesEarly {
+		if !strings.HasPrefix(path, "/api/") && path != "/healthz" && path != "/img" {
+			continue
+		}
+		rt, ok := lookupAPIRoute(http.MethodGet, path)
+		if !ok || rt.Handler == nil {
+			t.Errorf("getRoutesEarly handles GET %s but registry has no handler", path)
+		}
+	}
+	for path := range getRoutesMain {
+		if strings.HasPrefix(path, "/static/") {
+			continue
+		}
+		rt, ok := lookupAPIRoute(http.MethodGet, path)
+		if !ok || rt.Handler == nil {
+			t.Errorf("getRoutesMain handles GET %s but registry has no handler", path)
+		}
+	}
+	for path := range postRoutes {
+		rt, ok := lookupAPIRoute(http.MethodPost, path)
+		if !ok || rt.Handler == nil {
+			t.Errorf("postRoutes handles POST %s but registry has no handler", path)
+		}
+	}
 	hasAdminPrefix := false
 	for _, pre := range apiRoutePrefixes {
 		if pre.Prefix == "/api/admin/" {
@@ -159,6 +136,19 @@ func TestRoutePermissionFromTable(t *testing.T) {
 		r := httptest.NewRequest(c.method, c.path, nil)
 		if got := s.routePermission(r); got != c.want {
 			t.Errorf("%s %s perm = %q, want %q", c.method, c.path, got, c.want)
+		}
+	}
+}
+
+func TestUnknownAPIRouteFailsClosed(t *testing.T) {
+	srv := New(Config{DataDir: t.TempDir(), Host: "127.0.0.1"})
+	t.Cleanup(srv.Close)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req := httptest.NewRequest(method, "/api/does-not-exist", nil)
+		rr := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rr, req)
+		if rr.Code != http.StatusNotFound {
+			t.Fatalf("%s unknown API = %d, want 404", method, rr.Code)
 		}
 	}
 }

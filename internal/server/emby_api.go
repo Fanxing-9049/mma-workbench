@@ -159,7 +159,7 @@ func (s *Server) mdcDirMap() map[string][]any {
 	if db, err := s.mdcDB(); err == nil {
 		if rows, err := queryMaps(db, "select id, target_path, number from task where status=2 and target_path like ?", P+"%"); err == nil {
 			for _, r := range rows {
-				d := strings.Replace(store.SlashDir(mapStr(r, "target_path")), P, s.cfg.EmbyMediaHost+"R+18/JAV/", 1)
+				d := strings.Replace(store.SlashDir(mapStr(r, "target_path")), P, s.cfgSnap().EmbyMediaHost+"R+18/JAV/", 1)
 				id, _ := mapInt64(r, "id")
 				mp[filepath.Clean(d)] = []any{id, mapStr(r, "number")}
 			}
@@ -174,7 +174,7 @@ func (s *Server) invalidateMdcDirs() {
 }
 
 func (s *Server) mdcTask(tid string) (any, error) {
-	status, _, b, err := s.fetch("GET", strings.TrimRight(s.cfg.MdcAPI, "/")+"/api/tasks/"+tid, nil, nil, 15*time.Second, s.apiClient)
+	status, _, b, err := s.fetch("GET", strings.TrimRight(s.cfgSnap().MdcAPI, "/")+"/api/tasks/"+tid, nil, nil, 15*time.Second, s.apiClient)
 	if err != nil {
 		return nil, err
 	}

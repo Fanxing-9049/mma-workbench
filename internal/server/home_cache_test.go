@@ -44,6 +44,18 @@ func TestHomeRowsCacheRoundTrip(t *testing.T) {
 	}
 }
 
+func TestCacheGenerationBumpsOnCatalogAndHomeInvalidation(t *testing.T) {
+	s := &Server{}
+	if s.cacheGeneration() != 0 {
+		t.Fatal("fresh server generation should be 0")
+	}
+	s.bumpCacheGeneration()
+	s.homeCachesClear()
+	if got := s.cacheGeneration(); got != 2 {
+		t.Fatalf("generation = %d, want 2", got)
+	}
+}
+
 func TestAllowedLibFingerprintDistinguishesNilEmptyAndSets(t *testing.T) {
 	if allowedLibFingerprint(nil) != "*" {
 		t.Fatal("nil should mean all libraries")

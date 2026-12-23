@@ -51,10 +51,10 @@ func (s *Server) logEmbyAccess(r *http.Request, status int, dur time.Duration) {
 	s.emit(lvl, "emby", "emby.access_error",
 		fmt.Sprintf("Emby 请求失败: %s %s -> %d", r.Method, r.URL.Path, status),
 		map[string]any{"method": r.Method, "path": r.URL.Path, "status": status, "ua": r.UserAgent()})
-	if s.cfg.DataDir == "" {
+	if s.cfgSnap().DataDir == "" {
 		return
 	}
-	path := filepath.Join(s.cfg.DataDir, "emby_access.log")
+	path := filepath.Join(s.cfgSnap().DataDir, "emby_access.log")
 	line := fmt.Sprintf("%s %s %s %d %s %s\n",
 		time.Now().Format(time.RFC3339), r.Method, r.URL.Path, status,
 		dur.Truncate(time.Millisecond).String(), r.UserAgent())

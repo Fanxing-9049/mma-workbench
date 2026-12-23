@@ -111,14 +111,13 @@ func (s *Server) embyHLSPlaylist(w http.ResponseWriter, r *http.Request, id stri
 func hlsSegmentReady(dir string, idx int) bool { return hls.SegmentReady(dir, idx) }
 
 func (s *Server) hlsMgr() *hls.Manager {
-	if s.hls != nil {
-		return s.hls
-	}
-	s.hls = hls.New(hls.Deps{
-		FFmpegBin:    ffmpegBin,
-		AcquireSlot:  s.acquireFFmpegSlot,
-		Strm302:      s.strm302LocationCached,
-		CDNUserAgent: cdnUA,
+	s.hlsOnce.Do(func() {
+		s.hls = hls.New(hls.Deps{
+			FFmpegBin:    ffmpegBin,
+			AcquireSlot:  s.acquireFFmpegSlot,
+			Strm302:      s.strm302LocationCached,
+			CDNUserAgent: cdnUA,
+		})
 	})
 	return s.hls
 }

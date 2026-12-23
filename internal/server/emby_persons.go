@@ -132,7 +132,7 @@ func (s *Server) embyPersonImage(w http.ResponseWriter, r *http.Request, id stri
 		writeText(w, 404, "not found")
 		return
 	}
-	hp := filepath.Join(s.cfg.ActorPhotos, filepath.Base(av))
+	hp := filepath.Join(s.cfgSnap().ActorPhotos, filepath.Base(av))
 	if !store.FileExists(hp) {
 		writeText(w, 404, "not found")
 		return

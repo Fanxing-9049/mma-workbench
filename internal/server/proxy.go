@@ -93,7 +93,7 @@ func (s *Server) mediaTargetAllowed(target string) bool {
 	if err != nil || (tu.Scheme != "http" && tu.Scheme != "https") || tu.Hostname() == "" {
 		return false
 	}
-	if s.cfg.ProxyAllow[tu.Hostname()] {
+	if s.cfgSnap().ProxyAllow[tu.Hostname()] {
 		return true
 	}
 	if !s.authEnabled() {
@@ -110,7 +110,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad url")
 		return
 	}
-	if len(s.cfg.ProxyAllow) > 0 && !s.cfg.ProxyAllow[pu.Hostname()] {
+	if len(s.cfgSnap().ProxyAllow) > 0 && !s.cfgSnap().ProxyAllow[pu.Hostname()] {
 		writeErr(w, 400, "host not allowed")
 		return
 	}
@@ -119,7 +119,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	// SSRF guard: with auth enabled, only URLs that exist in a .strm file of the
 	// catalog (or a folder library scan), or explicitly allow-listed hosts, may
 	// be proxied. Previously any admin-supplied URL was fetched as-is.
-	if s.authEnabled() && !trusted && !s.cfg.ProxyAllow[pu.Hostname()] {
+	if s.authEnabled() && !trusted && !s.cfgSnap().ProxyAllow[pu.Hostname()] {
 		if s.libraryOfStrmURL(up) != "" {
 			inStrm = true
 		} else if s.folderStrmURLAllowed(up) {
@@ -132,7 +132,7 @@ func (s *Server) handleEmbyMedia(w http.ResponseWriter, r *http.Request) {
 	// Loopback/private targets are only proxied when they come from a real .strm
 	// entry (LAN strm302 servers) or are explicitly allow-listed; internal
 	// embyStream calls are trusted and bypass this.
-	if !trusted && !s.cfg.ProxyAllow[pu.Hostname()] && !inStrm && media.IsPrivateHost(pu.Hostname()) && !s.allowLoopbackProxy {
+	if !trusted && !s.cfgSnap().ProxyAllow[pu.Hostname()] && !inStrm && media.IsPrivateHost(pu.Hostname()) && !s.allowLoopbackProxy {
 		writeJSON(w, http.StatusForbidden, map[string]any{"ok": false, "error": "forbidden"})
 		return
 	}

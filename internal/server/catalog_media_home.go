@@ -9,6 +9,7 @@ import (
 )
 
 func (s *Server) homeCachesClear() {
+	s.bumpCacheGeneration()
 	s.homeC.Clear()
 }
 
@@ -64,13 +65,7 @@ func allowedLibFingerprint(allowed map[string]bool) string {
 	return strings.Join(names, "\x00")
 }
 
-func (s *Server) catalogGeneration() uint64 {
-	c := s.catUsable()
-	if c == nil || c.q == nil {
-		return 0
-	}
-	return c.q.Generation()
-}
+func (s *Server) catalogGeneration() uint64 { return s.cacheGeneration() }
 
 func (s *Server) catalogHomeLatest(limit int, allowed map[string]bool) map[string]any {
 	key := fmt.Sprintf("latest|%d|%s|%d", limit, allowedLibFingerprint(allowed), s.catalogGeneration())

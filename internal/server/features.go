@@ -6,10 +6,9 @@ import (
 )
 
 func (s *Server) libService() *libcfg.Service {
-	if s.libcfg != nil {
-		return s.libcfg
-	}
-	s.libcfg = libcfg.NewService(func() config.Config { return s.cfg }, s.cfgStore)
+	s.libOnce.Do(func() {
+		s.libcfg = libcfg.NewService(func() config.Config { return s.cfgSnap() }, s.cfgStore)
+	})
 	return s.libcfg
 }
 

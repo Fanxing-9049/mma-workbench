@@ -68,7 +68,7 @@ func (s *Server) serveDist(w http.ResponseWriter, r *http.Request, app, rel stri
 // so browsers on the LAN can reach Emby directly (preserving the original behaviour).
 
 func (s *Server) embyPublicBase(r *http.Request) string {
-	base := strings.TrimRight(s.cfg.EmbyURL, "/")
+	base := strings.TrimRight(s.cfgSnap().EmbyURL, "/")
 	pu, err := url.Parse(base)
 	if err != nil || pu.Hostname() == "" {
 		return base
@@ -115,7 +115,7 @@ func (s *Server) handleAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := pyBasename(mapStr(rows[0], "avatar_path"))
-	hp := filepath.Join(s.cfg.ActorPhotos, name)
+	hp := filepath.Join(s.cfgSnap().ActorPhotos, name)
 	if !store.FileExists(hp) {
 		writeText(w, 404, "not found")
 		return

@@ -11,7 +11,7 @@ import (
 // mdc.task.failed events. Historical failures present at startup are treated
 // as baseline and not emitted.
 func (s *Server) startMdcTaskWatch() {
-	if strings.TrimSpace(s.cfg.MdcDB) == "" {
+	if strings.TrimSpace(s.cfgSnap().MdcDB) == "" {
 		return
 	}
 	s.mdcWatchOnce.Do(func() {

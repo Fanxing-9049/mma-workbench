@@ -12,7 +12,7 @@ import (
 var userDataSchema = userdata.Schema
 
 func (s *Server) migrateLegacyUserData(db *sql.DB) error {
-	legacy := strings.TrimSpace(s.cfg.CatalogDB)
+	legacy := strings.TrimSpace(s.cfgSnap().CatalogDB)
 	if legacy == "" || legacy == s.stateDBPath() || !store.FileExists(legacy) {
 		return nil
 	}

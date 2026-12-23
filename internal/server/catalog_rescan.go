@@ -12,6 +12,9 @@ func (c *Catalog) invalidateItemsCache() {
 		return
 	}
 	c.q.Invalidate()
+	if c.s != nil {
+		c.s.bumpCacheGeneration()
+	}
 }
 
 // invalidateGapCaches marks gap-workbench and MDC-derived caches stale after
@@ -74,7 +77,7 @@ func (c *Catalog) status() map[string]any {
 		"enabled": true, "usable": atomic.LoadInt32(&c.usable) == 1,
 		"items": items, "files": files, "subtitles": subs, "unread": notifs,
 		"bootstrap_done": c.meta("bootstrap_done") == "1", "last_scan": lastScanText,
-		"db": c.s.cfg.CatalogDB, "started_at": started,
+		"db": c.s.cfgSnap().CatalogDB, "started_at": started,
 		"scanning": scanning, "current_lib": scanLib,
 		"scanned_dirs": scannedDirs, "scanned_items": scannedItems,
 	}

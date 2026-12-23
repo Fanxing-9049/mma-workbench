@@ -108,7 +108,7 @@ func (s *Server) doRequestCtx(parent context.Context, method, rawURL string, bod
 
 // embyAPI calls the Emby REST API. Non-2xx responses yield *statusError.
 func (s *Server) embyAPI(method, path string, params url.Values, body any, timeout time.Duration) (int, []byte, error) {
-	u := strings.TrimRight(s.cfg.EmbyURL, "/") + path
+	u := strings.TrimRight(s.cfgSnap().EmbyURL, "/") + path
 	if len(params) > 0 {
 		u += "?" + params.Encode()
 	}
@@ -156,7 +156,7 @@ func (s *Server) mdcRequest(path string, payload any, method string) (int, strin
 		data = store.JSONBytes(payload)
 		hdr["Content-Type"] = "application/json"
 	}
-	status, _, b, err := s.fetch(method, strings.TrimRight(s.cfg.MdcAPI, "/")+path, data, hdr, 30*time.Second, s.apiClient)
+	status, _, b, err := s.fetch(method, strings.TrimRight(s.cfgSnap().MdcAPI, "/")+path, data, hdr, 30*time.Second, s.apiClient)
 	if err != nil {
 		return 502, string(store.JSONBytes(map[string]any{"error": "MDC 后端不可达: " + err.Error()}))
 	}

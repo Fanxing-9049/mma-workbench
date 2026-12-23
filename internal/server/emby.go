@@ -94,9 +94,9 @@ func (s *Server) embyCreds() *emby.Creds {
 	}
 	s.embyCredsCache = emby.NewCreds(emby.CredsDeps{
 		OpenRO: s.openRO,
-		PsDB:   s.cfg.PsDB,
-		AuthDB: s.cfg.EmbyAuthDB,
-		NoEmby: s.cfg.NoEmby,
+		PsDB:   s.cfgSnap().PsDB,
+		AuthDB: s.cfgSnap().EmbyAuthDB,
+		NoEmby: s.cfgSnap().NoEmby,
 		APIJSON: func(method, path string, timeout time.Duration) (int, any, error) {
 			return s.embyJSON(method, path, nil, nil, timeout)
 		},

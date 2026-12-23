@@ -133,7 +133,7 @@ func (s *Server) catalogShotFrameFile(pub string, k int) string {
 	if pub == "" || k < 0 || k >= shotFrameCount {
 		return ""
 	}
-	base := s.cfg.DataDir
+	base := s.cfgSnap().DataDir
 	if base == "" {
 		base = os.TempDir()
 	}

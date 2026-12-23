@@ -230,7 +230,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	var size int64
 	for _, suf := range []string{"", "-wal", "-shm"} {
-		if st, err := os.Stat(s.cfg.MdcDB + suf); err == nil {
+		if st, err := os.Stat(s.cfgSnap().MdcDB + suf); err == nil {
 			size += st.Size()
 		}
 	}

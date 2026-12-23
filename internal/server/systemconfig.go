@@ -13,7 +13,11 @@ import (
 // sysCfgSnapshot returns the persisted "system" section of mma.yaml.
 func (s *Server) sysCfgSnapshot() map[string]any { return config.SysSnapshot(s.cfgStore) }
 
-func (s *Server) applySystemMap(m map[string]any) { config.ApplySystemMap(&s.cfg, m) }
+func (s *Server) applySystemMap(m map[string]any) {
+	s.cfgMu.Lock()
+	config.ApplySystemMap(&s.cfg, m)
+	s.cfgMu.Unlock()
+}
 
 func (s *Server) systemConfigPayload() map[string]any {
 	watch := ""
@@ -26,7 +30,7 @@ func (s *Server) systemConfigPayload() map[string]any {
 			}
 		}
 	}
-	return s.cfg.SystemPayload(s.cfgStore, watch, s.webhookEndpointsForPayload())
+	return s.cfgSnap().SystemPayload(s.cfgStore, watch, s.webhookEndpointsForPayload())
 }
 
 func (s *Server) handleSystemConfig(w http.ResponseWriter, r *http.Request) {

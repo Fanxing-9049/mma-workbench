@@ -14,10 +14,10 @@ import (
 )
 
 func (s *Server) scrapeDataDir() string {
-	if d := strings.TrimSpace(s.cfg.DataDir); d != "" {
+	if d := strings.TrimSpace(s.cfgSnap().DataDir); d != "" {
 		return d
 	}
-	return filepath.Join(s.cfg.AppDir, "data")
+	return filepath.Join(s.cfgSnap().AppDir, "data")
 }
 
 func (s *Server) scrapeArtworkPath(pub, kind string) string {
@@ -106,7 +106,7 @@ func (s *Server) scrapeItemTMDB(it map[string]any) (map[string]any, int, string)
 	if elig, _, _ := s.mdcItemState(it); elig {
 		return nil, 400, "TMDB 刮削只针对正经库（MDC 库请用 MDCNG）"
 	}
-	if strings.TrimSpace(s.cfg.TmdbAPIKey) == "" {
+	if strings.TrimSpace(s.cfgSnap().TmdbAPIKey) == "" {
 		return nil, 400, "未配置 TMDB API Key"
 	}
 	itemID := mapInt64Must(it, "id")
@@ -124,7 +124,7 @@ func (s *Server) scrapeItemTMDB(it map[string]any) (map[string]any, int, string)
 	}
 	kind := scrapeKindFor(it)
 
-	tmdb := scraper.NewTMDB(s.cfg.TmdbAPIKey, s.cfg.TmdbLanguage, s.cfg.TmdbBaseURL, s.cfg.TmdbImageBase)
+	tmdb := scraper.NewTMDB(s.cfgSnap().TmdbAPIKey, s.cfgSnap().TmdbLanguage, s.cfgSnap().TmdbBaseURL, s.cfgSnap().TmdbImageBase)
 	cands := scraper.SearchCandidates(title, relDir)
 	kindOrder := []string{kind, "movie", "tv"}
 	if kind == "movie" {

@@ -18,7 +18,7 @@ func (s *Server) mdcDetect() map[string]bool {
 		}
 	}
 	apiOK := false
-	if resp, err := s.httpGet(s.cfg.MdcAPI+"/api/tasks?limit=1", 1200*time.Millisecond, nil); err == nil {
+	if resp, err := s.httpGet(s.cfgSnap().MdcAPI+"/api/tasks?limit=1", 1200*time.Millisecond, nil); err == nil {
 		apiOK = resp.StatusCode == 200
 		resp.Body.Close()
 	}
@@ -71,12 +71,12 @@ func (s *Server) featuresInfo() map[string]any {
 	libs := s.getLibraries()
 	embyDBOK := s.embyDBOk()
 	mediaRoots := []map[string]any{}
-	for _, d := range s.cfg.Disks {
+	for _, d := range s.cfgSnap().Disks {
 		if store.DirExists(d.Host) {
 			mediaRoots = append(mediaRoots, map[string]any{"name": d.Name, "path": d.Host})
 		}
 	}
-	for _, m := range s.cfg.PathMap {
+	for _, m := range s.cfgSnap().PathMap {
 		h := strings.TrimRight(m.Host, "/")
 		if store.DirExists(h) && !containsPath(mediaRoots, h) {
 			seg := h
@@ -113,12 +113,12 @@ func (s *Server) featuresInfo() map[string]any {
 	cfg := s.cfgStore.Load()
 	return map[string]any{
 		"lib_card_fields": store.PyStr(cfg["lib_card_fields"]),
-		"version":         s.cfg.Version, "mdc": f.Mdc, "mdc_source": f.Source,
+		"version":         s.cfgSnap().Version, "mdc": f.Mdc, "mdc_source": f.Source,
 		"mdc_detected": f.Detected, "mdc_reason": f.Reason,
-		"emby": embyDBOK, "emby_db": embyDBOK, "emby_url": s.cfg.EmbyURL,
-		"emby_up": embyUp, "emby_db_path": s.cfg.EmbyDB,
-		"config_file": s.cfg.ConfigFile, "progress_file": s.cfg.ProgressFile,
-		"data_dir": s.cfg.DataDir, "libraries": len(libs),
+		"emby": embyDBOK, "emby_db": embyDBOK, "emby_url": s.cfgSnap().EmbyURL,
+		"emby_up": embyUp, "emby_db_path": s.cfgSnap().EmbyDB,
+		"config_file": s.cfgSnap().ConfigFile, "progress_file": s.cfgSnap().ProgressFile,
+		"data_dir": s.cfgSnap().DataDir, "libraries": len(libs),
 		"libraries_folder": folder, "libraries_emby": emby, "libraries_local": local,
 		"watch_enabled": watchEnabled,
 		"first_run":     len(libs) == 0, "media_roots": mediaRoots,
@@ -136,8 +136,8 @@ func containsPath(list []map[string]any, p string) bool {
 }
 
 func (s *Server) pathMapJSON() []map[string]any {
-	out := make([]map[string]any, 0, len(s.cfg.PathMap))
-	for _, m := range s.cfg.PathMap {
+	out := make([]map[string]any, 0, len(s.cfgSnap().PathMap))
+	for _, m := range s.cfgSnap().PathMap {
 		out = append(out, map[string]any{"container": m.Container, "host": m.Host})
 	}
 	return out
