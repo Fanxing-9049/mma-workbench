@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $ } from "../../shared/src/index";
 import { getDeps, absTime } from "./enginecore";
 import { mountEngine } from "./enginemount";

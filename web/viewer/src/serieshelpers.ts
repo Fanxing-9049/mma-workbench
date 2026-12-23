@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { esc, fmtBytes } from "../../shared/src/index";
 
 export function seriesSeasonLabel(s){ return Number(s) === 0 ? "特别篇" : "第" + Number(s) + "季"; }
@@ -57,7 +56,7 @@ export function seriesEpisodeCard(d, v, cur){
 }
 
 // 横向剧集轨道（与首页轮播同样的左右箭头）
-export function seriesRail(inner, extra){
+export function seriesRail(inner, extra = ""){
   return `<div class="rwrap se-rwrap"><button class="rarrow prev" type="button" data-srail="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack se-row ${extra || ""}">${inner}</div></div><button class="rarrow next" type="button" data-srail="next" aria-label="往后">›</button></div>`;
 }
 export function bindSeriesRails(root){

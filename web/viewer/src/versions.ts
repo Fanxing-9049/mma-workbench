@@ -1,4 +1,3 @@
-// @ts-nocheck
 // 播放器版本 / 剧集 / 字幕控制模块。
 // 通过 initVersions 注入播放器状态与引擎挂载函数，避免反向依赖 player.ts。
 import { initVersionsView, renderSubs, renderVersions } from "./versionsview";

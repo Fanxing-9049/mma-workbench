@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtBytes, fmtNum, api } from "../../shared/src/index";
 
 export interface DataDeps {

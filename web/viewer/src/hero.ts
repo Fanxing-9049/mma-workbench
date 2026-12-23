@@ -1,10 +1,9 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 
 export interface HeroDeps {
   currentPage: () => string;
   openFolderDetail: (lib: any, rel: any) => any;
-  openFolderPlayer: (lib: any, rel: any) => any;
+  openFolderPlayer: (lib: any, rel: any, verFile?: any) => any;
   openPlayer: (id: any, detailUrl?: any, verFile?: any) => any;
 }
 
@@ -67,15 +66,15 @@ export async function renderKkbHero(rails){
         </div>
       </div>
       <div class="kkb-dots">${slides.map((_, i) => `<i class="${i === cur ? "on" : ""}" data-i="${i}"></i>`).join("")}</div>`;
-    el.querySelector('[data-act="play"]').onclick = () => {
+    el.querySelector<HTMLElement>('[data-act="play"]').onclick = () => {
       if (s.isFolder) deps.openFolderPlayer(s.lib, s.rel, "");
       else deps.openPlayer(s.id);
     };
-    el.querySelector('[data-act="detail"]').onclick = () => {
+    el.querySelector<HTMLElement>('[data-act="detail"]').onclick = () => {
       if (s.isFolder) deps.openFolderDetail(s.lib, s.rel);
       else location.hash = "#/movie/" + encodeURIComponent(s.id);
     };
-    el.querySelectorAll(".kkb-dots i").forEach(dot => dot.onclick = () => { cur = +dot.dataset.i; render(); restart(); });
+    el.querySelectorAll<HTMLElement>(".kkb-dots i").forEach(dot => dot.onclick = () => { cur = +dot.dataset.i; render(); restart(); });
   };
   const restart = () => {
     if (timer) clearInterval(timer);

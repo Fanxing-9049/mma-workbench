@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, fmtNum, api } from "../../shared/src/index";
 import { updateContinueMore } from "./continue";
 import { railCardHtml, bindRailCards } from "./railcards";
@@ -15,8 +14,8 @@ export function initHomeRails(d: HomeRailDeps): void {
   deps = d;
 }
 
-export function startHomeRails(c, hr): void {
-    const loadRail = async (wrap, url, lib, landscape, withWatched) => {
+export function startHomeRails(c: HTMLElement, hr: HTMLElement): void {
+    const loadRail = async (wrap, url, lib, landscape = false, withWatched = false) => {
       if (!wrap) return null;
       const tr = wrap.querySelector(".rtrack");
       if (!tr) return null;
@@ -57,14 +56,14 @@ export function startHomeRails(c, hr): void {
       const pContinue = window.__mmaRefreshContinue();
       const pLatest = loadLatest();
       // 首页所有库轮播直接并发加载，不再依赖 IntersectionObserver；避免快速滚动/回到首页时卡在“加载中…”
-      const railEls = [...c.querySelectorAll(".heroRail[data-lib]")];
+      const railEls = [...c.querySelectorAll<HTMLElement>(".heroRail[data-lib]")];
       const pLibs = Promise.all(railEls.map(w => loadRail(w, `/api/home/lib_latest?lib=${encodeURIComponent(w.dataset.lib)}&limit=20`, w.dataset.lib)));
       // 实时刷新：只原地替换各轮播轨道内容，不重建整页，避免页面高度塌陷造成上下跳动
       window.__mmaReloadRails = async () => {
         const jobs = [];
         if ($("railContinue") && window.__mmaRefreshContinue) jobs.push(window.__mmaRefreshContinue());
         if ($("railLatest")) jobs.push(loadLatest());
-        [...document.querySelectorAll(".heroRail[data-lib]")].forEach(w => {
+        [...document.querySelectorAll<HTMLElement>(".heroRail[data-lib]")].forEach(w => {
           jobs.push(loadRail(w, `/api/home/lib_latest?lib=${encodeURIComponent(w.dataset.lib)}&limit=20`, w.dataset.lib));
         });
         await Promise.all(jobs);
@@ -72,7 +71,7 @@ export function startHomeRails(c, hr): void {
       await Promise.all([pContinue, pLatest, pLibs]);
       setTimeout(() => {
         if (deps.currentPage() !== "overview") return;
-        const vis = [...document.querySelectorAll(".heroRail")].filter(x => x.style.display !== "none");
+        const vis = [...document.querySelectorAll<HTMLElement>(".heroRail")].filter(x => x.style.display !== "none");
         if (!vis.length && hr && !hr.querySelector("#emptyHint")) hr.insertAdjacentHTML("afterbegin", '<div class="empty" id="emptyHint">媒体库还没有内容：检查挂载目录是否正确、目录里是否有视频文件（.mp4/.mkv/.strm），然后去 <a href="#/settings" style="color:var(--accent)">设置 → 媒体库管理</a> 检查路径。</div>');
       }, 1500);
     })();

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { initSeriesNav } from "./seriesnav";
 
 export interface SeriesDetailDeps {

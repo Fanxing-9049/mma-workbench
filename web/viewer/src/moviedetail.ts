@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 import { clearSeriesState } from "./seriesdetail";
 import { renderSeriesRoute } from "./episodedetail";

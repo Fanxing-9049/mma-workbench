@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { esc } from "../../shared/src/index";
 
 // 横向海报阈值：宽高比 >= 1.15 视为横向海报/剧照
@@ -7,7 +6,7 @@ export const LANDSCAPE_RATIO = 1.15;
 let heroCleanup = null;
 
 // 详情页顶部背景：把 backdrop 和所有剧照串成 Emby 风格自动轮播（6s 淡入淡出 + 圆点指示）。
-export function mountHero(container, d, shots, fallback){
+export function mountHero(container, d, shots, fallback = ""){
   if (heroCleanup){ try { heroCleanup(); } catch(e){} heroCleanup = null; }
   if (!container) return;
   const urls = [];
@@ -27,8 +26,8 @@ export function mountHero(container, d, shots, fallback){
     ? `<div class="bd-dots">${uniq.map((_, i) => `<span class="${i === 0 ? "on" : ""}"></span>`).join("")}</div>`
     : "");
   if (uniq.length <= 1) return;
-  const slides = Array.from(container.querySelectorAll(".bd-slide"));
-  const dots = Array.from(container.querySelectorAll(".bd-dots span"));
+  const slides: HTMLElement[] = Array.from(container.querySelectorAll(".bd-slide"));
+  const dots: HTMLElement[] = Array.from(container.querySelectorAll(".bd-dots span"));
   let idx = 0;
   const show = i => {
     idx = i;

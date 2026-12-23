@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc } from "../../shared/src/index";
 
 export interface LibCardDeps {
@@ -7,6 +6,8 @@ export interface LibCardDeps {
 }
 
 let deps: LibCardDeps;
+let LIBCARD_STYLE = "home";
+try { if (localStorage.getItem("mma_libcard_style") === "emby") LIBCARD_STYLE = "emby"; } catch(e){}
 
 export function initLibCard(d: LibCardDeps): void {
   deps = d;

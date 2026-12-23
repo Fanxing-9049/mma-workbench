@@ -1,11 +1,10 @@
-// @ts-nocheck
 import { $ } from "../../shared/src/index";
 
 function isMobileUI(){
   return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
 }
 function lockPlayerLandscape(){
-  try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(()=>{}); } catch(_){}
+  try { if (screen.orientation && (screen.orientation as any).lock) (screen.orientation as any).lock("landscape").catch(()=>{}); } catch(_){}
 }
 export function enterPlayerFullscreen(){
   const m = $("pmodal"); if (!m) return;

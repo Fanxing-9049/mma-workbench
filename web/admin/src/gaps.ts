@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api, toast } from "../../shared/src/index";
 
 export interface GapDeps {
@@ -20,7 +19,7 @@ let GAP_STATS_TIMER: any = null;
 let GAP_BATCH_TIMER: any = null, GAP_BATCH_ID: any = null;
 
 /* ================= 查缺补漏工作台 ================= */
-function gapTag(text, color){
+function gapTag(text, color = ""){
   return `<span class="tag"${color ? ` style="color:var(--${color});border-color:var(--${color})"` : ""}>${esc(text)}</span>`;
 }
 function gapTabsHtml(){
@@ -199,7 +198,7 @@ async function gapPollJob(id, jobId){
 function renderGapStats(){
   const el = $("gapTiles"); if (!el || !G.stats) return;
   const s = G.stats;
-  const tile = (k, v, l, cls, title) => `<div class="tile click ${cls || ""}" data-gapfilter="${k}"${title ? ` title="${esc(title)}"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
+  const tile = (k, v, l, cls, title = "") => `<div class="tile click ${cls || ""}" data-gapfilter="${k}"${title ? ` title="${esc(title)}"` : ""}><div class="tv">${fmtNum(v)}</div><div class="tl">${l}</div></div>`;
   const wTiles = s.western_enabled ? (
     tile("western_all", s.western_total, "欧美条目", "blue") +
     tile("western_failed", s.western_problem, "欧美失败/限流", "bad", `失败 ${s.western_failed || 0} · 限流 ${s.western_rate_limited || 0}`) +
@@ -235,7 +234,7 @@ function scheduleGapStatsPoll(){
     else loadGapItems();
   }, 2500);
 }
-async function loadGapStats(force){
+async function loadGapStats(force = false){
   try {
     const d = await api("/api/gaps/stats" + (force ? "?refresh=1" : ""));
     G.stats = d;

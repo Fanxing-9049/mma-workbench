@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { initHome, renderOverview } from "./home";
 import { renderKkbHero } from "./hero";
 import { renderFavorites } from "./favorites";
@@ -8,7 +7,7 @@ export interface OverviewDeps {
   currentPage: () => string;
   ensureLibs: () => Promise<any>;
   openFolderDetail: (lib: any, rel: any) => any;
-  openFolderPlayer: (lib: any, rel: any) => any;
+  openFolderPlayer: (lib: any, rel: any, verFile?: any) => any;
   openPlayer: (id: any, detailUrl?: any, verFile?: any) => any;
   startRail: (track: any) => any;
 }

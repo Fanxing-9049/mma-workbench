@@ -1,4 +1,3 @@
-// @ts-nocheck
 import Hls from "hls.js";
 import { $ } from "../../shared/src/index";
 import { trackMedia, stopMedia } from "./enginecore";
@@ -36,7 +35,7 @@ function attachHls(video, url, owner){
 export function createPlayerBackend(eng, box, src, sub, deps){
   const isHls = /\.m3u8(\?|$)/.test(src || "");
   if (eng === "artplayer" && typeof Artplayer !== "undefined"){
-    const artOpts = {
+    const artOpts: any = {
       container: box, url: src, autoplay: true, volume: 0.8, pip: true, fullscreen: true,
       fullscreenWeb: true, setting: true, playbackRate: true, aspectRatio: true, hotkey: true,
       fastForward: true, autoMini: true, backdrop: true, airplay: false, theme: "#4c8dff", lang: "zh-cn",
@@ -70,7 +69,7 @@ export function createPlayerBackend(eng, box, src, sub, deps){
     art.on("ready", () => { try { const c = deps.getCUR(); if (c) c.rate(deps.getRATE()); } catch(_){} });
     art.on("destroy", () => { try { if (art.hls) art.hls.destroy(); } catch(_){} });
   } else if (eng === "dplayer" && typeof DPlayer !== "undefined"){
-    const dpOpts = { container: box, autoplay: true, theme: "#4c8dff", video: { url: src, pic: "" }, danmaku: false };
+    const dpOpts: any = { container: box, autoplay: true, theme: "#4c8dff", video: { url: src, pic: "" }, danmaku: false };
     if (isHls){
       dpOpts.video.type = "customHls";
       dpOpts.customType = { customHls: function(video, player){ attachHls(video, src, player); } };

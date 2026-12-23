@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtBytes, api } from "../../shared/src/index";
 import { fillDetailCommon } from "./detailcommon";
 import { adaptPoster, bindShotLightbox, shotGalleryHtml } from "./detailmedia";

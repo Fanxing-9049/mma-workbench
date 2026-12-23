@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api, toast } from "../../shared/src/index";
 import { brk } from "./tasks";
 
@@ -139,7 +138,7 @@ function renderWatchPanel(d){
     <div style="margin-top:6px;font-size:12px;color:var(--dim2)">媒体库根目录 ${fmtNum(roots.length)} 个 · 失败 ${fmtNum(d.failed_count || 0)} 个${d.started_at ? " · 启动 " + esc(d.started_at) : ""}${d.last_event ? " · 最近事件 " + esc(d.last_event) : ""}</div>
     ${failHtml}${errHtml}${rootsHtml}`;
 }
-async function loadEmbyOverview(force){
+async function loadEmbyOverview(force = false){
   try { EOV = await api("/api/emby/overview" + (force ? "?force=1" : ""), { timeout: 15000 }); } catch(e){ EOV = null; toast("MMA 媒体库概览加载失败：" + e.message, true); }
 }
 function renderEmbyTiles(){
@@ -194,7 +193,7 @@ export async function loadEmby(){
   const seq = ++ELIB_REQ;
   if (ELIB_CTL){ try { ELIB_CTL.abort(); } catch(_){} }
   const ctl = new AbortController(); ELIB_CTL = ctl;
-  const p = new URLSearchParams({ lib:E.lib, filter:E.filter, q:E.q, page:E.page, size:E.size });
+  const p = new URLSearchParams({ lib:E.lib, filter:E.filter, q:E.q, page:String(E.page), size:String(E.size) });
   const key = p.toString();
   const wrap = $("elistWrap");
   const hit = ELIB_CACHE.get(key);

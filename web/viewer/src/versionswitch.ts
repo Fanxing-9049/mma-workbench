@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, api, toast } from "../../shared/src/index";
 import { absTime } from "./engine";
 

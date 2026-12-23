@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc } from "../../shared/src/index";
 import { absTime } from "./engine";
 import { renderEpisodeBadge, updatePlayerTitle } from "./versionsinfo";

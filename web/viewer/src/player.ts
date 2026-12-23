@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $ } from "../../shared/src/index";
 import { initDetail, closeDetail, openDetail, openFolderDetail } from "./detail";
 import { initFolder, openFolderPlayer } from "./folder";

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 import { destroyPlayer, mountEngine, renderEngines } from "./engine";
 import { renderSubs, renderVersions } from "./versions";

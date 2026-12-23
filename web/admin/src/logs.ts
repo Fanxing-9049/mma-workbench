@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 
 const L = { level: "all", tid: "", page: 1, size: 50 };
@@ -25,7 +24,7 @@ export async function renderLogs(){
   loadLogs();
 }
 async function loadLogs(){
-  const p = new URLSearchParams({ level:L.level, task_id:L.tid, page:L.page, size:L.size });
+  const p = new URLSearchParams({ level:L.level, task_id:L.tid, page:String(L.page), size:String(L.size) });
   try {
     const d = await api("/api/logs?" + p);
     $("llist").innerHTML = d.items.length ? `<div class="tblwrap"><table class="tbl">

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { seriesGroups, setSeriesState } from "./seriesdetail";
 import { renderSeriesHome } from "./serieshome";
 import { renderSeriesSeason } from "./seriesseason";

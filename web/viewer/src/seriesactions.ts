@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { api, toast } from "../../shared/src/index";
 
 export function seriesBindActions(d, root, rerender){

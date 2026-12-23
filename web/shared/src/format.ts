@@ -12,7 +12,7 @@ export const fmtBytes = (b: number | null | undefined): string => {
   return (i === 0 ? v : v.toFixed(1)) + " " + u[i];
 };
 
-export const fmtNum = (n: number | string | null | undefined): string =>
+export const fmtNum = (n: unknown): string =>
   n == null ? "—" : Number(n).toLocaleString("en-US");
 
 export const fmtTime = (s: string | null | undefined): string =>

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import "./styles.css";
 import { api } from "../../shared/src/index";
 import { openPlayer, openFolderDetail, openFolderPlayer, bindPlayer, initPlayer } from "./player";

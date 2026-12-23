@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api, toast } from "../../shared/src/index";
 import { renderSettings } from "./settings";
 

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { seriesSeasonRoute } from "./serieshelpers";
 import { seriesBindFileActions } from "./seriesactions";
 
@@ -59,7 +58,7 @@ export function seriesBindNav(d, root, r, rerender){
 document.addEventListener("keydown", e => {
   if (e.key !== "Backspace" && e.key !== "BrowserBack") return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  const t = e.target;
+  const t = e.target as HTMLElement;
   if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
   if (deps.currentPage() !== "movie") return;
   const r = deps.currentMovieRoute();

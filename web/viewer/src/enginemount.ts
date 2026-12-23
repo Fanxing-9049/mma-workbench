@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $ } from "../../shared/src/index";
 import { getDeps, destroyPlayer, curVideo } from "./enginecore";
 import { createPlayerBackend } from "./enginebackends";

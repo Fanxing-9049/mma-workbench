@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, toast } from "../../shared/src/index";
 import { absTime, fmtClock, sendProgress, transcodeURL } from "./enginecore";
 

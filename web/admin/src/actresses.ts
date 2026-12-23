@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api } from "../../shared/src/index";
 
 const A = { q: "", page: 1, size: 48 };
@@ -22,7 +21,7 @@ export async function renderActresses(){
   loadActresses();
 }
 async function loadActresses(){
-  const p = new URLSearchParams({ q:A.q, page:A.page, size:A.size });
+  const p = new URLSearchParams({ q:A.q, page:String(A.page), size:String(A.size) });
   try {
     const d = await api("/api/actresses?" + p);
     $("asub").textContent = `演员档案 · 共 ${fmtNum(d.total)} 位（按作品数排序）`;

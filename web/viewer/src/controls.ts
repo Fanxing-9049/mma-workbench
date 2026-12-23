@@ -1,4 +1,3 @@
-// @ts-nocheck
 // 播放器 DOM 事件绑定模块。
 // 通过 initControls 注入 PLAYER/CUR/RATE 状态访问器，不反向导入 player.ts。
 import { $, toast } from "../../shared/src/index";

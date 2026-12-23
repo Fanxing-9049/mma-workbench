@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api } from "../../shared/src/index";
 
 /* ================= 浏览记录 ================= */

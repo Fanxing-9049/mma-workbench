@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc } from "../../shared/src/index";
 import { renderMovie, renderSearch } from "./series";
 import { renderLib } from "./library";
@@ -47,14 +46,14 @@ export function route(){
   const pg = currentPage();
   document.body.classList.toggle("pg-overview", pg === "overview");
   document.body.classList.toggle("pg-movie", pg === "movie");
-  document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
+  document.querySelectorAll<HTMLElement>(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   const meta = PAGES[pg];
   const mlabel = pg === "lib" ? (currentLib() || "媒体库") : meta[1];
   $("crumb").innerHTML = meta[0] ? `${meta[0]} / <b>${esc(mlabel)}</b>` : `<b>${esc(mlabel)}</b>`;
   window.scrollTo(0, 0);
   meta[2]();
 }
-document.querySelectorAll(".sitem").forEach(s => s.onclick = () => {
+document.querySelectorAll<HTMLElement>(".sitem").forEach(s => s.onclick = () => {
   const h = "#/" + s.dataset.page;
   if ((location.hash || "#/overview") === h) route();
   else location.hash = h;

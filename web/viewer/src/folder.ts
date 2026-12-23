@@ -1,10 +1,9 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 
 let deps = null;
 export function initFolder(d){ deps = d; }
 
-export async function startFolderItem(lib, rel, verFile){
+export async function startFolderItem(lib, rel, verFile = ""){
   $("ptitle").textContent = "加载中…";
   $("pfoot").textContent = "";
   deps.setSubIdx(0);
@@ -21,7 +20,7 @@ export async function startFolderItem(lib, rel, verFile){
     if (d.offline) $("pfoot").textContent += ($("pfoot").textContent ? " · " : "") + "本地直读";
   } catch(e){ $("ptitle").textContent = "打开失败"; $("pfoot").textContent = e.message; }
 }
-export async function openFolderPlayer(lib, rel, verFile){
+export async function openFolderPlayer(lib, rel, verFile = ""){
   const m = $("pmodal"); if (!m) return;
   m.classList.add("show");
   $("ptitle").textContent = "加载中…"; $("pfoot").textContent = "";

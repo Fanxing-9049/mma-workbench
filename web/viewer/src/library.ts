@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api } from "../../shared/src/index";
 import { initLibCard, libCardForLib } from "./libcard";
 import { initLibLoad, libLoadNext, libRenderChrome, libCacheGet } from "./libload";

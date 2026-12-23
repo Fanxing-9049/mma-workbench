@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc } from "../../shared/src/index";
 import { initHero, renderKkbHero } from "./hero";
 import { initHomeRails, startHomeRails } from "./homerail";
@@ -43,7 +42,7 @@ export async function renderOverview(){
       </div>
     </div>`;
   } else {
-    const railHtml = (title, sub, id, trackId, more) => `<div class="heroRail" id="${id}"><div class="railhead">${esc(title)} <span>${esc(sub)}</span>${more || ""}</div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="${trackId}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`;
+    const railHtml = (title, sub, id, trackId, more = "") => `<div class="heroRail" id="${id}"><div class="railhead">${esc(title)} <span>${esc(sub)}</span>${more || ""}</div><div class="rwrap"><button class="rarrow prev" data-rnav="prev" aria-label="往前">‹</button><div class="rview"><div class="rtrack" id="${trackId}"><div class="loading">加载中…</div></div></div><button class="rarrow next" data-rnav="next" aria-label="往后">›</button></div></div>`;
     hr.innerHTML = `<section class="kkb-hero" id="kkbHero"></section>`
       + railHtml("继续播放", "接着上次进度", "railContinue", "continueTrack", `<a class="rmore" id="continueMore" href="#/continue" style="display:none"></a>`)
       + railHtml("最新入库", "全库最近入库", "railLatest", "latestTrack")

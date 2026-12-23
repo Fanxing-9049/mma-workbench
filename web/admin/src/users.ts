@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api, toast } from "../../shared/src/index";
 
 const PERM_LABELS: Record<string, string> = {

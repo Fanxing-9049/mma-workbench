@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, api, toast } from "../../shared/src/index";
 
 export interface SettingsDeps {
@@ -119,7 +118,7 @@ function wireNotify(){
     } catch(e){ $("nLog").textContent = "记录加载失败：" + e.message; }
   };
   $("nSave").onclick = async () => {
-    const body = {
+    const body: Record<string, any> = {
       notify_enabled: $("nEnabled").checked ? "1" : "0",
       tg_chat_id: $("nChat").value.trim(),
       tg_proxy: $("nProxy").value.trim(),
@@ -328,7 +327,7 @@ function wireWebhook(n){
   $("whAdd").onclick = () => { collect(); eps.push({ name:"", url:"", secret:"", secret_set:false, events:"*", min_level:"info", enabled:true }); renderRows(); };
   $("whSave").onclick = async () => {
     collect();
-    const body = {
+    const body: Record<string, any> = {
       webhook_enabled: $("whEnabled").checked ? "1" : "0",
       webhook_allow_private: $("whAllowPrivate").checked ? "1" : "0",
       webhook_endpoints: eps.map(ep => ({ name: ep.name, url: ep.url, secret: ep.secret || "", events: ep.events, min_level: ep.min_level, enabled: !!ep.enabled })),

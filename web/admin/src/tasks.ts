@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtDur, fmtNum, api, toast } from "../../shared/src/index";
 
 export const T = { status: "all", filter: "all", q: "", page: 1, size: 30, view: "card", selected: new Set<number>(), items: [] as any[], total: 0 };
@@ -81,7 +80,7 @@ function renderBulk(){
   $("selPage").onclick = () => { T.items.forEach(it => T.selected.add(it.id)); renderList(); renderBulk(); };
   $("selAll").onclick = async () => {
     try {
-      const p = new URLSearchParams({ status:T.status, filter:T.filter, q:T.q, limit:200 });
+      const p = new URLSearchParams({ status:T.status, filter:T.filter, q:T.q, limit:String(200) });
       const d = await api("/api/ids?" + p);
       T.selected = new Set(d.ids);
       if (d.total > d.ids.length) toast(`共 ${fmtNum(d.total)} 条，接口单次上限 ${d.ids.length} 条，已选前 ${d.ids.length} 条`);
@@ -193,7 +192,7 @@ function renderPager(){
   $("next").onclick = () => { if (T.page < pages){ T.page++; loadTasks(); window.scrollTo(0,0); } };
 }
 export async function loadTasks(){
-  const p = new URLSearchParams({ status:T.status, filter:T.filter, q:T.q, page:T.page, size:T.size });
+  const p = new URLSearchParams({ status:T.status, filter:T.filter, q:T.q, page:String(T.page), size:String(T.size) });
   try {
     const d = await api("/api/tasks?" + p);
     T.items = d.items; T.total = d.total;

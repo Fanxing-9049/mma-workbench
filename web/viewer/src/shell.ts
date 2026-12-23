@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, fmtBytes, api } from "../../shared/src/index";
 import "./shellui";
 import "./shellscroll";

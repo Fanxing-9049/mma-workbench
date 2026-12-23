@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtNum, api } from "../../shared/src/index";
 import { libCard } from "./library";
 import { initSeriesDetail } from "./seriesdetail";

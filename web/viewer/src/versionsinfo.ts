@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc } from "../../shared/src/index";
 
 export function playerVersionInfo(PLAYER): any {

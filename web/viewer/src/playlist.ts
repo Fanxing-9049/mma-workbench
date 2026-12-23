@@ -1,4 +1,3 @@
-// @ts-nocheck
 // 播放列表 / 打开关闭模块。
 // 通过 initPlaylist 注入播放器与列表状态，不反向导入 player.ts。
 import { $, api, toast } from "../../shared/src/index";

@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, fmtBytes, api, toast } from "../../shared/src/index";
 import { renderGaps } from "./gaps";
 import { renderTasks } from "./tasks";
@@ -56,20 +55,20 @@ export function currentPage() {
 export const MDC_PAGES = ["mdc", "tasks", "actresses", "logs"];
 export function applyCapabilities() {
   const on = !!(CAP && CAP.mdc);
-  document.querySelectorAll(".mdcgrp").forEach(x => { x.style.display = on ? "" : "none"; });
+  document.querySelectorAll<HTMLElement>(".mdcgrp").forEach(x => { x.style.display = on ? "" : "none"; });
   if ($("ver") && CAP.version) $("ver").textContent = "v" + CAP.version;
 }
 export function route() {
   const pg = currentPage();
   if (CAP && CAP.mdc === false && MDC_PAGES.includes(pg)) { location.hash = "#/emby"; return; }
-  document.querySelectorAll(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
+  document.querySelectorAll<HTMLElement>(".sitem").forEach(s => s.classList.toggle("active", s.dataset.page === pg));
   if (pg !== "emby") stopWatchPoll();
   const meta = PAGES[pg];
   $("crumb").innerHTML = meta[0] ? `${meta[0]} / <b>${meta[1]}</b>` : `<b>${meta[1]}</b>`;
   window.scrollTo(0, 0);
   meta[2]();
 }
-document.querySelectorAll(".sitem").forEach(s => s.onclick = () => { location.hash = "#/" + s.dataset.page; });
+document.querySelectorAll<HTMLElement>(".sitem").forEach(s => s.onclick = () => { location.hash = "#/" + s.dataset.page; });
 if ($("thm")) $("thm").onchange = e => { THM = e.target.value; localStorage.setItem(THM_KEY, THM); applyTheme(); };
 window.addEventListener("hashchange", route);
 

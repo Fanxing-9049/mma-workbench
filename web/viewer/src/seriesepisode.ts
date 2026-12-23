@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, esc, fmtBytes } from "../../shared/src/index";
 import {
   seriesSeasonLabel, seriesBaseName, seriesThumb, seriesPct, seriesEpisodeCard, seriesRail, bindSeriesRails,

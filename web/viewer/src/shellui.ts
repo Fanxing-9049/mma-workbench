@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $ } from "../../shared/src/index";
 
 /* ================= base helpers ================= */

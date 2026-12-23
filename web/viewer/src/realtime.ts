@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { renderOverview } from "./overview";
 import { renderLib } from "./library";
 import { renderMovie } from "./series";
@@ -13,7 +12,7 @@ export function initRealtime(){
   let es;
   try { es = new EventSource("/api/events"); } catch(e){ return; }
   es.addEventListener("item", ev => {
-    let d = {};
+    let d: any = {};
     try { d = JSON.parse((ev && ev.data) || "{}"); } catch(e){}
     const pg = currentPage();
     clearTimeout(_rtTimer);

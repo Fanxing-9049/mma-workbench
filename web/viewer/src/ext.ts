@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { $, toast } from "../../shared/src/index";
 
 let deps = { getURL: () => "" };
@@ -25,7 +24,7 @@ export function bindExt(){
   if ($("extClose")) $("extClose").onclick = closeExt;
   const em = $("extModal");
   if (em) em.addEventListener("click", e => { if (e.target === em) closeExt(); });
-  document.querySelectorAll("#extModal [data-ext]").forEach(b => b.onclick = () => {
+  document.querySelectorAll<HTMLElement>("#extModal [data-ext]").forEach(b => b.onclick = () => {
     const url = deps.getURL(); if (!url) return;
     const kind = b.dataset.ext;
     if (kind === "copy"){
